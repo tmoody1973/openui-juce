@@ -78,10 +78,10 @@ namespace openui::lang
         const auto* r = findRequest (statement);
         const auto it = queries.find (statement);
 
-        if (! ended || r == nullptr || r->mutation || r->inCycle || it == queries.end() || it->second.waiting)
+        if (r == nullptr || r->mutation || r->inCycle || it == queries.end() || it->second.waiting)
             return;
 
-        if (it->second.inFlight)
+        if (! ended || it->second.inFlight)   // held: runQueries() fetches it once the stream has ended
         {
             it->second.needsRefetch = true;
             return;
@@ -131,6 +131,7 @@ namespace openui::lang
         }
 
         const std::weak_ptr<bool> token = alive;
+        const int generation = mutationCalls[statement] = ++nextCall;
         live.mutations[statement] = mutationResult ("loading");
         refresh();
 
@@ -139,21 +140,24 @@ namespace openui::lang
 
         try
         {
-            tools.call (tool, args, answerOnce ([this, token, statement, tool, onSuccess] (ToolResult result)
+            tools.call (tool, args, answerOnce ([this, token, statement, tool, generation, onSuccess] (ToolResult result)
             {
                 if (! token.expired())
-                    post ([this, statement, tool, onSuccess, result] { finishMutation (statement, tool, result, onSuccess); });
+                    post ([this, statement, tool, generation, onSuccess, result] { finishMutation (statement, tool, generation, result, onSuccess); });
             }));
         }
         catch (...)
         {
-            finishMutation (statement, tool, { false, {}, "tool-error", "the tool provider threw" }, onSuccess);
+            finishMutation (statement, tool, generation, { false, {}, "tool-error", "the tool provider threw" }, onSuccess);
         }
     }
 
-    void Runtime::finishMutation (const juce::String& statement, const juce::String& tool, const ToolResult& result,
+    void Runtime::finishMutation (const juce::String& statement, const juce::String& tool, int generation, const ToolResult& result,
                                   const std::function<void()>& onSuccess)
     {
+        if (const auto call = mutationCalls.find (statement); call == mutationCalls.end() || call->second != generation)
+            return;   // stale: the statement was deleted (and maybe re-added) since this call
+
         if (const auto it = mutationTools.find (statement); it != mutationTools.end() && it->second != tool)
             return;   // stale: a follow-up changed the tool since this call, and reset the mutation
 
@@ -201,6 +205,49 @@ namespace openui::lang
         }
 
         return reset;
+    }
+
+    /** A patch that deleted a query or mutation takes its cache with it: a statement of that name
+        added later starts clean, and an answer still in flight for it is dropped (finishQuery). */
+    void Runtime::pruneDeletedRequests()
+    {
+        std::map<juce::String, Statement::Kind> declared;
+
+        for (const auto* s : parser.snapshot().statements)
+            declared[s->name] = s->kind;
+
+        const auto kept = [&] (const juce::String& name, Statement::Kind kind)
+        {
+            const auto it = declared.find (name);
+            return it != declared.end() && it->second == kind;
+        };
+
+        for (auto it = queries.begin(); it != queries.end();)
+        {
+            if (kept (it->first, Statement::Kind::Query))
+            {
+                ++it;
+                continue;
+            }
+
+            live.queryResults.erase (it->first);
+            failures.erase (it->first);
+            it = queries.erase (it);
+        }
+
+        for (auto it = mutationTools.begin(); it != mutationTools.end();)
+        {
+            if (kept (it->first, Statement::Kind::Mutation))
+            {
+                ++it;
+                continue;
+            }
+
+            live.mutations.erase (it->first);
+            failures.erase (it->first);
+            mutationCalls.erase (it->first);
+            it = mutationTools.erase (it);
+        }
     }
 
     /** Each query's defaults (for querySnapshot) and refresh interval; a changed interval re-arms. */
@@ -264,7 +311,7 @@ namespace openui::lang
     void Runtime::startQuery (const ToolRequest& r)
     {
         auto& q = queries[r.statement];
-        const int generation = ++q.generation;
+        const int generation = q.generation = ++nextCall;
         q.inFlight = q.needsRefetch = false;   // this call is the refetch any held one asked for
         const auto available = tools.toolNames();
 
@@ -373,6 +420,12 @@ namespace openui::lang
                 return &r;
 
         return nullptr;
+    }
+
+    bool Runtime::isMutation (const juce::String& statement) const
+    {
+        const auto* r = findRequest (statement);
+        return r != nullptr && r->mutation;
     }
 
     /** Loading, or waiting on a query that is (the reference's isPending). */

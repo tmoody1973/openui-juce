@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -14,7 +15,12 @@ namespace openui::lang
             : type (std::move (typeName)), statementId (std::move (statement)) {}
 
         const juce::String type, statementId;
+        int sourceIndex = -1;   // position in an inline list literal, as written; -1 elsewhere (design 6.4)
         juce::String name;   // set when this component is the whole value of statement `name` (spec 9.2)
+
+        /** Ruling 9: for each list prop built from a list literal, the written index of every kept
+            item, by evaluated position. Not serialized. Written only on a fresh component. */
+        std::map<juce::String, std::vector<int>> slotSourceIndex;
     };
 
     /** A two-way binding of a prop to a state variable (`{ "$binding": "$name" }`). */
@@ -45,6 +51,31 @@ namespace openui::lang
     };
 
     const ComponentValue* asComponent (const juce::var&);
+
+    /** The item to keep in a list literal at `index`. An untagged inline component is tagged in
+        place; one already tagged with another index (a memoised array element reached again
+        through `a[1]`) is shallow-copied so the original keeps its own index. A named statement's
+        shared component (`name` set) and a non-component come back untouched. */
+    inline juce::var tagSourceIndex (const juce::var& v, size_t index)
+    {
+        auto* c = dynamic_cast<ComponentValue*> (v.getDynamicObject());
+
+        if (c == nullptr || c->name.isNotEmpty() || c->sourceIndex == (int) index)
+            return v;
+
+        if (c->sourceIndex < 0)
+        {
+            c->sourceIndex = (int) index;
+            return v;
+        }
+
+        juce::DynamicObject::Ptr copy (new ComponentValue (c->type, c->statementId));
+        copy->getProperties() = c->getProperties();
+        static_cast<ComponentValue&> (*copy).sourceIndex = (int) index;
+        static_cast<ComponentValue&> (*copy).slotSourceIndex = c->slotSourceIndex;
+        return copy.get();
+    }
+
     const BindingValue* asBinding (const juce::var&);
     const ActionValue* asAction (const juce::var&);
 

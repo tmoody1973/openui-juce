@@ -126,7 +126,7 @@ namespace openui::fixtures
                 if (input.boundTo.isNotEmpty())
                     rt.setState (input.boundTo, text);
                 else
-                    rt.setFieldValue (input.formName, "input", input.field, text);
+                    rt.setFieldValue (input.formName, input.field, "input", text);
 
                 return true;
             }

@@ -427,9 +427,9 @@ namespace openui::lang
             {
                 juce::Array<juce::var> items;
 
-                for (const auto& child : n.children)
-                    if (auto r = eval (*child, true); ! r.omit)
-                        items.add (r.value);
+                for (size_t i = 0; i < n.children.size(); ++i)
+                    if (auto r = eval (*n.children[i], true); ! r.omit)
+                        items.add (tagSourceIndex (r.value, i));
 
                 return items;
             }

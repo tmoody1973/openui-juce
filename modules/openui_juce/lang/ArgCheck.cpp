@@ -89,7 +89,8 @@ namespace openui::lang::detail
                 if (prop.bindable && arg.kind == Node::Kind::StateRef)
                     value = new BindingValue (arg.name);   // a binding fits a bindable prop (design 6.2)
                 else if (arg.kind == Node::Kind::Array && isListSchema (prop.schema))
-                    value = listItems (spec, prop, arg);
+                    // `component` is created above in this call, so writing to it is safe (Ruling 9).
+                    value = listItems (spec, prop, arg, static_cast<ComponentValue&> (*component).slotSourceIndex[prop.name]);
                 else if (auto r = eval (arg, true); ! r.omit)
                 {
                     value = r.value;
@@ -262,9 +263,10 @@ namespace openui::lang::detail
         misfit is reported at its written index. An item that reads runtime has only its kind
         checked, and only when it is written as an object, list, component or action.
         Unresolved and dropped items are left out silently; explicit null is kept (spec 8.4). */
-    juce::var ArgChecker::listItems (const CallSpec& spec, const PropSpec& prop, const Node& list)
+    juce::var ArgChecker::listItems (const CallSpec& spec, const PropSpec& prop, const Node& list, std::vector<int>& sourceIndexes)
     {
         juce::Array<juce::var> kept;
+        sourceIndexes.clear();
 
         for (size_t i = 0; i < list.children.size(); ++i)
         {
@@ -272,7 +274,10 @@ namespace openui::lang::detail
             const bool runtime = dependsOnRuntime (item);
 
             if (auto r = eval (item, true); ! r.omit && ((runtime && ! hasFixedKind (item)) || itemFits (spec, prop, r.value, (int) i, ! runtime)))
-                kept.add (r.value);
+            {
+                kept.add (tagSourceIndex (r.value, i));
+                sourceIndexes.push_back ((int) i);   // every kept item, components or not (Ruling 9)
+            }
         }
 
         return kept;

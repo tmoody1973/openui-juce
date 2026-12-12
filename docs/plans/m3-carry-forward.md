@@ -17,10 +17,15 @@ git-ignored scratch folder) was deleted after the Milestone 2 commit `267746e`.
 - `@Run(query)` dropped while a stream is open: set needsRefetch so it runs after `end()`.
 - A tool provider that destroys the Runtime inside `call()` is unsupported (documented in Runtime.h); guarding it needs a liveness check at every provider call site.
 
+**Milestone 5, theming**
+- Added by Tarik, 2026-12-12 (decision 008): the light theme (R15) takes the hardware-minimal look as principles: warm off-white ground, graphite keys, one orange-red accent (`#FF7A45`), square keys on a grid with hairline gaps, small uppercase labels beside controls, thin-line icons, a black display strip with segmented numerals, two-tone function keys. No product's layout, knob colours, display artwork, names, logos or typeface. The dark theme keeps the charcoal palette of the existing mockups. Pick a typeface whose licence allows bundling in an AGPLv3 app.
+
 **Milestone 7, the audio host bridge**
+- Added by Tarik, 2026-12-12 (decision 008): before any Sixteen UI code, redraw the four mockups in `docs/mockups/` (`1-empty`, `2-pads`, `3-synth`, `4-rack`) in the hardware-minimal light look; compare them side by side with the reference photos for resemblance; Tarik approves them first.
 - Store.cpp `storeSameValue` compares int64 through double: two distinct int64 values above 2^53 compare equal (host `setState` only; the parser produces doubles).
 - The host must call `Runtime::tick` from a `juce::Timer`, or queries never refresh.
 - Fallback messages for no-root, parse-failed, inline-reserved and query-cycle are just the code.
+- Added by Tarik, 2026-12-12 (decision 007): an MCP tool provider. Spec language.md 6.4 lets a host supply tools "as a map of async functions keyed by name, or as an MCP client". Build the MCP option behind the same tool-provider interface as R7: list the server's tools, route Query and Mutation calls to them, `tool-not-found` with the tool list for a missing one, and a slow or dead server never freezes the panel or touches the audio thread. Choose the first transport (stdio or HTTP) in the Milestone 7 design.
 
 **Milestone 8, CI on three platforms**
 - Audit `<utility>` and `<limits>` includes across `lang/`.

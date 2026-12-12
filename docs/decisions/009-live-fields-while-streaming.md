@@ -1,0 +1,39 @@
+# 009: Fields stay usable while a reply streams, and a person's typing is saved only once the field's own line has finished arriving
+
+**Decision.** While the model's reply is still arriving, form fields (text boxes, sliders, dropdowns, checkboxes) stay enabled so a person can type into them. Defaults the model writes are only *shown*, never saved. What a person types is held inside the field until the model has finished writing that field's own line, and is then saved once, under the field's final name. Nothing is read or written under a name that is only half written.
+
+**Why this came up.** A reply streams in over several seconds, and the form it describes is on screen the whole time. The reference OpenUI renderer switches every field off until the reply ends (`disabled={isStreaming}` in its Input and TextArea). The brief for this project says the opposite: "a form streams in while a test types into a field", and the review focus lists typing while a label or default is still growing. If a person starts typing in the first box and we lose it when the next piece of the program arrives, the product feels broken in the one place a judge will watch closely: streaming quality is one of three scores.
+
+Keeping fields live exposes a hard problem. The program is re-read after every few characters, and a field's name can be only partly written. A field whose value argument is the variable `$emailConfirm` (the language is positional: the arguments of `Input(...)` go by order, per `spec/language.md` line 125) is, for a moment, `$em`, then `$ema`, and so on. A control that reads or writes under those half names touches variables that do not exist, or belong to something else.
+
+These were Claude's rulings during the build (Rulings 14, 16, 23, 24 and 24a in the milestone ledger; Ruling 28 recorded adding this document). Tarik has not yet reviewed them. Terms used below: the *store* is the runtime's table of variables (`$name`) and form-field values; `@Set` and `@Reset` are the language's actions that assign a variable or put it back to its declared default; the *reconciler* is the part of the renderer that keeps each on-screen control matched to the program after every re-read. They are the largest user-visible difference from the reference in Milestone 3.
+
+**Options.**
+1. **Fields enabled, typing held until the field's own line is complete (chosen).** The field shows what the person typed (or the model's default if they typed nothing). When the field's own statement closes, the typed text is saved once, to the final variable or field name. Cost: more machinery (the runtime has to know which statements are still open, and each field keeps a "held text" that is dropped if the field is deleted while its line is open).
+2. **Do what the reference does: disable fields until the reply ends.** Cheapest and safe: nothing can be typed under a half name. Cost: contradicts the brief, and a person cannot start filling in a form that is already visible.
+3. **Fields enabled, write each keystroke straight to whatever name the field has right now.** Cheapest way to be "live". It failed in practice, see the three bugs below.
+
+**The three bugs that forced option 1.** Reviewers found these in the first live-field design (carry the typed value into the variable as soon as the field is bound to one). Each is a case of a person's typing landing on the wrong variable because the name was not final yet:
+- **Wrong variable.** A field whose line was `value: $email` while still being written as `$email` followed by more characters would write the typed text into `$email` when it was really going to be `$emailConfirm`. The shorter, unrelated name received the person's text.
+- **Overwritten new variable.** A field that was re-bound mid-stream, from one variable to another, wrote its text over the new variable's value, wiping a value that something else (an `@Set`, or a model default) had put there.
+- **Deleted sibling.** When a field was renamed while streaming, the old name's entry was removed after the text had been copied, and if another field already used that name, the second field's value was copied over and then deleted.
+
+A fourth problem showed up in the result of the last repair round itself: a field bound to `$name` ended up holding "preAB". It had read the store while its own variable name was still only partly written, picked up "pre" (from the declared `$n`, a shorter name that was a prefix of the half-written one), and then the person's typed "AB" was added to it. That is the same root cause as the other three, on the reading side. The last ruling (24a) therefore says that while a field's own line is open it also *reads* nothing from the store: it shows its held typing, or its own written default.
+
+**What we chose and why.** Claude, in each case, with the reference's behaviour overruled on purpose.
+- Fields stay enabled (Ruling 14), because the owner's brief outranks the reference and the typing-while-streaming tests are required.
+- Defaults are display-only (Ruling 16), because writing them after the stream ends made the choice controls (checkbox, radio, switch, chips and option-card groups) disagree with Input, TextArea and Select in the same form. The reference also only displays defaults.
+- A person's typing beats a model default (Ruling 23): if a field is bound to a variable that only holds the program's declared default, the person's text replaces it once the line closes. A value written by an `@Set` wins over typing.
+- One rule for all of it (Ruling 24): a field's identity is final only when its own statement is closed. While it is open, edits stay in the widget and nothing is written under any name.
+
+**What we gave up.**
+- During the few tokens it takes to close the field's line, what a person typed is not yet in the store. A button clicked inside that window would see the old value.
+- Held text is dropped if the control is destroyed while its own statement is still open (there is no final name to save it under), and an `@Reset` that arrives inside that window does not clear it.
+- While a field's own line is still open, the fields do not all agree on what to show. A plain text box, a text area and a dropdown that are not tied to a variable show *empty* until their line closes. A checkbox or radio group, a chips group and a slider show the default the model wrote straight away. So in one half-streamed form a text box can be blank while the slider next to it already has its starting position. We left this alone on purpose in the fix round (changing it would change what people see), and wrote it down in `components/FieldBase.h`.
+- We diverge from the reference, so the reference's own behaviour is no longer a safe guide for Input, TextArea, Select and Slider. The README must say so in plain words (carried to Milestone 9): "fields stay enabled while streaming; typing is held until the field's line closes".
+- Because defaults are only shown (Ruling 16), a default the person never touched is missing from a submitted form. The reference behaves the same way.
+- Two fields with the same name in one form still share one store entry. That was true before this decision and is not fixed by it.
+
+**How we'll know if this was right.** The stillness test streams a form character by character with a test typing into the fields, then re-reads the program 1,000 times: it reports "2166 steps, 0 failures", and it was shown to fail (1,569 failures) when the reconciler was forced to rebuild every control at one pass. The typing tests (`TypingCarry` and the form tests in `tests/render_tests/`) cover the cases that were found. Later, in Milestone 7, replay a request such as "add a filter on every pad" at normal speed and type into a text field while it streams: the text should still be there when the reply ends. If a judge types during streaming and loses text, this decision was wrong.
+
+**What actually happened.**

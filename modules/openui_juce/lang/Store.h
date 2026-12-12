@@ -26,6 +26,11 @@ namespace openui::lang
         bool set (const juce::String& name, const juce::var& value);
         void reset (const juce::String& name, const juce::var& declaredDefault);
 
+        /** True when `set` wrote this key (a person, an action, the host) and no `reset` came after. The mark persists across
+            streams and patches, not just the current program. False for a key that is absent or holds only a declared
+            default (applyDefaults does not touch). */
+        bool isTouched (const juce::String& name) const  { return touched.count (name) != 0; }
+
         /** `{ "$name": value }` in first-written order. */
         juce::var values() const;
 
@@ -34,12 +39,18 @@ namespace openui::lang
         bool setField (const juce::String& form, const juce::String& field,
                        const juce::String& componentType, const juce::var& value);
 
+        /** Records that a named form's field reads `$var` (an Input bound to it). The value is not
+            copied: formState reads the var at event time, so @Reset and @Set show up by themselves.
+            Page level (form "") needs no entry, the page `$variables` carry it. */
+        void bindField (const juce::String& form, const juce::String& field,
+                        const juce::String& componentType, const juce::String& var);
+
         /** Spec 6.3. Named form: `{ form: { field: { value, componentType } } }` (empty object if
             unknown). "": the `$variables` (plain values) then page-level fields. */
         juce::var formState (const juce::String& form) const;
 
     private:
-        struct Field { juce::String form, name, componentType; juce::var value; };
+        struct Field { juce::String form, name, componentType; juce::var value; juce::String boundVar; };
 
         void write (const juce::String& name, const juce::var& value);
 

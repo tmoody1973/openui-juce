@@ -51,3 +51,65 @@ measured against) looked like the whole definition of done.
 
 **In my words:**
 
+
+---
+
+## 2026-12-12: Milestone 3, the first screen
+
+**What we expected.** Milestone 3 would turn the Milestone 2 runtime into real on-screen controls,
+and the hard part would be getting 29 components to look right. The headline test was the
+"stillness" test: stream a form in one character at a time while a test types into a field, then
+re-read the program 1,000 more times, and check that focus, the cursor and the typed text never
+move. We expected that test to be the thing that caught the bugs.
+
+**What happened.**
+
+- The stillness test passed once its timing was right (2,166 steps, 0 failures), and it found no
+  bug in the product. Its first failure was a bug in the test: it set a slider to 42 while the
+  streamed range was still 0 to 1, so JUCE clamped the value.
+- Most of the bugs came from the reviews after each task, and the plan never named them; the last came from the memory checker (next bullet). Examples:
+  a Select pick reverted by a pass that ran before JUCE's change message arrived; a slider
+  drop-down left stale after a non-zero mount; the Form's slot order putting Send and Reset before
+  the fields in the Tab order; and the three typing bugs behind decision 009 (typed text written
+  to the wrong variable, over a new variable, or over a sibling).
+- Some tests passed on the old code. Three Slider tests passed with the bug still in. They only
+  proved something after we deliberately broke the code (a scratch change to the line that copies a stored value into the slider) and
+  watched them go red. The same happened with the stillness test: it counted as real only after
+  we forced the part of the renderer that matches controls to the program (the reconciler) to rebuild every control at one pass and it reported 1,569 failures.
+- Debug and release builds disagreed by about eight times on the same work. The 2 ms rule for
+  re-reading a program measured 7.8 ms in Debug and 0.941, 1.018 and 0.943 ms in release (three
+  runs). We judged the rule on release (Ruling 19) and recorded the Debug cost as an observation.
+- A flaky test (2 of 15 runs failed) turned out to be the test, not the product. It waited a fixed
+  30 ms for a message JUCE only posts later, so under load the form closed before the typing was
+  held. The fix waits for a marker message instead of a clock. Before: 5 failures in 24 loaded
+  runs. After: 0 in 30 sequential and 0 in 40 loaded.
+- At the gate we ran the whole suite with AddressSanitizer and UndefinedBehaviorSanitizer
+  switched on (AddressSanitizer is a compiler option that stops the program the moment it reads
+  memory that was already freed, a "use-after-free"). It aborted in `Panel / nestedFlushIsOnePass`.
+  A control's update could call `setState`, which re-worked the whole program and freed the tree of
+  controls that the on-screen pass was still walking. Every normal run had missed it, including the
+  test that triggers it, because the freed memory still held its old values. The same run found a
+  second test (`FixtureSweepTests`) that only passed by luck of freed memory: it looped over an
+  array that belonged to a temporary that had already been destroyed. It also found that turning a
+  not-a-number value into text is undefined behaviour inside JUCE. After the fixes (the Panel now
+  keeps its own reference to the tree for the whole pass), the sanitizer runs reported 0 problems
+  in the render tests; the only failure left is a timing test that is expected to run slower under
+  the sanitizer.
+- A wall-clock check from Milestone 1 (2,000 pushes under 2,000 ms) failed once in seven full
+  runs when the machine was busy (2,661.96 ms). It is a carried item for CI, not changed.
+
+**What we now believe.**
+
+- A test that goes green on the first run has not yet proved anything. Break the code on purpose
+  and see it fail, or do not trust it. This is the same lesson as Milestone 2, and it came back
+  three times in this milestone (a stillness test that could not fail, three Slider tests that passed on the old code, and the 23 deliberate breaks Task 10 needed to prove its tests), so it is a habit, not an incident.
+- A big integration test like stillness is good at saying "nothing moved". It is poor at saying
+  why something should have moved. The reviewers' question "what if the name is only half
+  written?" found more than any amount of re-reading.
+- A test that passes in a normal build can still be reading freed memory. A memory checker run
+  belongs before a milestone is called done, not after.
+- Fixed waits in UI tests are bugs waiting for a slow day. Wait for the event, with a ceiling.
+- Timing numbers need the build type next to them. Without "Debug" or "release" a number is not a
+  fact.
+
+**In my words:**

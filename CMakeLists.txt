@@ -19,6 +19,7 @@ FetchContent_MakeAvailable(JUCE)
 juce_add_module("${CMAKE_SOURCE_DIR}/modules/openui_juce")
 
 add_subdirectory(apps/sixteen)
+add_subdirectory(apps/preview)
 
 enable_testing()
 add_subdirectory(tests)

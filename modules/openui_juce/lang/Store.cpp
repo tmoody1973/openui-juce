@@ -105,11 +105,29 @@ namespace openui::lang
                 const bool changed = f.componentType != componentType || ! storeSameValue (f.value, value);
                 f.componentType = componentType;
                 f.value = value;
+                f.boundVar = {};
                 return changed;
             }
 
-        fields.push_back ({ form, field, componentType, value });
+        fields.push_back ({ form, field, componentType, value, {} });
         return true;
+    }
+
+    void Store::bindField (const juce::String& form, const juce::String& field,
+                           const juce::String& componentType, const juce::String& var)
+    {
+        if (form.isEmpty())
+            return;
+
+        for (auto& f : fields)
+            if (f.form == form && f.name == field)
+            {
+                f.componentType = componentType;
+                f.boundVar = var;
+                return;
+            }
+
+        fields.push_back ({ form, field, componentType, {}, var });
     }
 
     juce::var Store::formState (const juce::String& form) const
@@ -135,7 +153,7 @@ namespace openui::lang
                 continue;
 
             auto* entry = new juce::DynamicObject();
-            entry->setProperty ("value", f.value);
+            entry->setProperty ("value", f.boundVar.isNotEmpty() ? get (f.boundVar) : f.value);
             entry->setProperty ("componentType", f.componentType);
             scope->setProperty (juce::Identifier (f.name), juce::var (entry));
         }

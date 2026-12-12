@@ -70,10 +70,41 @@ namespace openui::lang
 
         void setState (const juce::String& name, const juce::var&);
 
-        /** A person typed into a field (spec 5.3; form "" is page level). A field whose value prop is
+        /** A person typed into a field (spec 5.3; form "" is page level). Parameters are in the
+            order of Store::setField: form, field, componentType, value. A field whose value prop is
             bound to a `$variable` (spec 5.2) writes that variable instead, so it is stored once. */
-        void setFieldValue (const juce::String& form, const juce::String& componentType,
-                            const juce::String& field, const juce::var& value);
+        void setFieldValue (const juce::String& form, const juce::String& field,
+                            const juce::String& componentType, const juce::var& value);
+
+        /** A renderer (re-)registers a field (Ruling 7 and its carry): `var` not empty, a named
+            form's field reads that `$variable` (Store::bindField; page level needs no entry); `var`
+            empty, the field holds `value` as a plain field (Store::setField). Writes no `$variable`,
+            evaluates nothing and calls no callback, so a renderer may call it during a pass. */
+        void bindField (const juce::String& form, const juce::String& field, const juce::String& componentType,
+                        const juce::String& var, const juce::var& value);
+
+        /** Ruling 24 (carrying Ruling 23's rule). A field whose `$variable` binding arrived after a person typed into it asks to carry `value` into
+            `var`. It is only queued: a renderer calls this during a pass, and writing a variable evaluates, which must not
+            happen under the pass. Registers the binding at once (as bindField). `settleCarries` writes it. */
+        void carryField (const juce::String& form, const juce::String& field, const juce::String& componentType,
+                         const juce::String& var, const juce::var& value);
+
+        /** Writes the queued carries through the state path (setState's: touched, evaluated, `onChange`), each only if
+            `var` is not touched (a person or an action wrote it; then the variable wins) and the value is not void.
+            Call after a pass. Deletion-safe as `post`: touch nothing of the runtime afterwards. */
+        void settleCarries();
+
+        /** A person typed into a plain (unbound) field. As setFieldValue, but the field is not looked up in the tree: a
+            renderer knows its own binding, and a same-named field elsewhere must not redirect the write to its variable. */
+        void setPlainField (const juce::String& form, const juce::String& field, const juce::String& componentType,
+                            const juce::var& value);
+
+        /** Ruling 24: true while statement `name` is the open tail of the stream (a bracket or string still open). A
+            component in an open statement has no final name or binding yet and writes nothing to the store. */
+        bool isStatementOpen (const juce::String& name)  { return parser.isOpen (name); }
+
+        /** True while the work queue is draining: inside an onEvent, an onChange or a tool callback. */
+        bool isDraining() const  { return draining; }
 
         /** A component's action ran (the reference's triggerAction; design 6.7). An ActionValue runs
             its steps in order; anything else, a plain list included, sends `continue_conversation`
@@ -85,6 +116,11 @@ namespace openui::lang
         /** The `runtime-error`s of the last trigger: a `@Set` value or mutation args that failed to
             evaluate (each stops its action). */
         const std::vector<Diagnostic>& actionErrors() const  { return actionFailures; }
+
+        /** True when `statement` is a `Mutation(...)` of the current program; false for a `Query` and
+            for a name that is not a request. For a component deciding whether an `@Run` is a mutation
+            (the reference's `refType === "mutation"`). */
+        bool isMutation (const juce::String& statement) const;
 
         /** Query and mutation failures in statement order: tool-not-found (hint lists toolNames()),
             tool-error, mcp-error, each with toolName and source "query" or "mutation". */
@@ -113,7 +149,7 @@ namespace openui::lang
         struct QueryCall
         {
             juce::String key;     // tool, args and the read queries' results of the last call
-            int generation = 0;   // bumped per call; an answer for an older one is stale
+            int generation = 0;   // from Runtime::nextCall; an answer for an older one is stale
             bool inFlight = false, waiting = false, needsRefetch = false;
             juce::var defaults;
             double refreshSeconds = 0.0, armedAt = -1.0;   // armedAt < 0: not armed
@@ -126,6 +162,7 @@ namespace openui::lang
         void refresh();
         void showProgram (const juce::String& text, bool finished);
         bool resetChangedMutations();
+        void pruneDeletedRequests();
 
         void runSteps (const juce::var& action, size_t from, const juce::String& formName);
         bool writeState (const ActionStep&);
@@ -135,7 +172,7 @@ namespace openui::lang
 
         void refetchQuery (const juce::String& statement);
         void runMutation (const juce::String& statement, std::function<void()> onSuccess);
-        void finishMutation (const juce::String& statement, const juce::String& tool, const ToolResult&,
+        void finishMutation (const juce::String& statement, const juce::String& tool, int generation, const ToolResult&,
                              const std::function<void()>& onSuccess);
         void readQueryOptions (const ProgramSnapshot&);
         void runQueries();
@@ -160,8 +197,13 @@ namespace openui::lang
         std::map<juce::String, juce::String> mutationTools;   // statement -> the tool its state belongs to
 
         std::map<juce::String, QueryCall> queries;
+        std::map<juce::String, int> mutationCalls;   // statement -> its latest call's number; pruned with the statement
+        int nextCall = 0;   // numbers every query and mutation call, never reset: a pruned statement's late answer cannot match a new call
         std::map<juce::String, Diagnostic> failures;   // statement -> its query's or mutation's last failure
         std::vector<Diagnostic> actionFailures;
+
+        struct Carry { juce::String form, field, componentType, var; juce::var value; };
+        std::vector<Carry> carries;
 
         std::deque<std::function<void()>> work;
         bool draining = false;

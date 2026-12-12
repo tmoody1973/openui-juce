@@ -1,0 +1,69 @@
+#pragma once
+
+#include "RenderedComponent.h"
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace openui::render
+{
+    /** One component: its props schema (the shape of its entry under `schema.$defs` in a LibrarySpec),
+        the text the system prompt shows for it, which props are slots, and a factory.
+
+        `create` must be pure: it returns a new, unparented component and touches nothing else
+        (no globals, no I/O, no registry or Runtime access), because the reconciler may call it at
+        any re-parse and expects a fresh instance each time. */
+    struct ComponentDef
+    {
+        // Member order is part of the contract: `ComponentDef { name, schema, description, slots, create }`.
+        juce::String name;
+        juce::var propsSchema;
+        juce::String description;
+
+        /** Props that are mounted as child components (design 6.3). Every other prop is data. */
+        juce::StringArray slots;
+
+        std::function<std::unique_ptr<RenderedComponent>()> create;
+
+        /** Props the signature prints as `$binding<T>`. Left empty, a component whose schema is
+            exactly a standard one takes its bindable props from the vendored signature. */
+        juce::StringArray bindable {};   // default initialiser: a five-member initializer must not warn
+    };
+
+    /** The set of components a Panel can render, and the source of the LibrarySpec the system
+        prompt is built from (R11, R12). Everything it holds is pure data and pure factories: a
+        registry has no state besides its definitions, so one may be shared and read from any thread
+        once built. Host functions given to components (getValue, showError) are the same: pure,
+        message thread only. */
+    class ComponentRegistry
+    {
+    public:
+        /** Adds a component. Never throws; a duplicate name replaces the earlier definition
+            (and keeps its place in the order). */
+        void add (ComponentDef);
+
+        /** The whole LibrarySpec: `root`, `components` (a generated `signature` and the
+            `description` of each), and `schema` with `properties` naming every component and `$defs`
+            holding their schemas, `ActionExpression`, and any other `$defs` entry a schema refers
+            to, copied from the vendored library. */
+        juce::var librarySpec (const juce::String& root = "Stack") const;
+
+        /** The definition for `name`, only when `librarySpec`'s `schema.$defs[name]` is JSON-equal
+            to the schema it was registered with (same keys in the same order, same values).
+            Otherwise a component of that name is not the one the factory was written for. */
+        const ComponentDef* find (const juce::String& name, const juce::var& librarySpec) const;
+
+        /** The `$defs` entry of a standard component from the embedded vendored library
+            (vendor/openui-react-ui-0.20.3), as a copy; void for an unknown name. */
+        static juce::var standardSchema (const juce::String& name);
+
+        /** The `description` of a standard component in the vendored library (what the system prompt
+            shows for it); empty for an unknown name. Registering a standard component with this text
+            and `standardSchema` keeps `find()` and the signature identical to the vendored ones. */
+        static juce::String standardDescription (const juce::String& name);
+
+    private:
+        std::vector<ComponentDef> defs;
+    };
+}

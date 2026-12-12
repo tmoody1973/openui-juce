@@ -1,0 +1,187 @@
+#pragma once
+
+#include "FormValidation.h"
+#include "../lang/Runtime.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <vector>
+
+// THE R11 CONTRACT, for a component you register (a third-party or Sixteen audio component, M7). The standard
+// components follow the same rules; read this before writing one.
+//
+//   1. update() must not write state. It runs inside a reconcile pass and any number of times; a write there
+//      re-evaluates the program and replaces the tree being walked. Write only from a user gesture (a callback of
+//      your own widget), never from update().
+//   2. Writes made while `ctx.statementOpen` is true are HELD by the field until its statement closes (Rulings 23,
+//      24, 24a; see "HELD TEXT" in components/FieldBase.h). Do not write under a half-written name or binding; a
+//      component that is not a FieldBase must hold its own writes the same way, or write nothing while open.
+//   3. The reconciler sets the accessible title on your component (setAccessibleTitle, which also titles your inner
+//      focusable widgets that are not RenderedComponents) and the explicit focus order, on EVERY pass, after update().
+//      Do not set either yourself; a value you set will be overwritten.
+//   4. Reading your bound value: `ComponentProps::props[<prop>]` already holds the bound variable's current value
+//      (the reconciler resolved it); `ComponentProps::bindings` names the `$var`. For an unbound form field, read the
+//      store through `ctx.runtime->store()` (the FieldBase `incomingValue()` shows the precedence: binding, then the
+//      form field's stored value, then the prop). FieldBase is not exported to third parties; M7 decides whether it is.
+//   5. Destruction: the reconciler owns you for the statement's lifetime and may destroy you in any pass, or the host
+//      may delete the whole Panel from inside an onEvent. No callback, timer or async task of yours may run after you
+//      are destroyed: use juce::Component::SafePointer or a weak token, and unregister anything you registered
+//      (a FormValidation field, a listener) in your destructor. `ctx.runtime` and `ctx.validation` may be kept until
+//      then and no longer; copy any other pointer you need.
+//
+namespace openui::render
+{
+    /** What a component is told on every update. `props` is the component's props object, each
+        bound prop already replaced by the bound variable's current value; `bindings` maps a prop
+        name to its `$var` (empty for a prop that is not bound). */
+    struct ComponentProps
+    {
+        juce::var props;
+        std::map<juce::String, juce::String> bindings;
+    };
+
+    /** Where and how the component is being rendered. The pointers are owned by the Panel and
+        outlive every call; a component must not keep them past the call except `runtime` and
+        `validation`, which it may use until it is destroyed. */
+    struct RenderContext
+    {
+        lang::Runtime* runtime = nullptr;
+        juce::String formName;          // the enclosing Form's name, empty outside a form
+        bool streaming = false;         // a reply is still arriving
+        FormValidation* validation = nullptr;   // the enclosing Form's group, or null
+        bool statementOpen = false;     // this component's own statement is the unfinished tail of the stream (Ruling 24)
+        juce::String fieldLabel;        // the enclosing FormControl's label, empty outside one (a control's accessible title)
+    };
+
+    /** The one interface every native control implements (R11). The reconciler owns the instance
+        for a statement's lifetime and calls `update` on every re-parse, so `update` must change
+        properties in place and never rebuild children, move focus or reset typed text (R10). */
+    class RenderedComponent : public juce::Component
+    {
+    public:
+        /** Apply new props. Called on the message thread, any number of times. */
+        virtual void update (const ComponentProps&, const RenderContext&) = 0;
+
+        /** The height this component wants at `width` (Ruling 11). The default is the current
+            getHeight(). A container returns the sum of its laid-out children plus spacing; Task 7
+            implements it for Stack and the text components. The Panel sizes the root to
+            (viewport width, getPreferredHeight (width)) and scrolls when that is taller. */
+        virtual int getPreferredHeight (int /*width*/)  { return getHeight(); }
+
+        /** The width this component wants when it is laid out beside others (a row `Stack`, whose
+            items are as wide as their content). At most `maxWidth` unless the content cannot be
+            narrower. The default is the current getWidth(). */
+        virtual int getPreferredWidth (int /*maxWidth*/)  { return getWidth(); }
+
+        /** Set only by the Panel, on the current root: "the tree's preferred size changed". The Panel
+            re-measures and re-sizes the root at once (or, mid-pass, leaves it to the post-pass layout). */
+        std::function<void()> onPreferredSizeChanged;
+
+        /** Call after a change to what getPreferredWidth() or getPreferredHeight() would return
+            (new text, a new gap). It finds the outermost RenderedComponent (this one, if it has no
+            RenderedComponent parent) and, if that has `onPreferredSizeChanged`, calls it: the Panel
+            then re-sizes the root, which lays the whole tree out once. Without a handler (a tree not
+            in a Panel) the outermost ancestor's resized() lays the tree out; a lone component with
+            no handler does nothing (a freshly mounted child is laid out by its parent's setSlotChildren). */
+        void invalidatePreferredSize()
+        {
+            RenderedComponent* outermost = this;
+
+            for (auto* p = getParentComponent(); p != nullptr; p = p->getParentComponent())
+                if (auto* r = dynamic_cast<RenderedComponent*> (p))
+                    outermost = r;
+
+            if (outermost->onPreferredSizeChanged)
+                outermost->onPreferredSizeChanged();
+            else if (outermost != this)
+                outermost->resized();
+        }
+
+        /** Mount the components of a slot prop (`Stack.children`, `Form.fields`, ...). The default
+            adds them as children in order and lays them out in a column at full width, each at its
+            own height. It never owns them: the reconciler does. A child that is no longer listed
+            is removed from this component, not deleted. Null entries are skipped.
+
+            The default holds the children of ONE slot and ignores the slot name: a component with
+            several slots (`Form`: `fields` and `buttons`) must override it. An override of
+            `resized()` replaces the default column layout, so a subclass that overrides it also
+            lays out these children itself. */
+        virtual void setSlotChildren (const juce::String& /*slot*/, const std::vector<juce::Component*>& children)
+        {
+            for (auto& old : mounted)
+                if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
+                    removeChildComponent (old.getComponent());
+
+            mounted.clear();
+
+            for (auto* child : children)
+            {
+                if (child == nullptr)
+                    continue;
+
+                if (child->getParentComponent() != this)
+                    addAndMakeVisible (child);
+
+                mounted.emplace_back (child);
+            }
+
+            resized();
+        }
+
+        /** The accessible title (design 6.14), set here and on every focusable widget inside that is not
+            itself a RenderedComponent (that one is titled by its own pass): a screen reader announces the
+            focused widget. A button with text keeps that text as its title (a group item's label); any other
+            focusable widget gets `title`. The one place that does it; the Reconciler calls it every pass. */
+        void setAccessibleTitle (const juce::String& title)
+        {
+            setTitle (title);
+            titleInner (*this, title);
+        }
+
+        /** Called before this component's slot children are reconciled, with a copy of the context
+            they will get. A `Form` sets `formName` and `validation` here. Default: no change. */
+        virtual void adjustChildContext (RenderContext&) {}
+
+        void resized() override
+        {
+            int y = 0;
+
+            for (auto& child : mounted)
+            {
+                if (child == nullptr)
+                    continue;
+
+                child->setBounds (0, y, getWidth(), child->getHeight());
+                y += child->getHeight();
+            }
+        }
+
+    private:
+        static void titleInner (juce::Component& parent, const juce::String& title)
+        {
+            for (auto* child : parent.getChildren())
+            {
+                if (dynamic_cast<RenderedComponent*> (child) != nullptr)
+                    continue;
+
+                if (child->getWantsKeyboardFocus())
+                {
+                    auto* button = dynamic_cast<juce::Button*> (child);
+
+                    if (button == nullptr)
+                        child->setTitle (title);
+                    else if (button->getButtonText().isNotEmpty())
+                        child->setTitle (button->getButtonText());
+                    else if (child->getTitle().isEmpty())
+                        child->setTitle (title);
+                }
+
+                titleInner (*child, title);
+            }
+        }
+
+        std::vector<juce::Component::SafePointer<juce::Component>> mounted;
+    };
+}

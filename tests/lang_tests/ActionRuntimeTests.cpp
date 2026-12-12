@@ -253,7 +253,7 @@ private:
             page.onEvent = record;
             page.push (juce::File (OPENUI_FIXTURES_DIR).getChildFile ("state/004-form-page-level/input.oui").loadFileAsString());
             page.end();
-            page.setFieldValue ({}, "input", "note", "rush");
+            page.setFieldValue ({}, "note", "input", "rush");
             page.trigger ("Send", {}, actionOf (page, 1));
             expectEquals (compact (last (events).formState), juce::String (R"({"note":{"value":"rush","componentType":"input"}})"));
 
@@ -261,7 +261,7 @@ private:
             form.onEvent = record;
             form.push (juce::File (OPENUI_FIXTURES_DIR).getChildFile ("state/003-form-scope/input.oui").loadFileAsString());
             form.end();
-            form.setFieldValue ("contact", "input", "email", "a@b.co");
+            form.setFieldValue ("contact", "email", "input", "a@b.co");
             form.trigger ("Send", "contact", form.current().root["children"][0]["children"][1]["action"]);
             expectEquals (last (events).formName, juce::String ("contact"));
             expectEquals (compact (last (events).formState),
@@ -279,7 +279,7 @@ private:
                      "send = Button(\"Send\", @ToAssistant(\"Send\"))\n"
                      "clear = Button(\"Clear\", Action([@Reset($q), @ToAssistant(\"Cleared\")]))\n");
             rt.end();
-            rt.setFieldValue ({}, "input", "search", "late");
+            rt.setFieldValue ({}, "search", "input", "late");
             expectEquals (rt.store().get ("$q").toString(), juce::String ("late"));
             rt.trigger ("Send", {}, actionOf (rt, 1));
             expectEquals (compact (last (events).formState), juce::String (R"({"$q":"late"})"));

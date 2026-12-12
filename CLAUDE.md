@@ -376,6 +376,11 @@ native JUCE and must not use a web view. Follow their layout and palette: charco
 ground `#121314`, panels `#1B1D1F`, type `#F3EFE8`, accent `#FF7A45` for whatever is
 live or just changed, `#3ED6B5` for meters and waveforms.
 
+> Update, December 12, 2026 (decision 008, Tarik's call): Sixteen's default look and the renderer's
+> light theme move to a hardware-minimal light style, as principles only; the rule in 2.6 still
+> holds. The mockups above are to be redrawn and approved before Sixteen UI work; the charcoal palette
+> above becomes the dark theme. See `docs/decisions/008-hardware-minimal-look.md`.
+
 Factory content: one sixteen-sound drum kit and a few loops, recorded for the project or
 CC0, with the licence listed per file. Ask the owner for these; do not download audio.
 

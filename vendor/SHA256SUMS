@@ -1,0 +1,7 @@
+d8cc83459c3079b8cf903c08a9e666dfb66947d52d0a6aa40e086acf28fd55d3  openui-react-ui-0.20.3/library.json
+7f78966f624e1a61268497fdb45a6bacfd9341178cefae6c8c92adaf2bccc285  openui-react-ui-0.20.3/VENDORED.md
+ad937d3f960ac5db09dc25c3a26d1517f9a1d09c8414954b2a8bbf1e1a748c6f  lucide-0.562.0/icons.zip
+3c57143f22dac950efebf84002e360bba5458c7b90fe583b0667aaaef1a7256e  lucide-0.562.0/LICENSE
+e9f6bb98a75e18b302e2cb0a4dc7eb4da7fbf377c55efa2126372603fcc16202  lucide-0.562.0/VENDORED.md
+a0201a4de07ca2088bb0ef85e68c60abc2519c5a12e1d118a5059b2f8049cc73  ../modules/openui_juce/components/embedded/StandardLibraryData.cpp
+a64b2c84cdf8d1c4ba77b7075f20bc85c2139853a881ff2d2aa1338734f4fea9  ../modules/openui_juce/components/embedded/LucideData.cpp

@@ -194,6 +194,10 @@ namespace openui::lang
             parser.end();
 
         ended = finished;
+
+        if (finished)
+            pruneDeletedRequests();
+
         refresh();
     }
 
@@ -220,8 +224,8 @@ namespace openui::lang
         });
     }
 
-    void Runtime::setFieldValue (const juce::String& form, const juce::String& componentType,
-                                 const juce::String& field, const juce::var& value)
+    void Runtime::setFieldValue (const juce::String& form, const juce::String& field,
+                                 const juce::String& componentType, const juce::var& value)
     {
         if (field.isEmpty())
             return;   // juce::Identifier asserts on an empty name
@@ -231,8 +235,70 @@ namespace openui::lang
             // As the reference's interaction runner: a bound value writes its state, else the field.
             const auto target = boundStateOf (evaluated.root, field);
 
+            if (target.isNotEmpty())
+                state.bindField (form, field, componentType, target);
+
             if (target.isNotEmpty() ? state.set (target, value) : state.setField (form, field, componentType, value))
                 refresh();   // unchanged: nothing to evaluate (see setState)
+        });
+    }
+
+    void Runtime::setPlainField (const juce::String& form, const juce::String& field, const juce::String& componentType,
+                                 const juce::var& value)
+    {
+        if (field.isEmpty())
+            return;   // juce::Identifier asserts on an empty name
+
+        post ([this, form, field, componentType, value]
+        {
+            if (state.setField (form, field, componentType, value))
+                refresh();
+        });
+    }
+
+    void Runtime::bindField (const juce::String& form, const juce::String& field, const juce::String& componentType,
+                             const juce::String& var, const juce::var& value)
+    {
+        if (field.isEmpty())
+            return;   // juce::Identifier asserts on an empty name
+
+        post ([this, form, field, componentType, var, value]
+        {
+            if (var.isNotEmpty())
+                state.bindField (form, field, componentType, var);
+            else
+                state.setField (form, field, componentType, value);   // no refresh: formState is read at event time
+        });
+    }
+
+    void Runtime::carryField (const juce::String& form, const juce::String& field, const juce::String& componentType,
+                              const juce::String& var, const juce::var& value)
+    {
+        if (field.isEmpty() || var.isEmpty())
+            return;
+
+        carries.push_back ({ form, field, componentType, var, value });
+        bindField (form, field, componentType, var, {});
+    }
+
+    void Runtime::settleCarries()
+    {
+        if (carries.empty())
+            return;
+
+        auto taken = std::move (carries);
+        carries.clear();
+
+        post ([this, pending = std::move (taken)]
+        {
+            bool changed = false;
+
+            for (const auto& c : pending)
+                if (! state.isTouched (c.var) && ! c.value.isVoid() && state.set (c.var, c.value))
+                    changed = true;
+
+            if (changed)
+                refresh();
         });
     }
 

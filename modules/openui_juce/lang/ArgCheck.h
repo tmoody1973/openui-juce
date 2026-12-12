@@ -62,7 +62,7 @@ namespace openui::lang::detail
         juce::var checkArg (const CallSpec&, const PropSpec&, bool given, bool runtime, const Result& arg, bool& callValid);
         bool componentOnlySlot (const PropSpec&) const;
         bool propFits (const CallSpec&, const PropSpec&, juce::var& value);
-        juce::var listItems (const CallSpec&, const PropSpec&, const Node& list);
+        juce::var listItems (const CallSpec&, const PropSpec&, const Node& list, std::vector<int>& sourceIndexes);
         bool itemFits (const CallSpec&, const PropSpec&, const juce::var& item, int index, bool checkContents);
 
         const bool ended;

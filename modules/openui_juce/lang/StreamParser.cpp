@@ -75,6 +75,21 @@ namespace openui::lang
         }
     }
 
+    bool StreamParser::isOpen (const juce::String& name)
+    {
+        if (dirty)
+        {
+            update();
+            dirty = false;
+        }
+
+        for (const auto& s : pending)
+            if (s->name == name && s->neededImplicitClose)   // brackets and strings all closed: its arguments are final
+                return true;
+
+        return false;
+    }
+
     ProgramSnapshot StreamParser::snapshot()
     {
         if (dirty)

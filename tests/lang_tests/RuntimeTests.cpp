@@ -258,7 +258,7 @@ public:
             Runtime rt (lib, {}, tools);
             rt.push ("$q = \"\"\n$x = 1\nroot = Stack([search])\nsearch = Input(\"search\", \"Search\", $q)\n");
             rt.end();
-            rt.setFieldValue ({}, "input", "search", "late");
+            rt.setFieldValue ({}, "search", "input", "late");
             rt.applyPatch ("$q = \"x\"\n$x = null\n");
             expectEquals (rt.store().get ("$q").toString(), juce::String ("late"), "a typed value outlives a new default");
             expect (rt.programText().contains ("$q = \"x\"") && ! rt.programText().contains ("$x ="), rt.programText());

@@ -79,8 +79,8 @@ private:
             expectEquals (fires, 1, "the write-back changes nothing, so no second evaluation");
 
             fires = 0;
-            rt.onChange = [&] { if (++fires < 100) rt.setFieldValue ({}, "Input", "n", rt.store().get ("$n")); };
-            rt.setFieldValue ({}, "Input", "n", 3);
+            rt.onChange = [&] { if (++fires < 100) rt.setFieldValue ({}, "n", "Input", rt.store().get ("$n")); };
+            rt.setFieldValue ({}, "n", "Input", 3);
             expectEquals (fires, 1, "the bound field's write-back too");
             expectEquals ((int) rt.store().get ("$n"), 3);
         }
@@ -148,7 +148,7 @@ private:
             int fires = 0;
             rt.onChange = [&] { if (++fires < 100) rt.setState ("$x", std::nan ("")); };
             rt.setState ("$x", std::nan (""));
-            expect (std::isnan ((double) rt.store().get ("$x")), rt.store().get ("$x").toString());
+            expect (std::isnan ((double) rt.store().get ("$x")), "$x is not NaN");   // fixed message: var(NaN).toString() is UB in JUCE (juce_String.cpp:2281)
             expectEquals (fires, 1, "NaN over NaN is unchanged");
         }
     }

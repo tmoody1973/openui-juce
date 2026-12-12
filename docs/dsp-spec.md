@@ -1,9 +1,9 @@
 # DSP spec
 
-Status: DRAFT. Not signed off. No DSP code is written until the owner signs this.
+Status: SIGNED OFF. All 21 decisions below accepted as written.
 After sign-off this file is not edited to make a test pass.
 
-Signed off by: ____________  Date: ____________
+Signed off by: Tarik Moody  Date: 2026-12-11
 
 ## Decisions for the owner
 

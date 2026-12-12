@@ -2,6 +2,7 @@
 #include "Text.h"
 #include "Values.h"
 
+#include <cmath>
 #include <set>
 
 namespace openui::lang
@@ -12,7 +13,7 @@ namespace openui::lang
         {
             const auto text = toU32 (key);
 
-            if (text.empty() || ! isIdentStart (text[0]))
+            if (text.empty() || ! isIdentStart (text[0]) || isKeyword (key))
                 return false;
 
             for (auto c : text)
@@ -63,9 +64,17 @@ namespace openui::lang
                 if (const auto* b = asBinding (value))
                     return b->target;
 
+                if (const auto* a = asAction (value))
+                    return actions (*a);
+
                 if (isNull (value))     return "null";
                 if (value.isBool())     return (bool) value ? "true" : "false";
-                if (isNumber (value))   return jsNumberToString ((double) value);
+                if (isNumber (value))
+                {
+                    const auto n = (double) value;
+                    // Infinity is not a literal in the language: 1e999 lexes back to it. NaN reads back as null.
+                    return std::isnan (n) ? "null" : std::isinf (n) ? (n > 0 ? "1e999" : "-1e999") : jsNumberToString (n);
+                }
                 if (value.isString())   return quote (value.toString());
 
                 juce::StringArray parts;
@@ -108,6 +117,35 @@ namespace openui::lang
             }
 
         private:
+            /** Spec 6.3: one step is its call alone; any other count is `Action([...])`. Inert steps
+                are left out, so an inert action stays one after a reload (`Action([])`). */
+            juce::String actions (const ActionValue& a) const
+            {
+                juce::StringArray calls;
+
+                for (const auto& step : a.steps)
+                    if (! step.inert)
+                        calls.add (stepCall (step));
+
+                return calls.size() == 1 ? calls[0] : "Action([" + calls.joinIntoString (", ") + "])";
+            }
+
+            /** `@Set`, `@Reset` and `@Run` write their targets as names; the rest write their args.
+                ponytail: a Set writes its value as evaluated at stream end, not its expression. */
+            juce::String stepCall (const ActionStep& step) const
+            {
+                juce::StringArray args;
+
+                for (int i = 0; i < step.args.size(); ++i)
+                {
+                    const auto& arg = step.args.getReference (i);
+                    const bool isTarget = step.action == "Reset" || ((step.action == "Set" || step.action == "Run") && i == 0);
+                    args.add (isTarget && arg.isString() ? arg.toString() : write (arg));
+                }
+
+                return "@" + step.action + "(" + args.joinIntoString (", ") + ")";
+            }
+
             const Library& lib;
             std::set<juce::String> seen;
         };

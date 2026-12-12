@@ -1,5 +1,7 @@
 #include "Splitter.h"
 
+#include <algorithm>
+
 namespace openui::lang
 {
     std::vector<StatementSpan> splitStatements (const U32& t, bool streamEnded)

@@ -8,6 +8,16 @@ namespace openui::lang
 {
     const ComponentValue* asComponent (const juce::var& v)  { return dynamic_cast<const ComponentValue*> (v.getDynamicObject()); }
     const BindingValue* asBinding (const juce::var& v)      { return dynamic_cast<const BindingValue*> (v.getDynamicObject()); }
+    const ActionValue* asAction (const juce::var& v)        { return dynamic_cast<const ActionValue*> (v.getDynamicObject()); }
+
+    juce::var mutationResult (const juce::String& status, const juce::var& data, const juce::var& error)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("status", status);
+        o->setProperty ("data", data);
+        o->setProperty ("error", error);
+        return o;
+    }
 
     bool isNumber (const juce::var& v)  { return v.isInt() || v.isInt64() || v.isDouble(); }
     bool isNull (const juce::var& v)    { return v.isVoid() || v.isUndefined(); }

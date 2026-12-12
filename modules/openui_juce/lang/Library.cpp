@@ -33,7 +33,7 @@ namespace openui::lang
         /** Params from a schema entry: `properties` in key order, `required`. */
         CallSpec readCall (const juce::String& name, const juce::var& schema, const juce::StringArray& bindable = {})
         {
-            CallSpec spec { name, {} };
+            CallSpec spec { name, {}, {} };
             const auto required = schema["required"];
 
             if (auto* props = schema["properties"].getDynamicObject())
@@ -61,6 +61,7 @@ namespace openui::lang
 
         Library lib;
         lib.root = spec["root"].isString() ? spec["root"].toString() : juce::String();
+        lib.schemaContext = SchemaContext::fromSchema (schema);
 
         if (auto* names = schema["properties"].getDynamicObject())
         {
@@ -76,7 +77,10 @@ namespace openui::lang
         {
             if (auto* entries = group.getDynamicObject())
                 for (const auto& e : entries->getProperties())
+                {
                     into[e.name.toString()] = readCall (e.name.toString(), e.value["params"]);
+                    into[e.name.toString()].returns = e.value["returns"];
+                }
         };
 
         readParams (schema["functions"], lib.functions);
@@ -87,6 +91,29 @@ namespace openui::lang
 
         return lib;
     }
+
+juce::StringArray Library::functionNames() const
+{
+    juce::StringArray names;
+
+    for (const auto& entry : functions)
+        names.add (entry.first);
+
+    for (const auto& entry : actions)
+        names.add (entry.first);
+
+    return names;
+}
+
+juce::StringArray Library::componentNames() const
+{
+    juce::StringArray names;
+
+    for (const auto& entry : components)
+        names.add (entry.first);
+
+    return names;
+}
 
     const CallSpec* Library::findComponent (const juce::String& name) const
     {

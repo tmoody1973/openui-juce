@@ -73,30 +73,6 @@ namespace openui::fixtures
             return actual.isVoid() || mismatch (why, path, expected, actual);
         }
 
-        /** True when every key the expected entry lists is present in `actual` and equal. */
-        bool matchesListedKeys (const juce::var& actual, const juce::var& expected)
-        {
-            auto* expectedObject = expected.getDynamicObject();
-            auto* actualObject = actual.getDynamicObject();
-
-            if (expectedObject == nullptr || actualObject == nullptr)
-            {
-                juce::String ignored;
-                return equal (actual, expected, {}, ignored);
-            }
-
-            for (const auto& prop : expectedObject->getProperties())
-            {
-                juce::String ignored;
-
-                if (! actualObject->hasProperty (prop.name)
-                    || ! equal (actualObject->getProperty (prop.name), prop.value, {}, ignored))
-                    return false;
-            }
-
-            return true;
-        }
-
         /** Multiset match: a perfect pairing of expected and actual entries (Kuhn's algorithm),
             so a loosely specified expected entry cannot take the only partner of a strict one. */
         bool compareMultiset (const juce::var& actual, const juce::var& expected, const juce::String& path, juce::String& why)
@@ -159,6 +135,30 @@ namespace openui::fixtures
         }
     }
 
+    /** True when every key the expected entry lists equals `actual`'s; a key `actual` lacks reads
+        as null (README: only the listed keys are compared; the reference runner reads `a[k] ?? null`). */
+    bool matchesListedKeys (const juce::var& actual, const juce::var& expected)
+    {
+        auto* expectedObject = expected.getDynamicObject();
+        auto* actualObject = actual.getDynamicObject();
+
+        if (expectedObject == nullptr || actualObject == nullptr)
+        {
+            juce::String ignored;
+            return equal (actual, expected, {}, ignored);
+        }
+
+        for (const auto& prop : expectedObject->getProperties())
+        {
+            juce::String ignored;
+
+            if (! equal (actualObject->getProperty (prop.name), prop.value, {}, ignored))
+                return false;
+        }
+
+        return true;
+    }
+
     CompareResult compareCanonical (const juce::var& actual, const juce::var& expected)
     {
         auto* expectedObject = expected.getDynamicObject();
@@ -193,5 +193,12 @@ namespace openui::fixtures
         }
 
         return { true, {} };
+    }
+
+    CompareResult compareJson (const juce::var& actual, const juce::var& expected)
+    {
+        juce::String why;
+        const bool same = equal (actual, expected, {}, why);
+        return { same, why };
     }
 }

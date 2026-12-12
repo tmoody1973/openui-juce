@@ -1,6 +1,8 @@
 #include "LangAdapter.h"
 #include "Compare.h"
 
+#include <regex>
+
 namespace openui::fixtures
 {
     LangAdapter::LangAdapter (const juce::File& fixturesRoot)
@@ -31,10 +33,63 @@ namespace openui::fixtures
         }
     }
 
+    // validation.json: { cases: [{ rules, value, valid }] }. Only pass or fail is compared (fixtures README).
+    juce::var LangAdapter::runValidation (const FixtureCase& c)
+    {
+        const auto parsed = juce::JSON::parse (c.dir.getChildFile ("validation.json"));
+        const auto& cases = parsed["cases"];
+
+        if (! cases.isArray())
+            return {};
+
+        for (int i = 0; i < cases.size(); ++i)
+        {
+            const auto& row = cases[i];
+            const auto failed = lang::firstFailingRule (row["value"], row["rules"]);
+
+            if (failed.has_value() == (bool) row["valid"])
+                return mismatch ("validationMismatch", "case " + juce::String (i) + ": expected valid=" + juce::String ((bool) row["valid"] ? "true" : "false")
+                                                       + ", first failing rule " + failed.value_or ("none"));
+        }
+
+        return new juce::DynamicObject();
+    }
+
+    // Editing: merge patch.oui into input.oui, then run the merged text as a program case. The
+    // statement names are read as the reference runner reads them: `^(\$?\w+)\s*=(?!=)` per line.
+    juce::var LangAdapter::runEditing (const FixtureCase& c) const
+    {
+        const auto merged = lang::mergeProgram (c.dir.getChildFile ("input.oui").loadFileAsString(),
+                                                c.dir.getChildFile ("patch.oui").loadFileAsString());
+        auto result = canonical ({ merged });
+        static const std::regex statementName (R"(^(\$?\w+)\s*=(?!=))");
+        juce::Array<juce::var> names;
+
+        for (const auto& line : juce::StringArray::fromLines (merged))
+        {
+            std::smatch m;
+            const auto text = line.toStdString();
+
+            if (std::regex_search (text, m, statementName))
+                names.add (juce::String (m[1].str()));
+        }
+
+        if (auto* o = result.getDynamicObject())
+            o->setProperty ("statements", names);
+
+        return result;
+    }
+
     juce::var LangAdapter::runProgram (const FixtureCase& c)
     {
-        if (! library || c.editing || c.validation)
+        if (c.validation)
+            return runValidation (c);
+
+        if (! library)
             return {};
+
+        if (c.editing)
+            return runEditing (c);
 
         if (! c.streaming)
         {

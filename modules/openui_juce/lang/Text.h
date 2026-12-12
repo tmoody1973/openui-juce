@@ -30,6 +30,9 @@ namespace openui::lang
 
     inline bool isIdentStart (char32_t c)  { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
     inline bool isIdentChar (char32_t c)   { return isIdentStart (c) || (c >= '0' && c <= '9'); }
+
+    /** The reserved words the lexer turns into literal tokens: never plain names (Lexer and Serializer share this). */
+    inline bool isKeyword (const juce::String& word)  { return word == "true" || word == "false" || word == "null"; }
     inline bool isDigit (char32_t c)       { return c >= '0' && c <= '9'; }
     inline bool isSpace (char32_t c)       { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
@@ -63,4 +66,10 @@ namespace openui::lang
     /** A decimal number from validated literal text, whatever the process locale
         (a plugin host may set LC_NUMERIC to a comma-decimal locale). */
     double parseDecimal (const juce::String& text);
+
+    /** JSON with no spacing: a key for comparing values. */
+    inline juce::String compactJson (const juce::var& v)
+    {
+        return juce::JSON::toString (v, juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none));
+    }
 }

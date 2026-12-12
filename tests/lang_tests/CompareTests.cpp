@@ -27,6 +27,12 @@ public:
         expect (compareCanonical (json (R"({"errors":[{"code":"no-root","statementId":"page"}]})"),
                                   json (R"({"errors":[{"code":"no-root"}]})")).pass);
 
+        beginTest ("error objects: a key missing from an actual entry compares as null");
+        expect (compareCanonical (json (R"({"errorObjects":[{"code":"no-root"}]})"),
+                                  json (R"({"errorObjects":[{"code":"no-root","statementId":null}]})")).pass);
+        expect (! compareCanonical (json (R"({"errorObjects":[{"code":"no-root"}]})"),
+                                    json (R"({"errorObjects":[{"code":"no-root","statementId":"x"}]})")).pass);
+
         beginTest ("errors: an extra actual error fails");
         expect (! compareCanonical (json (R"({"errors":[{"code":"a","statementId":"x"},{"code":"b","statementId":"y"}]})"),
                                     json (R"({"errors":[{"code":"a","statementId":"x"}]})")).pass);
@@ -58,6 +64,27 @@ public:
                                         json (R"({"root":{"type":"Text","props":{"text":"HI"}}})"));
         expect (! result.pass);
         expect (result.why.contains ("/root/props/text"), result.why);
+
+        runEventTests();
+    }
+
+    void runEventTests()
+    {
+        using openui::fixtures::matchesListedKeys;
+
+        beginTest ("events: expected \"formName\": null matches an absent or null formName (the runner leaves an empty one out)");
+        expect (matchesListedKeys (json (R"({"type":"continue_conversation"})"), json (R"({"formName":null})")));
+        expect (matchesListedKeys (json (R"({"formName":null})"), json (R"({"formName":null})")));
+        expect (! matchesListedKeys (json (R"({"formName":"contact"})"), json (R"({"formName":null})")));
+        expect (! matchesListedKeys (json (R"({"formName":""})"), json (R"({"formName":"contact"})")));
+
+        beginTest ("events: a key the expected event does not list is ignored");
+        expect (matchesListedKeys (json (R"({"type":"open_url","humanFriendlyMessage":"","params":{"url":"u"},"formState":{}})"),
+                              json (R"({"type":"open_url","humanFriendlyMessage":""})")));
+
+        beginTest ("events: a listed key is compared exactly, nested objects included");
+        expect (! matchesListedKeys (json (R"({"params":{"url":"u","extra":1}})"), json (R"({"params":{"url":"u"}})")));
+        expect (! matchesListedKeys (json (R"({"humanFriendlyMessage":""})"), json (R"({"humanFriendlyMessage":null})")));
     }
 };
 

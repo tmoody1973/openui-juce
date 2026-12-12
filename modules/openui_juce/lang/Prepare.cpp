@@ -1,6 +1,7 @@
 #include "Prepare.h"
 #include "Text.h"
 
+#include <algorithm>
 #include <optional>
 #include <vector>
 

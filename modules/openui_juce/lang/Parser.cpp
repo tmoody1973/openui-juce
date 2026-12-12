@@ -2,6 +2,8 @@
 #include "Lexer.h"
 #include "Text.h"
 
+#include <algorithm>
+
 // The expression parser is a port of @openuidev/lang-core expressions.ts (a Pratt parser; MIT,
 // see spec/LICENSE.upstream). Like the reference it is lenient: a missing closer is implied and
 // an unexpected token reads as null, so a truncated or sloppy statement still parses.
@@ -277,6 +279,8 @@ namespace openui::lang
                 if (value.isString())  return "\"" + value.toString() + "\"";
                 if (value.isBool())    return (bool) value ? "true" : "false";
                 if (value.isVoid())    return "null";
+                if (value.isObject() || value.isArray())   // a captured loop variable (cloneWith)
+                    return juce::JSON::toString (value, juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none));
                 return jsNumberToString ((double) value);
 
             case Kind::Array:     return "[" + joinChildren (*this, " ") + "]";
@@ -301,6 +305,50 @@ namespace openui::lang
         }
 
         return {};
+    }
+
+    std::unique_ptr<Node> Node::clone() const  { return cloneWith ({}); }
+
+    std::unique_ptr<Node> Node::cloneWith (const std::map<juce::String, juce::var>& bindings) const
+    {
+        auto copy = std::make_unique<Node>();
+
+        if (const auto bound = bindings.find (name); kind == Kind::Ref && bound != bindings.end())
+        {
+            copy->value = bound->second;   // a loop variable's element: any value, a component included
+            return copy;
+        }
+
+        copy->kind = kind;
+        copy->name = name;
+        copy->value = value;
+        copy->keys = keys;
+        copy->atCall = atCall;
+
+        const auto rebound = eachVariable();
+
+        for (size_t i = 0; i < children.size(); ++i)
+        {
+            if (i == 2 && bindings.count (rebound) > 0)
+            {
+                auto inner = bindings;
+                inner.erase (rebound);
+                copy->children.push_back (children[i]->cloneWith (inner));
+            }
+            else
+            {
+                copy->children.push_back (children[i]->cloneWith (bindings));
+            }
+        }
+
+        return copy;
+    }
+
+    juce::String Node::eachVariable() const
+    {
+        const bool each = kind == Kind::Call && atCall && name == "Each" && children.size() > 2
+                       && children[1]->kind == Kind::Literal && children[1]->value.isString();
+        return each ? children[1]->value.toString() : juce::String();
     }
 
     ClosedText closeImplicitly (const juce::String& text)

@@ -6,8 +6,7 @@ namespace openui::fixtures
 {
     /** Turns one case into the canonical JSON of spec/fixtures/1.0/README.md.
         Returns a void var when the case kind is not supported yet; the runner counts that
-        as a failure. Level-2 (interactions.json) and validation cases fail until an adapter
-        implements them. */
+        as a failure. Level-2 (interactions.json) checks are run separately (InteractionRunner). */
     class Adapter
     {
     public:

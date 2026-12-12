@@ -1,7 +1,10 @@
 #include "Builtins.h"
+#include "Collate.h"
 #include "Values.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace openui::lang
 {
@@ -57,20 +60,98 @@ namespace openui::lang
             return fn (toNumber (v));
         }
 
-        double jsRound (double x)  { return std::floor (x + 0.5); }   // Math.round: a half rounds up
+        /** JavaScript Math.round: a half rounds toward +infinity. floor (x + 0.5) gets
+            0.49999999999999994 wrong; std::round sends negative halves away from zero. */
+        double jsRound (double x)
+        {
+            auto r = std::round (x);
+
+            if (juce::exactlyEqual (x - r, 0.5))
+                r += 1;
+
+            return r;
+        }
+
+        /** Spec 3.4 @Sort: numbers, or non-empty strings that parse as numbers, compare as numbers
+            (the reference implementation's `aIsNumeric`); else string forms, null as "". */
+        int compareForSort (const juce::var& a, const juce::var& b)
+        {
+            const auto numeric = [] (const juce::var& v)
+            {
+                return isNumber (v) || (v.isString() && v.toString().isNotEmpty() && ! std::isnan (stringToNumber (v.toString())));
+            };
+
+            if (numeric (a) && numeric (b))
+            {
+                const auto x = toNumber (a), y = toNumber (b);
+                return x < y ? -1 : (y < x ? 1 : 0);
+            }
+
+            return localeCompare (isNull (a) ? juce::String() : toJsString (a), isNull (b) ? juce::String() : toJsString (b));
+        }
+
+        /** Stable merge sort of `items[begin, end)` through `scratch`.
+            ponytail: hand-rolled because the spec's comparator is not a strict weak order for mixed
+            numbers and strings, and std::stable_sort requires one. */
+        template <typename Cmp>
+        void mergeSort (std::vector<juce::var>& items, std::vector<juce::var>& scratch, size_t begin, size_t end, Cmp& cmp)
+        {
+            if (end - begin < 2)
+                return;
+
+            const auto mid = begin + (end - begin) / 2;
+            mergeSort (items, scratch, begin, mid, cmp);
+            mergeSort (items, scratch, mid, end, cmp);
+
+            auto left = begin, right = mid;
+
+            for (auto out = begin; out < end; ++out)
+                scratch[out] = (right >= end || (left < mid && cmp (items[right], items[left]) >= 0)) ? items[left++] : items[right++];
+
+            std::copy (scratch.begin() + (long) begin, scratch.begin() + (long) end, items.begin() + (long) begin);
+        }
+
+        juce::var sortBy (const juce::Array<juce::var>& source, const juce::String& path, bool descending)
+        {
+            std::vector<juce::var> items (source.begin(), source.end()), scratch (items.size());
+            auto cmp = [&] (const juce::var& a, const juce::var& b)
+            {
+                const auto c = compareForSort (field (a, path), field (b, path));
+                return descending ? -c : c;
+            };
+
+            mergeSort (items, scratch, 0, items.size(), cmp);
+
+            juce::Array<juce::var> sorted;
+
+            for (auto& item : items)
+                sorted.add (std::move (item));
+
+            return sorted;
+        }
+    }
+
+    const juce::StringArray& builtinFunctionNames()
+    {
+        static const juce::StringArray names { "Count", "First", "Last", "Sum", "Avg", "Min", "Max", "Filter",
+                                               "Sort", "Round", "Abs", "Floor", "Ceil", "Each" };
+        return names;
     }
 
     bool isBuiltinFunction (const juce::String& name)
     {
-        static const juce::StringArray names { "Count", "First", "Last", "Sum", "Avg", "Min", "Max", "Filter",
-                                               "Sort", "Round", "Abs", "Floor", "Ceil", "Each" };
-        return names.contains (name);
+        return builtinFunctionNames().contains (name);
+    }
+
+    const juce::StringArray& builtinActionNames()
+    {
+        static const juce::StringArray names { "Set", "Reset", "Run", "ToAssistant", "OpenUrl" };
+        return names;
     }
 
     bool isBuiltinAction (const juce::String& name)
     {
-        static const juce::StringArray names { "Set", "Reset", "Run", "ToAssistant", "OpenUrl" };
-        return names.contains (name);
+        return builtinActionNames().contains (name);
     }
 
     juce::var callBuiltin (const juce::String& name, const juce::Array<juce::var>& args)
@@ -111,6 +192,15 @@ namespace openui::lang
                     kept.add ((*items)[i]);
 
             return kept;
+        }
+
+        if (name == "Sort")
+        {
+            if (items == nullptr)
+                return args[0];   // a non-array is returned unchanged
+
+            const bool descending = args[2].isString() && args[2].toString() == "desc";
+            return sortBy (*items, isNull (args[1]) ? juce::String() : toJsString (args[1]), descending);
         }
 
         if (name == "Round")

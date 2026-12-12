@@ -9,5 +9,6 @@ namespace openui::lang
     {
         juce::String source, code, statementId, component, path, message, hint;
         bool warning = false;   // "severity": "warning" (only the non-fatal no-root)
+        juce::String toolName;  // query and mutation errors only (spec 8.3)
     };
 }

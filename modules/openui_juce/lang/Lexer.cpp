@@ -292,9 +292,8 @@ namespace openui::lang
             {
                 const auto word = readName (s, i);
 
-                if (word == "true")       add (TokenType::True, word, begin, true);
-                else if (word == "false") add (TokenType::False, word, begin, false);
-                else if (word == "null")  add (TokenType::Null, word, begin);
+                if (isKeyword (word))
+                    add (word == "true" ? TokenType::True : word == "false" ? TokenType::False : TokenType::Null, word, begin, word == "null" ? juce::var() : juce::var (word == "true"));
                 else                      add (c >= 'A' && c <= 'Z' ? TokenType::ComponentName : TokenType::Identifier, word, begin);
 
                 continue;

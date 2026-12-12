@@ -55,6 +55,57 @@ public:
 
     void runTest() override
     {
+        beginTest ("review 8: CRLF inside a multi-line string keeps the \\r");
+        // Pinned on purpose: the spec is silent and the reference lexer keeps the \r too, so a change must be deliberate.
+        expectEquals (json (toCanonical (evaluateText ("root = Stack([Text(\"a\r\nb\")])"))["root"]), json (toCanonical (evaluateText ("root = Stack([Text(\"a\\r\\nb\")])"))["root"]));
+
+        beginTest ("review 11: the 256-deep reference cap reports runtime-error on the statement that hit it");
+        {
+            juce::String chain = "root = s0\n";
+
+            for (int i = 0; i < 300; ++i)
+                chain << "s" << i << " = " << (i < 299 ? "s" + juce::String (i + 1) : juce::String ("Text(\"end\")")) << "\n";
+
+            const auto result = evaluateText (chain);
+            int hits = 0;
+
+            for (const auto& d : result.errors)
+                if (d.code == "runtime-error")
+                {
+                    ++hits;
+                    expect (d.statementId.startsWith ("s"), "diagnostic names statement: " + d.statementId);
+                    expectEquals (d.message, juce::String ("reference chain too deep"));
+                }
+
+            expectEquals (hits, 1);
+        }
+
+        beginTest ("spec 8.3: errors carry a message, and a hint (signature, or the available names)");
+        {
+            const auto find = [] (const Evaluated& e, const juce::String& code)
+            {
+                for (const auto& d : e.errors)
+                    if (d.code == code)
+                        return d;
+
+                return Diagnostic{};
+            };
+
+            const auto missing = find (evaluateText ("root = Card()"), "missing-required");
+            expectEquals (missing.message, juce::String ("missing required field \"/title\""));
+            expectEquals (missing.hint, juce::String ("Signature: Card(title*, children). * marks required"));
+
+            const auto unknown = find (evaluateText ("root = Stack([Nope(1)])"), "unknown-component");
+            expect (unknown.message.contains ("Nope"), unknown.message);
+            expectEquals (unknown.hint, juce::String ("Available components: Card, Stack, Text"));
+
+            // Message wording follows the reference's validationMessage (lang-core parser/validation.ts @ d347e54).
+            const auto fn = find (evaluateText ("root = Stack([Text(@Nope(1))])"), "unknown-function");
+            expectEquals (fn.message, juce::String ("Unknown function \"@Nope\": not a built-in or action step. The call evaluates to null"));
+            expect (fn.hint.startsWith ("Available functions: Count, First,"), fn.hint);
+            expect (fn.hint.contains ("Round") && fn.hint.contains ("Set") && fn.hint.contains ("ToAssistant"), fn.hint);
+        }
+
         beginTest ("review 1: a # inside a string on a ternary continuation line is not a comment");
         expectEquals (prepareSource ("x = $c ?\n  \"#fff\" : \"#000\""), juce::String ("x = $c ?\n  \"#fff\" : \"#000\""));
         expectEquals (prepareSource ("x = $c ? \"a\"\n  // note\n: \"#0\""), juce::String ("x = $c ? \"a\"\n\n: \"#0\""));

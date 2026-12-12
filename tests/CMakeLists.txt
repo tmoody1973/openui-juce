@@ -36,17 +36,28 @@ target_sources(lang_tests PRIVATE
     lang_tests/ProgramTests.cpp
     lang_tests/SerializerTests.cpp
     lang_tests/HardeningTests.cpp
+    lang_tests/SchemaTests.cpp
+    lang_tests/ActionTests.cpp
+    lang_tests/BuiltinTests.cpp
+    lang_tests/ValidationTests.cpp
+    lang_tests/MergeTests.cpp
+    lang_tests/StoreTests.cpp
+    lang_tests/RuntimeTests.cpp
+    lang_tests/ActionRuntimeTests.cpp
+    lang_tests/RuntimeSafetyTests.cpp
     ${fixture_support_sources})
 add_test(NAME lang_tests COMMAND lang_tests)
 
-# Conformance runner over spec/fixtures/1.0. Reports a count; does not gate in M0.
+# Conformance runner over spec/fixtures/1.0. Gates on the strict count: all 59 cases, each with
+# its program check and, where the folder has interactions.json, its replay (decision 004).
 openui_add_test_app(fixture_runner)
 target_sources(fixture_runner PRIVATE
     fixture_runner/Main.cpp
     fixture_runner/LangAdapter.cpp
+    fixture_runner/InteractionRunner.cpp
     fixture_runner/PrefixStream.cpp
     ${fixture_support_sources})
-add_test(NAME fixtures COMMAND fixture_runner --area grammar --area entry --area streaming --require 18)
+add_test(NAME fixtures COMMAND fixture_runner --require 59)
 add_test(NAME prefix_stream COMMAND fixture_runner --prefix-stream --verbose)
 
 # A JUCE assertion only logs in a test build; make any of them fail the test that logged it.

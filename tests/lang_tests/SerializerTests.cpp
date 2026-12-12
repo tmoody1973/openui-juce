@@ -54,6 +54,16 @@ public:
 
         beginTest ("trailing optional nulls are trimmed");
         expect (! text.contains ("null)"), text);
+
+        beginTest ("review 10: Infinity, -Infinity and the keys \"true\" and \"null\" survive a round trip");
+        const auto tricky = run ("root = Stack([Col(\"n\", [1e999, -1e999, {\"true\": 1, \"null\": 2, \"false\": 3, ok: 4}])])", *lib);
+        const auto trickyText = serializeProgram (tricky, *lib);
+        const auto trickyAgain = run (trickyText, *lib);
+        expectEquals (json (toCanonical (trickyAgain)["root"]), json (toCanonical (tricky)["root"]), trickyText);
+        expect (trickyAgain.errors.empty(), trickyText);
+        // The canonical form writes non-finite numbers as null, so the round trip alone cannot catch a serializer that does too.
+        // "-1e999" contains "1e999": take the negative out before looking for the positive one.
+        expect (trickyText.contains ("-1e999") && trickyText.replace ("-1e999", {}).contains ("1e999"), trickyText);
     }
 };
 

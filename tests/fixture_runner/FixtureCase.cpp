@@ -28,6 +28,10 @@ namespace openui::fixtures
                 c.editing = caseDir.getChildFile ("patch.oui").existsAsFile();
                 c.interactions = caseDir.getChildFile ("interactions.json").existsAsFile();
                 c.validation = caseDir.getChildFile ("validation.json").existsAsFile();
+
+                if (c.interactions)
+                    c.replay = juce::JSON::parse (caseDir.getChildFile ("interactions.json"));
+
                 cases.push_back (std::move (c));
             }
         }

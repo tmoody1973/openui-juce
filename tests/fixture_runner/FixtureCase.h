@@ -14,6 +14,7 @@ namespace openui::fixtures
         bool editing = false;       // patch.oui
         bool interactions = false;  // interactions.json (level 2)
         bool validation = false;    // validation.json instead of a program
+        juce::var replay;           // interactions.json parsed, void when absent or invalid
     };
 
     /** Every case folder under each area folder of `fixturesRoot`, sorted by area then name. */

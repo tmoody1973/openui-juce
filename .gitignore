@@ -1,0 +1,12 @@
+build/
+cmake-build*/
+.DS_Store
+*.user
+.idea/
+.vscode/
+.env
+.env.*
+*.p12
+*.mobileprovision
+.cache/
+.superpowers/

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sixteen: bass synth</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>body{margin:0;background:#121314}button{font:inherit}</style></head>
+<body>
+<div style="width: 960px; height: 640px; box-sizing: border-box; background: #121314; color: #F3EFE8; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+
+<div style="height: 48px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 24px; border-bottom: 1px solid #2A2D30">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px">SIXTEEN</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #B4BABF">
+<div style="width: 8px; height: 8px; border-radius: 50%; background: #3ED6B5"></div>
+<div>Ready, 12 controls bound</div>
+</div>
+<div style="flex: 1"></div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #B4BABF">92 BPM</div>
+<div style="display: flex; flex-direction: column; gap: 3px; width: 96px" aria-hidden="true">
+<div style="height: 5px; border-radius: 3px; background: #2A2D30"><div style="width: 74%; height: 5px; border-radius: 3px; background: #3ED6B5"></div></div>
+<div style="height: 5px; border-radius: 3px; background: #2A2D30"><div style="width: 70%; height: 5px; border-radius: 3px; background: #3ED6B5"></div></div>
+</div>
+<div style="display: flex; border: 1px solid #34383C; border-radius: 8px; overflow: hidden; font-size: 12px">
+<button style="border: 0; padding: 6px 12px; background: #F3EFE8; color: #121314; font-weight: 600">Live</button>
+<button style="border: 0; padding: 6px 12px; background: transparent; color: #B4BABF">Replay</button>
+</div>
+</div>
+
+<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 20px 24px">
+<div style="display: flex; gap: 12px">
+<div style="flex: 1; min-width: 0; background: #1B1D1F; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 13px; color: #B4BABF">Oscillator 1</div>
+<div style="display: flex; align-self: flex-start; border: 1px solid #34383C; border-radius: 8px; overflow: hidden; font-size: 12px"><button style="border: 0; padding: 6px 10px; background: #F3EFE8; color: #121314; font-weight: 600">Saw</button><button style="border: 0; padding: 6px 10px; background: transparent; color: #B4BABF">Square</button><button style="border: 0; padding: 6px 10px; background: transparent; color: #B4BABF">Sine</button></div>
+<div style="display: flex; gap: 22px"><div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="56.5 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(0.0 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Octave</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">0</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#FF7A45" stroke-width="4" stroke-dasharray="49.8 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(-16.2 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Detune</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">-7 ct</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="90.5 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(81.0 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Level</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">-2 dB</div>
+</div></div>
+</div>
+<div style="flex: 1; min-width: 0; background: #1B1D1F; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 13px; color: #B4BABF">Oscillator 2</div>
+<div style="display: flex; align-self: flex-start; border: 1px solid #34383C; border-radius: 8px; overflow: hidden; font-size: 12px"><button style="border: 0; padding: 6px 10px; background: transparent; color: #B4BABF">Saw</button><button style="border: 0; padding: 6px 10px; background: #F3EFE8; color: #121314; font-weight: 600">Square</button><button style="border: 0; padding: 6px 10px; background: transparent; color: #B4BABF">Sine</button></div>
+<div style="display: flex; gap: 22px"><div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="28.3 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(-67.5 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Octave</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">-1</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#FF7A45" stroke-width="4" stroke-dasharray="63.3 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(16.2 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Detune</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">+7 ct</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="79.2 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(54.0 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Level</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">-5 dB</div>
+</div></div>
+</div>
+<div style="flex: 1; min-width: 0; background: #1B1D1F; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 13px; color: #B4BABF">Filter</div>
+<div style="display: flex; align-self: flex-start; border: 1px solid #34383C; border-radius: 8px; overflow: hidden; font-size: 12px"><button style="border: 0; padding: 6px 10px; background: #F3EFE8; color: #121314; font-weight: 600">Low-pass</button><button style="border: 0; padding: 6px 10px; background: transparent; color: #B4BABF">Band</button><button style="border: 0; padding: 6px 10px; background: transparent; color: #B4BABF">High</button></div>
+<div style="display: flex; gap: 22px"><div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="39.6 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(-40.5 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Cutoff</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">320 Hz</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="50.9 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(-13.5 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Reso</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">0.45</div>
+</div></div>
+</div>
+</div>
+<div style="display: flex; gap: 12px">
+<div style="flex: 1; min-width: 0; background: #1B1D1F; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 13px; color: #B4BABF">Envelope</div>
+<div style="display: flex; gap: 28px"><div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#FF7A45" stroke-width="4" stroke-dasharray="70.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(32.4 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Attack</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">480 ms</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="45.2 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(-27.0 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Decay</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">210 ms</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="79.2 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(54.0 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Sustain</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">0.70</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
+<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="#34383C" stroke-width="4" stroke-dasharray="113.1 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="24" fill="none" stroke="#F3EFE8" stroke-width="4" stroke-dasharray="56.5 150.8" stroke-linecap="round" transform="rotate(135 28 28)"/><circle cx="28" cy="28" r="16" fill="#2A2D30"/><line x1="28" y1="28" x2="28" y2="15" stroke="#F3EFE8" stroke-width="2.5" stroke-linecap="round" transform="rotate(0.0 28 28)"/></svg>
+<div style="font-size: 12px; font-weight: 500">Release</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #9BA1A6">350 ms</div>
+</div></div>
+</div>
+<div style="width: 296px; flex: none; box-sizing: border-box; background: #1B1D1F; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 13px; color: #B4BABF">Output</div>
+<svg width="100%" height="93" viewBox="0 0 260 93" preserveAspectRatio="none" role="img" aria-label="Output waveform"><path d="M0 46 L20 14 L40 62 L60 22 L80 70 L100 14 L120 62 L140 22 L160 70 L180 14 L200 62 L220 22 L240 70 L260 46" fill="none" stroke="#3ED6B5" stroke-width="2"/></svg>
+</div>
+</div>
+<div role="img" aria-label="On-screen keyboard, two octaves, three notes held" style="position: relative; height: 96px; flex: none; display: flex; gap: 3px; background: #121314"><div style="flex: 1; background: #FF7A45; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #FF7A45; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #FF7A45; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="flex: 1; background: #F3EFE8; border-radius: 0 0 5px 5px"></div><div style="position: absolute; top: 0; left: 5.04%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 12.19%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 26.47%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 33.61%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 40.76%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 55.04%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 62.19%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 76.47%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 83.62%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div><div style="position: absolute; top: 0; left: 90.76%; width: 4.2%; height: 58px; background: #121314; border-radius: 0 0 4px 4px"></div></div>
+</div>
+
+<div style="height: 64px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-top: 1px solid #2A2D30">
+<label for="req-synth" style="font-size: 12px; color: #9BA1A6; flex: none">Ask</label>
+<input id="req-synth" value="A bass synth, two detuned oscillators, slow attack" style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid #34383C; border-radius: 10px; background: #1B1D1F; color: #F3EFE8; padding: 0 14px; font: inherit; font-size: 14px">
+<button style="height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #F3EFE8; color: #121314; font-weight: 600; font-size: 14px">Build</button>
+</div>
+
+</div>
+</body></html>

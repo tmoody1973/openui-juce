@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sixteen: empty panel</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>body{margin:0;background:#121314}button{font:inherit}</style></head>
+<body>
+<div style="width: 960px; height: 640px; box-sizing: border-box; background: #121314; color: #F3EFE8; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+
+<div style="height: 48px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 24px; border-bottom: 1px solid #2A2D30">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px">SIXTEEN</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: #9BA1A6">
+<div style="width: 8px; height: 8px; border-radius: 50%; background: #4A4F54"></div>
+<div>Idle</div>
+</div>
+<div style="flex: 1"></div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #B4BABF">92 BPM</div>
+<div style="display: flex; flex-direction: column; gap: 3px; width: 96px" aria-hidden="true">
+<div style="height: 5px; border-radius: 3px; background: #2A2D30"></div>
+<div style="height: 5px; border-radius: 3px; background: #2A2D30"></div>
+</div>
+<div style="display: flex; border: 1px solid #34383C; border-radius: 8px; overflow: hidden; font-size: 12px">
+<button style="border: 0; padding: 6px 12px; background: #F3EFE8; color: #121314; font-weight: 600">Live</button>
+<button style="border: 0; padding: 6px 12px; background: transparent; color: #B4BABF">Replay</button>
+</div>
+</div>
+
+<div style="flex: 1; min-height: 0; padding: 20px 24px; display: flex">
+<div style="flex: 1; border: 1.5px dashed #34383C; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 32px; text-align: center">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 40px; line-height: 1.1">Ask for an instrument.</h1>
+<div style="font-size: 15px; line-height: 1.5; color: #B4BABF; max-width: 460px">The panel is empty until you ask. Controls appear as the answer streams in, and each one plays as soon as it lands.</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; max-width: 640px">
+<button style="height: 44px; padding: 0 16px; border: 1px solid #34383C; border-radius: 22px; background: #1B1D1F; color: #F3EFE8; font-size: 14px">Sixteen pads with a drum kit</button>
+<button style="height: 44px; padding: 0 16px; border: 1px solid #34383C; border-radius: 22px; background: #1B1D1F; color: #F3EFE8; font-size: 14px">A bass synth with a slow attack</button>
+<button style="height: 44px; padding: 0 16px; border: 1px solid #34383C; border-radius: 22px; background: #1B1D1F; color: #F3EFE8; font-size: 14px">Three-band EQ and a compressor</button>
+<button style="height: 44px; padding: 0 16px; border: 1px solid #34383C; border-radius: 22px; background: #1B1D1F; color: #F3EFE8; font-size: 14px">Is this ready for broadcast?</button>
+</div>
+</div>
+</div>
+
+<div style="height: 64px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-top: 1px solid #2A2D30">
+<label for="req-empty" style="font-size: 12px; color: #9BA1A6; flex: none">Ask</label>
+<input id="req-empty" placeholder="Give me sixteen pads with a drum kit" style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid #FF7A45; border-radius: 10px; background: #1B1D1F; color: #F3EFE8; padding: 0 14px; font: inherit; font-size: 14px">
+<button style="height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #F3EFE8; color: #121314; font-weight: 600; font-size: 14px">Build</button>
+</div>
+
+</div>
+</body></html>

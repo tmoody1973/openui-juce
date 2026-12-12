@@ -4,7 +4,7 @@
 
 An entry in **Burn The Chat**, the OpenUI Buildathon, Renderer track. Entries close December 20, 2026.
 
-**Status: in progress (December 12, 2026).** Milestone 4 of 10. The language core is complete; the component library is being built. Numbers below come from the test suite, not estimates.
+**Status: in progress (December 12, 2026).** This branch holds Milestones 0 to 3 of 10: the language core is complete and the renderer core renders forms, text and layout. Milestone 4 (tables, lists, cards and the component gallery) is in progress and not yet merged. Numbers below come from the test suite, not estimates.
 
 ## What it is
 
@@ -15,7 +15,7 @@ An entry in **Burn The Chat**, the OpenUI Buildathon, Renderer track. Entries cl
 Three parts live in this repository:
 
 1. **`openui_juce`** (the entry): a JUCE module that parses, evaluates and renders OpenUI Lang. C++20, no dependency beyond JUCE.
-2. **OpenUI Gallery**: a desktop app that streams every component sample and every conformance fixture through the renderer at an adjustable speed.
+2. **OpenUI Preview**: a small desktop app that streams a sample form through the renderer. A full gallery of every component and fixture arrives with Milestone 4.
 3. **Sixteen** (the working example, in progress): an instrument with one request field and an empty panel. You ask for pads, a synth or an effect; the panel streams in, and every generated knob drives a real plugin parameter that a DAW can record and automate.
 
 ## Status
@@ -24,9 +24,8 @@ Three parts live in this repository:
 | --- | --- | --- |
 | OpenUI Lang 1.0 conformance | **59 of 59** program fixtures, **12 of 12** replay fixtures | `ctest --preset dev -R fixtures -V` over the vendored fixtures in `spec/fixtures/1.0/` |
 | Streaming robustness | every fixture fed one character at a time: no crash, final result equals the one-shot parse | `ctest --preset dev -R prefix_stream` |
-| Stable identity | one live control per statement name; focus, caret and typed text survive 1,000+ re-parses | `render_tests`, groups "Forms" and "Container stillness" |
-| Standard components | **43 of 82** built and reviewed; Milestones 4 and 5 cover the rest | `render_tests --test "Gallery sweep"` |
-| Readability | every text in every built sample measured against what is painted behind it, WCAG 4.5:1 | `render_tests --test "Contrast"` |
+| Stable identity | one live control per statement name; focus, caret and typed text survive 1,000+ re-parses | `render_tests`, groups "Forms" and "Stillness" |
+| Standard components | **27 of 82** built and reviewed (layout, text, buttons, form controls); Milestones 4 and 5 cover the rest. All 82 signatures already match the vendored spec | built: `standardComponent (...)` registrations in `modules/openui_juce/components/`; signatures: `render_tests --test "Registry"` |
 | Sixteen audio engine | not started (Milestone 6) | |
 | Windows and Linux builds | not yet built (Milestone 8) | |
 
@@ -61,13 +60,13 @@ ctest --preset dev
 
 Seven test groups run: `spec_integrity`, `vendor_integrity`, `lang_gui_free`, `lang_tests`, `fixtures`, `prefix_stream`, `render_tests`. `render_tests` opens test windows briefly; that is expected.
 
-### Run the gallery
+### Run the preview
 
 ```bash
-open "build/dev/apps/gallery/OpenUIGallery_artefacts/Debug/OpenUI Gallery.app"
+open "build/dev/apps/preview/OpenUIPreview_artefacts/Debug/OpenUI Preview.app"
 ```
 
-Pick a sample on the left. The top slider sets characters per second, so you can watch a panel assemble itself as the text streams in. **Open .oui...** loads your own OpenUI Lang file.
+It streams a sample form (name, email, a volume slider, checkboxes and a plan choice) into a native JUCE panel. Try typing in a field while it streams.
 
 ### Sixteen
 
@@ -113,7 +112,7 @@ openui-juce/
     render/              component registry, reconciler, panel
     components/          the standard component library
   apps/
-    gallery/             OpenUI Gallery and its component samples (samples/*.oui)
+    preview/             OpenUI Preview, a sample form streamed through the renderer
     sixteen/             the example instrument and effect plugins
   spec/                  vendored OpenUI Lang 1.0 spec and conformance fixtures (read-only)
   tests/                 fixture runner, prefix-stream test, render tests

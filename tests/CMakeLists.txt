@@ -58,6 +58,7 @@ target_sources(lang_tests PRIVATE
     lang_tests/StandardLibraryTests.cpp
     lang_tests/SourceIndexTests.cpp
     lang_tests/CarryForwardTests.cpp
+    lang_tests/MarkdownTests.cpp
     ${fixture_support_sources})
 add_test(NAME lang_tests COMMAND lang_tests)
 
@@ -91,6 +92,7 @@ target_sources(render_tests PRIVATE
     render_tests/FixtureSweepTests.cpp
     render_tests/AccessibilityTests.cpp
     render_tests/PreviewSmokeTests.cpp
+    render_tests/MarkdownRenderTests.cpp
     ${CMAKE_SOURCE_DIR}/apps/preview/PreviewWindow.cpp
     fixture_runner/FixtureCase.cpp)
 # The preview app's window and its sample form (Ruling 25: one copy, owned by the app).

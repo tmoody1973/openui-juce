@@ -89,6 +89,23 @@ namespace
         }
     }
 
+    /** The visible Markdown views (TextContent, InlineHeader), in child order. */
+    juce::Array<render::MarkdownView*> ltViews (juce::Component& c)
+    {
+        juce::Array<render::MarkdownView*> out;
+
+        for (auto* child : c.getChildren())
+        {
+            if (auto* view = dynamic_cast<render::MarkdownView*> (child))
+                if (view->isVisible())
+                    out.add (view);
+
+            out.addArray (ltViews (*child));
+        }
+
+        return out;
+    }
+
     juce::Array<juce::Label*> ltLabels (juce::Component& c)
     {
         juce::Array<juce::Label*> labels;
@@ -102,6 +119,9 @@ namespace
 
         for (auto* l : ltLabels (c))
             texts.add (l->getText());
+
+        for (auto* v : ltViews (c))
+            texts.add (v->plainText());
 
         return texts.joinIntoString ("|");
     }
@@ -230,13 +250,13 @@ struct LayoutTextTests : juce::UnitTest
 
                 if (root != nullptr)
                 {
-                    const auto labels = ltLabels (*root);
+                    const auto views = ltViews (*root);
 
-                    if (labels.size() == 1)
+                    if (views.size() == 1)
                     {
-                        r.text = labels[0]->getText();
-                        r.points = labels[0]->getFont().getHeightInPoints();
-                        r.bold = labels[0]->getFont().isBold();
+                        r.text = views[0]->plainText();
+                        r.points = views[0]->typography().body.getHeightInPoints();
+                        r.bold = views[0]->typography().body.isBold();
                     }
 
                     r.height = root->getHeight();
@@ -305,8 +325,9 @@ struct LayoutTextTests : juce::UnitTest
             if (auto* r = header.at ("root"))
             {
                 expectEquals (ltTexts (*r), juce::String ("Heading|About it"));
-                const auto labels = ltLabels (*r);
-                expect (labels[0]->getFont().isBold() && ! labels[1]->getFont().isBold(), "the heading is heavy");
+                const auto views = ltViews (*r);
+                expect (views.size() == 2 && views[0]->typography().body.isBold() && ! views[1]->typography().body.isBold(),
+                        "the heading is heavy");
                 expectEquals (r->getHeight(), 24 + 2 + 24);   // gap 3xs
             }
 
@@ -463,7 +484,7 @@ struct LayoutTextTests : juce::UnitTest
             }
         }
 
-        beginTest ("text streams in character by character into the same Label object");
+        beginTest ("text streams in character by character into the same MarkdownView object");
         {
             const juce::String program = "root = TextContent(\"Hello streaming world\", \"large\")\n";
             auto registry = ltRegistry();
@@ -472,7 +493,7 @@ struct LayoutTextTests : juce::UnitTest
             panel.setSize (300, 300);
 
             render::RenderedComponent* component = nullptr;
-            juce::Label* label = nullptr;
+            render::MarkdownView* view = nullptr;
             int observed = 0;
 
             for (int i = 0; i < program.length(); ++i)
@@ -484,24 +505,24 @@ struct LayoutTextTests : juce::UnitTest
                 if (now == nullptr)
                     continue;
 
-                const auto labels = ltLabels (*now);
-                expectEquals (labels.size(), 1);
+                const auto views = ltViews (*now);
+                expectEquals (views.size(), 1);
 
                 if (component == nullptr)
                 {
                     component = now;
-                    label = labels.size() == 1 ? labels[0] : nullptr;
+                    view = views.size() == 1 ? views[0] : nullptr;
                 }
 
                 expect (now == component, "the same component at char " + juce::String (i));
-                expect (labels.size() == 1 && labels[0] == label, "the same Label at char " + juce::String (i));
+                expect (views.size() == 1 && views[0] == view, "the same MarkdownView at char " + juce::String (i));
                 ++observed;
             }
 
             panel.end();
             panel.flushForTesting();
             expect (observed > 10, "the component was there while text arrived: " + juce::String (observed));
-            expect (label != nullptr && label->getText() == "Hello streaming world", "final text");
+            expect (view != nullptr && view->plainText() == "Hello streaming world", "final text");
         }
 
         beginTest ("Ruling 12: a size change outside a pass reaches the Viewport");
@@ -565,11 +586,14 @@ struct LayoutTextTests : juce::UnitTest
             expect (root != nullptr && root->getHeight() > 8 * 24, "and the root grew");
         }
 
-        beginTest ("Fix round 1: blank lines are measured and drawn (no truncation)");
+        beginTest ("Fix round 1, as Markdown: blank lines split paragraphs (18 px apart), a line ending breaks the line");
         {
-            const juce::String cases[] = { "a\n\nb", "\na", "a\n", "a\n\n\nb", "a\r\nb", "a\r\n\r\nb", "a\n\n" };
+            // TextContent is full Markdown (TextContentWrapper: remark-breaks, p + p margin 18 px, line-height 1.5).
+            const std::pair<juce::String, int> cases[] = { { "a\n\nb", 24 + 18 + 24 }, { "\na", 24 }, { "a\n", 24 },
+                                                           { "a\n\n\nb", 24 + 18 + 24 }, { "a\r\nb", 2 * 24 },
+                                                           { "a\r\n\r\nb", 24 + 18 + 24 }, { "a\n\n", 24 } };
 
-            for (const auto& text : cases)
+            for (const auto& [text, height] : cases)
             {
                 auto registry = ltRegistry();
                 LtTools tools;
@@ -585,40 +609,15 @@ struct LayoutTextTests : juce::UnitTest
                 if (root == nullptr)
                     continue;
 
-                const auto labels = ltLabels (*root);
-                expectEquals (labels.size(), 1);
+                const auto views = ltViews (*root);
+                expectEquals (views.size(), 1);
 
-                if (labels.size() != 1)
+                if (views.size() != 1)
                     continue;
 
-                auto* label = labels[0];
-                expectEquals (label->getText(), text, name + " arrives with its line breaks");
-                const auto area = label->getBorderSize().subtractedFrom (label->getLocalBounds());
-                const auto& font = label->getFont();
-                const auto maxLines = juce::jmax (1, (int) ((float) area.getHeight() / font.getHeight()));
-
-                // What Label::paint draws.
-                juce::GlyphArrangement drawn;
-                drawn.addFittedText (font, text, 0.0f, 0.0f, (float) area.getWidth(), (float) area.getHeight(),
-                                     juce::Justification::topLeft, maxLines, 1.0f);
-                int shown = 0, wanted = 0;
-
-                for (int i = 0; i < drawn.getNumGlyphs(); ++i)
-                    if (! juce::CharacterFunctions::isWhitespace (drawn.getGlyph (i).getCharacter()))
-                        ++shown;
-
-                for (auto c : text)
-                    if (! juce::CharacterFunctions::isWhitespace (c))
-                        ++wanted;
-
-                expectEquals (shown, wanted, name + ": every line is drawn");
-                expect (drawn.getBoundingBox (0, -1, true).getBottom() <= (float) area.getHeight() + 0.5f,
-                        name + ": the drawn text is inside the label");
-
-                // Trailing line breaks draw nothing (and CSS ignores them), so they need no height.
-                const auto lines = 1 + text.replace ("\r\n", "\n").replace ("\r", "\n").trimCharactersAtEnd ("\n").retainCharacters ("\n").length();
-                expect (root->getHeight() >= (int) std::ceil ((float) lines * font.getHeight()),
-                        name + ": height " + juce::String (root->getHeight()) + " covers " + juce::String (lines) + " lines");
+                expectEquals (views[0]->plainText().removeCharacters ("\n"), text.removeCharacters ("\r\n"), name + ": every character is shown");
+                expectEquals (root->getHeight(), height, name);
+                expectEquals (views[0]->getHeight(), views[0]->heightForWidth (views[0]->getWidth()), name + ": the view is as tall as its text");
             }
         }
 

@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "MarkdownView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,9 +35,13 @@
 //     round(size * line-height) px (24, 27, 21, 23 px), like a CSS line box; extra lines are one font
 //     height apart, not one line-height apart.
 //   * letter-spacing -0.01em: Font::withExtraKerningFactor (-0.01), a fraction of JUCE's font height.
-//   * Markdown (TextContent, InlineHeader and CardHeader text are markdown in the reference): shown as
-//     plain text until Milestone 5. Colours: the default LookAndFeel's text colour; the reference's
-//     secondary text colour (subtitle, description) is a theme colour, also Milestone 5.
+//   * Markdown (MOO-950): TextContent text is full Markdown (TextContentWrapper: GFM, $$ math, line breaks),
+//     InlineHeader heading and description inline Markdown (InlineMarkdownRenderer), each drawn by a
+//     MarkdownView. Each line sits in a full line box there (lines are line-height apart, not font height).
+//     A link click runs @OpenUrl through the Runtime (an `open_url` host event, as a Button's). Label and
+//     CardHeader are plain text in the reference (components/CardHeader/CardHeader.js), and stay juce::Labels.
+//     Colours: the default LookAndFeel's text colour; the reference's secondary text colour (subtitle,
+//     description) is a theme colour, Milestone 5.
 
 namespace openui::render
 {
@@ -56,6 +61,7 @@ namespace openui::render
         constexpr TextStyle textBodyDefaultHeavy { 16.0f, true, 1.5f };
         constexpr TextStyle textBodyLgHeavy      { 18.0f, true, 1.5f };
         constexpr TextStyle textHeadingSm        { 18.0f, true, 1.25f };
+        constexpr TextStyle textHeadingXs        { 16.0f, true, 1.25f };   // markdown h1-h6 (textContentWrapper.css)
 
         constexpr float textLetterSpacingEm = -0.01f;
         constexpr int textSpaceXs = 6, textSpace2xs = 4, textSpace3xs = 2;
@@ -257,17 +263,131 @@ namespace openui::render
             return lang::toJsString (p.props[name]);   // number-safe: 5 shows "5", NaN shows "NaN"
         }
 
-        //==========================================================================
-        class TextContentComponent final : public TextBlock
+        MarkdownView::Typography textMarkdownTypography (const TextStyle& body)
+        {
+            return { textFontFor (body), textLineBox (body), textFontFor (textHeadingXs), textLineBox (textHeadingXs) };
+        }
+
+        /** TextContent and InlineHeader: a column of Markdown views, each shown only while `present`. */
+        class MarkdownTextBlock : public RenderedComponent
         {
         public:
-            TextContentComponent()  : TextBlock ({ textBodyDefault }, 0, 0) {}
-
-            void update (const ComponentProps& p, const RenderContext&) override
+            MarkdownTextBlock (std::initializer_list<TextStyle> styles, int gapBetween, lang::MarkdownProfile p)
+                : gap (gapBetween), profile (p)
             {
-                runs[0]->setStyle (textBodyStyle (textProp (p, "size")));
-                runs[0]->setText (textProp (p, "text"));
-                changed();
+                for (const auto& style : styles)
+                {
+                    auto& part = parts.emplace_back();
+                    part.view = std::make_unique<MarkdownView>();
+                    part.view->setTypography (textMarkdownTypography (style));
+                    part.view->onLinkClicked = [this] (const juce::String& url, const juce::String& text) { openLink (url, text); };
+                    addAndMakeVisible (*part.view);
+                }
+            }
+
+            void resized() override
+            {
+                int y = 0;
+                bool first = true;
+
+                for (auto& part : parts)
+                {
+                    part.view->setVisible (part.present);
+
+                    if (! part.present)
+                        continue;
+
+                    y += first ? 0 : gap;
+                    first = false;
+                    const auto height = part.view->heightForWidth (getWidth());
+                    part.view->setBounds (0, y, getWidth(), height);
+                    y += height;
+                }
+            }
+
+            int getPreferredHeight (int width) override
+            {
+                int total = 0, shown = 0;
+
+                for (auto& part : parts)
+                    if (part.present)
+                        total += (shown++ > 0 ? gap : 0) + part.view->heightForWidth (std::max (1, width));
+
+                return total;
+            }
+
+            int getPreferredWidth (int maxWidth) override
+            {
+                int widest = 0;
+
+                for (auto& part : parts)
+                    if (part.present)
+                        widest = std::max (widest, part.view->naturalWidth());
+
+                return std::min (widest, std::max (0, maxWidth));
+            }
+
+        protected:
+            /** Part `index` shows `text`; with `style`, in that body style. Lays out again when anything changed. */
+            void show (size_t index, const juce::String& text, bool present, const TextStyle* style = nullptr)
+            {
+                auto& part = parts[index];
+                bool changed = std::exchange (part.present, present) != present;
+
+                if (style != nullptr)
+                    changed = part.view->setTypography (textMarkdownTypography (*style)) || changed;
+
+                changed = part.view->setMarkdown (text, profile) || changed;
+
+                if (changed)
+                {
+                    resized();
+                    invalidatePreferredSize();
+                }
+            }
+
+            void keepContext (const RenderContext& ctx)
+            {
+                runtime = ctx.runtime;
+                formName = ctx.formName;
+            }
+
+        private:
+            /** A link runs @OpenUrl, as a Button whose action is `@OpenUrl(url)` would (Runtime::trigger). */
+            void openLink (const juce::String& url, const juce::String& text)
+            {
+                if (runtime == nullptr)
+                    return;
+
+                auto* action = new lang::ActionValue();
+                action->steps.push_back ({ "OpenUrl", { url }, {}, nullptr, false });
+                runtime->trigger (text, formName, juce::var (action));   // may delete this component: touch nothing after
+            }
+
+            struct Part
+            {
+                std::unique_ptr<MarkdownView> view;
+                bool present = true;
+            };
+
+            std::vector<Part> parts;
+            const int gap;
+            const lang::MarkdownProfile profile;
+            lang::Runtime* runtime = nullptr;
+            juce::String formName;
+        };
+
+        //==========================================================================
+        class TextContentComponent final : public MarkdownTextBlock
+        {
+        public:
+            TextContentComponent()  : MarkdownTextBlock ({ textBodyDefault }, 0, lang::MarkdownProfile::fullText) {}
+
+            void update (const ComponentProps& p, const RenderContext& ctx) override
+            {
+                keepContext (ctx);
+                const auto style = textBodyStyle (textProp (p, "size"));
+                show (0, textProp (p, "text"), true, &style);
             }
         };
 
@@ -284,18 +404,18 @@ namespace openui::render
         };
 
         /** `if (!heading && !description) return null`; each part exists only when it has text. */
-        class InlineHeaderComponent final : public TextBlock
+        class InlineHeaderComponent final : public MarkdownTextBlock
         {
         public:
-            InlineHeaderComponent()  : TextBlock ({ textBodyDefaultHeavy, textBodyDefault }, textSpace3xs, 0) {}
+            InlineHeaderComponent()
+                : MarkdownTextBlock ({ textBodyDefaultHeavy, textBodyDefault }, textSpace3xs, lang::MarkdownProfile::inlineText) {}
 
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
-                runs[0]->setText (textProp (p, "heading"));
-                runs[1]->setText (textProp (p, "description"));
-                runs[0]->present = runs[0]->text.isNotEmpty();
-                runs[1]->present = runs[1]->text.isNotEmpty();
-                changed();
+                keepContext (ctx);
+                const auto heading = textProp (p, "heading"), description = textProp (p, "description");
+                show (0, heading, heading.isNotEmpty());
+                show (1, description, description.isNotEmpty());
             }
         };
 

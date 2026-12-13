@@ -1,19 +1,19 @@
 #include "GalleryCatalog.h"
 #include "FormTestHarness.h"
 #include "../fixture_runner/FixtureCase.h"
-
+#include <map>
 
 using namespace openui;
 using namespace openui::formtest;
 
-// Milestone 4, design 6.6 and 6.7: the gallery sweep streams every sample of a component built so far
-// into a Panel one character at a time and expects a clean result; the factory count says how many of the
-// vendored library's 82 components have a real factory. Each M4 task adds its components to
-// m4ComponentsBuiltSoFar() and raises the factory count asserted below.
+// Design 6.6 and 6.7: the gallery sweep finds every component of the vendored library that has a real factory
+// (the same names the factory count counts), checks that a sample in apps/gallery/samples uses it, and streams
+// each sample into a Panel one character at a time, expecting a clean result. There is no hand-kept list of
+// components or samples: a new factory without a sample, or a sample that streams badly, turns this red.
+// A task that adds factories raises gsFactoriesExpected, the one constant to change.
 
 namespace
 {
-    constexpr int gsTotalComponents = 28;   // the components Milestone 4 adds
     constexpr int gsFactoriesExpected = 55;  // 27 from Milestone 3, plus Text, BoldText, CodeBlock (task 2) and Card, Callout, TextCallout, Tag, TagBlock, IconText (task 3) and ListBlock, ListItem, EntityList, Steps, StepsItem (task 4) and Table, Col (task 5) and EditableTable (task 6) and Tabs, TabItem, Accordion, AccordionItem (task 7) and Carousel (task 8) and Modal (task 9) and Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge (task 10); each M4 task adds its own
 
     juce::var gsLibrary()
@@ -104,8 +104,18 @@ struct GallerySweepTests : juce::UnitTest
     {
         beginTest ("everyBuiltComponentStreamsClean");
         {
-            const auto built = gallery::m4ComponentsBuiltSoFar();
+            const auto spec = gsLibrary();
+            const auto registry = fmRegistry();
+            juce::StringArray built;
+
+            if (const auto* components = spec.getProperty ("components", {}).getDynamicObject())
+                for (const auto& p : components->getProperties())
+                    if (registry.find (p.name.toString(), spec) != nullptr)
+                        built.add (p.name.toString());
+
             const auto samples = gallery::componentSamples();
+            std::map<juce::String, GsResult> streamed;   // a sample is streamed once, however many components it uses
+            juce::StringArray uncovered;
             int clean = 0;
 
             for (const auto& name : built)
@@ -118,17 +128,24 @@ struct GallerySweepTests : juce::UnitTest
                         continue;
 
                     ++samplesUsing;
-                    const auto r = gsStream (sample.chunks.front());
+                    if (streamed.find (sample.title) == streamed.end())
+                        streamed[sample.title] = gsStream (sample.chunks.front());
+
+                    const auto& r = streamed[sample.title];
                     expectEquals (r.diagnostics, 0, name + " in " + sample.title + ": no diagnostics");
                     expect (r.preferredHeight > 0, name + " in " + sample.title + ": the root has a height");
                     expect (r.fallbacks.isEmpty(), name + " in " + sample.title + ": fallback for " + r.fallbacks.joinIntoString (", "));
                 }
 
-                expect (samplesUsing > 0, name + " has a gallery sample");
+                if (samplesUsing == 0)
+                    uncovered.add (name);
+
                 clean += samplesUsing > 0 ? 1 : 0;
             }
 
-            const auto message = "gallery sweep: " + juce::String (clean) + " of " + juce::String (gsTotalComponents);
+            expect (uncovered.isEmpty(), "components with no gallery sample: " + uncovered.joinIntoString (", "));
+            expectEquals (built.size(), gsFactoriesExpected, "the sweep sees every factory");
+            const auto message = "gallery sweep: " + juce::String (clean) + " of " + juce::String (built.size());
             logMessage (message);
         }
 

@@ -181,13 +181,12 @@ struct ContrastTests : juce::UnitTest
         for (const auto th : ctThemes)
         {
             beginTest (juce::String ("everyBuiltSampleIsReadable: ") + ctThemeName (th));
-            const auto built = gallery::m4ComponentsBuiltSoFar();
             int measured = 0, samplesChecked = 0;
 
             for (const auto& sample : gallery::componentSamples())
             {
-                if (sample.chunks.empty() || (! usesBuilt (sample.chunks.front(), built) && sample.title != "Form"))
-                    continue;   // the Form sample carries Button and Input, built in Milestone 3
+                if (sample.chunks.empty())
+                    continue;
 
                 auto registry = fmRegistry();
                 FmTools tools;
@@ -441,20 +440,6 @@ struct ContrastTests : juce::UnitTest
                     "the colour is the current look's");
             parentTwo.setLookAndFeel (nullptr);
         }
-    }
-
-    static bool usesBuilt (const juce::String& program, const juce::StringArray& built)
-    {
-        for (const auto& name : built)
-        {
-            const auto call = name + "(";
-
-            for (int at = program.indexOf (call); at >= 0; at = program.indexOf (at + 1, call))
-                if (at == 0 || ! juce::CharacterFunctions::isLetterOrDigit (program[at - 1]))
-                    return true;
-        }
-
-        return false;
     }
 };
 

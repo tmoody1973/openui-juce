@@ -1,0 +1,7 @@
+root = Stack([title, notesField, shortField], "column", "m")
+title = TextContent("TextArea: several lines of input", "large-heavy")
+$notes = ""
+notesField = FormControl("Notes", notes)
+notes = TextArea("notes", "Anything we should know?", 4, {maxLength: 200}, $notes)
+shortField = FormControl("Short note", shortNote)
+shortNote = TextArea("shortNote", "One or two lines", 2)

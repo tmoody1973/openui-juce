@@ -68,6 +68,63 @@ namespace dspcore
             std::array<RateHold, 2> hold;
         };
 
+        /** CLI kinds "kweighting" (the coefficients the tap uses at this rate) and "kweighting_derived" (the
+            bilinear-transform path at any rate, for A3): the K-weighting filter alone over the input. */
+        class ScenarioKWeighting final : public Device
+        {
+        public:
+            explicit ScenarioKWeighting (bool forceDerived) : derived (forceDerived) {}
+            void prepare (double fs, int) override { filter.prepare (derived ? KWeighting::derive (fs) : KWeighting::coefficientsFor (fs)); }
+            void reset() noexcept override { filter.reset(); }
+            void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer&) noexcept DSPCORE_NONBLOCKING override
+            {
+                for (int c = 0; c < juce::jmin (2, a.getNumChannels()); ++c)
+                    for (int i = 0; i < a.getNumSamples(); ++i)
+                        a.setSample (c, i, (float) filter.process (c, (double) a.getSample (c, i)));
+            }
+
+        private:
+            bool derived;
+            KWeighting filter;
+        };
+
+        /** JSON has no infinities: silence (-inf LUFS) is written as null. */
+        juce::var scenarioNumber (double v) { return std::isfinite (v) ? juce::var (v) : juce::var(); }
+
+        /** CLI kind "analysis": the tap on the input, audio passed through unchanged; meters read after each block. */
+        class ScenarioAnalysis final : public Device, public ScenarioMeterSource
+        {
+        public:
+            void prepare (double fs, int block) override { tap.prepare (fs, block); }
+            void reset() noexcept override {}
+            void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer&) noexcept DSPCORE_NONBLOCKING override { tap.push (a); }
+            void readMeters() override { last = tap.read(); }
+
+            juce::var meters() const override
+            {
+                auto* o = new juce::DynamicObject();
+                o->setProperty ("meter_peak_l", last.peakDb[0]);
+                o->setProperty ("meter_peak_r", last.peakDb[1]);
+                o->setProperty ("meter_rms_l", last.rmsDb[0]);
+                o->setProperty ("meter_rms_r", last.rmsDb[1]);
+                o->setProperty ("loudness_momentary", scenarioNumber (last.momentary));
+                o->setProperty ("loudness_shortterm", scenarioNumber (last.shortTerm));
+                o->setProperty ("loudness_integrated", scenarioNumber (last.integrated));
+                o->setProperty ("true_peak", scenarioNumber (last.truePeakDb));
+                juce::Array<juce::var> bands;
+
+                for (auto b : last.spectrum)
+                    bands.add ((double) b);
+
+                o->setProperty ("spectrum", bands);
+                return juce::var (o);
+            }
+
+        private:
+            AnalysisTap tap;
+            AnalysisReadout last;
+        };
+
         /** CLI kind "synth": the voices and the filter in series, as the graph chains them. */
         class ScenarioSynthChain final : public Device
         {
@@ -195,6 +252,15 @@ namespace dspcore
 
         if (kind == "pads" && services.samples != nullptr)
             return std::make_unique<PadsDevice> (refs.pads, refs.pad, refs.seq, *services.samples);
+
+        if (kind == "master")
+            return std::make_unique<MasterDevice> (refs.master);
+
+        if (kind == "analysis")
+            return std::make_unique<ScenarioAnalysis>();
+
+        if (kind == "kweighting" || kind == "kweighting_derived")
+            return std::make_unique<ScenarioKWeighting> (kind == "kweighting_derived");
 
         if (kind == "fx")   // one effect slot (deviceIndex 1 to 8); engines come from the table of kinds
         {

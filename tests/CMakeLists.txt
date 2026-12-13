@@ -131,7 +131,9 @@ target_sources(dsp_tests PRIVATE
     dsp_tests/SynthTests.cpp
     dsp_tests/FxSlotTests.cpp
     dsp_tests/DriveLimiterTests.cpp
-    dsp_tests/SequencerTests.cpp)
+    dsp_tests/SequencerTests.cpp
+    dsp_tests/MasterTests.cpp
+    dsp_tests/AnalysisTests.cpp)
 target_link_libraries(dsp_tests
     PRIVATE
         dsp_core
@@ -163,7 +165,7 @@ target_link_libraries(dsp_render
 # Measurement tests. Each task appends its spec test IDs to DSP_MEASURE_IDS.
 # The venv is created once by hand (tests/dsp/README.md); without it a test is SKIPPED (77).
 set(DSP_PYTHON "${CMAKE_BINARY_DIR}/dsp-venv/bin/python" CACHE FILEPATH "Python with NumPy for the DSP measurements")
-set(DSP_MEASURE_IDS RUN0 RUN1 RUN_BLOCKED P10 P11 P12 P1 P2 P3 P4 P5 P6 P7 P8 P9 P13 S1 S2 S3 S4 S5 S6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 E14 E15 E16 Q1 Q2 Q3 Q4)
+set(DSP_MEASURE_IDS RUN0 RUN1 RUN_BLOCKED P10 P11 P12 P1 P2 P3 P4 P5 P6 P7 P8 P9 P13 S1 S2 S3 S4 S5 S6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 E14 E15 E16 Q1 Q2 Q3 Q4 M1 M2 M3 M4 A1 A2 A3 A4 A5 A6)
 foreach(id IN LISTS DSP_MEASURE_IDS)
     add_test(NAME dsp_measure_${id}
         COMMAND sh -c "test -x \"$0\" || exit 77; exec \"$0\" \"$@\"" "${DSP_PYTHON}"

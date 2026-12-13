@@ -18,3 +18,10 @@ Scenario keys: sampleRate, blockSizes (cycled), lengthSamples, device, deviceInd
 values), paramChanges, midi, samples, input, output, report, active, hostClock ({bpm, ppqStart, playing}: the
 test host gives the pads sequencer ppq and BPM per block), patterns ({"<pad>": [velocity per step]}),
 outputFrom (write the WAV from this sample on), maxBlock (prepare's block size; default the largest block).
+
+Master and analysis kinds (task 11): `master` (volume and the lookahead limiter, `master_volume`,
+`master_limiter`), `analysis` (the analysis tap on the input, audio unchanged; the CLI reads its meters after
+every block, as the UI timer would, and writes them into the report's `meters`: `meter_peak_l/r`,
+`meter_rms_l/r`, `loudness_momentary/shortterm/integrated` and `true_peak` (null for silence), `spectrum`
+(64 bands)), `kweighting` (the K-weighting the tap uses at this rate) and `kweighting_derived` (the
+bilinear-transform path at any rate, for A3).

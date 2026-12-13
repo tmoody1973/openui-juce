@@ -121,3 +121,9 @@ MEASUREMENTS.update(FX_MEASUREMENTS)
 
 from lib.seq_measure import SEQ_MEASUREMENTS  # noqa: E402
 MEASUREMENTS.update(SEQ_MEASUREMENTS)
+
+from lib.master_measure import MASTER_MEASUREMENTS  # noqa: E402
+MEASUREMENTS.update(MASTER_MEASUREMENTS)
+
+from lib.analysis_measure import ANALYSIS_MEASUREMENTS  # noqa: E402
+MEASUREMENTS.update(ANALYSIS_MEASUREMENTS)

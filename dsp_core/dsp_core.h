@@ -25,6 +25,7 @@
 #include <span>
 #include <optional>
 #include <atomic>
+#include <numeric>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 
@@ -58,3 +59,12 @@
 #include "synth/VoicePicker.h"
 #include "synth/SynthDevice.h"
 #include "synth/SynthFilter.h"
+#include "master/LookaheadLimiter.h"
+#include "master/MasterDevice.h"
+#include "analysis/Meters.h"
+#include "analysis/KWeighting.h"
+#include "analysis/TruePeak.h"
+#include "analysis/SpscQueue.h"
+#include "analysis/Loudness.h"
+#include "analysis/Spectrum.h"
+#include "analysis/AnalysisTap.h"

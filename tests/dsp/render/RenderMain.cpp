@@ -89,14 +89,14 @@ namespace
         return loads;
     }
 
-    void renderWriteReport (const Scenario& s, int latency, const juce::Array<juce::var>& loads)
+    void renderWriteReport (const Scenario& s, int latency, const juce::Array<juce::var>& loads, const juce::var& meters)
     {
         if (s.report.isEmpty())
             return;
 
         auto* o = new juce::DynamicObject();
         o->setProperty ("latencySamples", latency);
-        o->setProperty ("meters", juce::var (new juce::DynamicObject()));
+        o->setProperty ("meters", meters.isObject() ? meters : juce::var (new juce::DynamicObject()));
         o->setProperty ("loads", loads);
         o->setProperty ("diagnostics", juce::Array<juce::var>());
         juce::File (s.report).replaceWithText (juce::JSON::toString (juce::var (o)));
@@ -114,6 +114,41 @@ namespace
 
             if (! pads.sequencer().setPattern (pad - 1, p))
                 throw std::runtime_error ("pattern for pad " + std::to_string (pad) + " refused");
+        }
+    }
+
+    /** Runs the input through the device block by block, applying swaps, parameter changes and the host clock. */
+    void renderBlocks (const Scenario& s, dspcore::Device& device, juce::AudioBuffer<float>& audio, dspcore::SampleStore& store,
+                       const std::vector<std::unique_ptr<juce::RangedAudioParameter>>& all)
+    {
+        auto* pads = dynamic_cast<dspcore::PadsDevice*> (&device);
+        auto* meterSource = dynamic_cast<dspcore::ScenarioMeterSource*> (&device);
+        int pos = 0;
+        size_t blockIndex = 0;
+        const juce::ScopedNoDenormals noDenormals;   // the product's floating-point mode (SixteenProcessor.cpp:45)
+
+        while (pos < audio.getNumSamples())
+        {
+            const auto len = juce::jmin (s.blockSizes[blockIndex++ % s.blockSizes.size()], audio.getNumSamples() - pos);
+
+            for (auto& w : s.swaps)
+                if (w.sample >= pos && w.sample < pos + len)
+                    store.load (w.pad - 1, juce::File (w.path));
+
+            for (auto& c : s.paramChanges)
+                if (c.sample >= pos && c.sample < pos + len)
+                    renderSetParam (all, c.id, c.value);
+
+            if (pads != nullptr && s.hostClock)   // the test host's playhead: ppq from the absolute sample position
+                pads->sequencer().clock().setHost (s.hostPpqStart + (double) pos * s.hostBpm / (60.0 * s.sampleRate),
+                                                   s.hostBpm, s.hostPlaying);
+
+            juce::AudioBuffer<float> block (audio.getArrayOfWritePointers(), audio.getNumChannels(), pos, len);
+            device.process (block, renderMidiFor (s, pos, len));
+            pos += len;
+
+            if (meterSource != nullptr)
+                meterSource->readMeters();
         }
     }
 
@@ -151,38 +186,13 @@ namespace
         device->prepare (s.sampleRate, maxBlock);
         device->reset();
 
-        auto* pads = dynamic_cast<dspcore::PadsDevice*> (device.get());
-
-        if (pads != nullptr)
+        if (auto* pads = dynamic_cast<dspcore::PadsDevice*> (device.get()))
             renderSetPatterns (s, *pads);
 
-        int pos = 0;
-        size_t blockIndex = 0;
-        const juce::ScopedNoDenormals noDenormals;   // the product's floating-point mode (SixteenProcessor.cpp:45)
-
-        while (pos < audio.getNumSamples())
-        {
-            const auto len = juce::jmin (s.blockSizes[blockIndex++ % s.blockSizes.size()], audio.getNumSamples() - pos);
-
-            for (auto& w : s.swaps)
-                if (w.sample >= pos && w.sample < pos + len)
-                    store.load (w.pad - 1, juce::File (w.path));
-
-            for (auto& c : s.paramChanges)
-                if (c.sample >= pos && c.sample < pos + len)
-                    renderSetParam (all, c.id, c.value);
-
-            if (pads != nullptr && s.hostClock)   // the test host's playhead: ppq from the absolute sample position
-                pads->sequencer().clock().setHost (s.hostPpqStart + (double) pos * s.hostBpm / (60.0 * s.sampleRate),
-                                                   s.hostBpm, s.hostPlaying);
-
-            juce::AudioBuffer<float> block (audio.getArrayOfWritePointers(), audio.getNumChannels(), pos, len);
-            device->process (block, renderMidiFor (s, pos, len));
-            pos += len;
-        }
-
+        renderBlocks (s, *device, audio, store, all);
+        auto* meterSource = dynamic_cast<dspcore::ScenarioMeterSource*> (device.get());
         renderWrite (juce::File (s.output), audio, s.sampleRate, s.outputFrom);
-        renderWriteReport (s, device->latencySamples(), loads);
+        renderWriteReport (s, device->latencySamples(), loads, meterSource != nullptr ? meterSource->meters() : juce::var());
         return 0;
     }
 }

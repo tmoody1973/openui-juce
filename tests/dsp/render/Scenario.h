@@ -38,6 +38,15 @@ namespace dspcore
         bool cap = false;   // the 26 s sample limit (spec 5); "samples" keys are 1-based pad numbers
     };
 
+    /** A device whose meters the CLI reads after every block (as the UI timer would) and writes into the
+        report's "meters" object. */
+    struct ScenarioMeterSource
+    {
+        virtual ~ScenarioMeterSource() = default;
+        virtual void readMeters() = 0;
+        virtual juce::var meters() const = 0;
+    };
+
     /** Throws std::runtime_error on a malformed scenario (CLI only, never the audio path). */
     Scenario parseScenario (const juce::File& file);
 

@@ -203,7 +203,7 @@ namespace openui::render
                 error.setComponentID ("error");
                 error.setFont (choiceFont (14.0f));
                 error.setJustificationType (juce::Justification::topRight);
-                error.setColour (juce::Label::textColourId, theme::themeOf (*this).danger.ink);
+                retintError();
                 error.setInterceptsMouseClicks (false, false);
                 addChildComponent (error);
 
@@ -425,6 +425,19 @@ namespace openui::render
             int headerHeight() const  { return showingError() ? sliderHeader + sliderErrorGap + sliderErrorLine : sliderHeader; }
             int headerGap() const     { return showingError() ? sliderHeaderGapError : sliderHeaderGap; }
 
+            /** The error text and the bad boxes' outlines are the theme's danger tokens. The constructor and `update` run before a
+                parent exists (JUCE sends no lookAndFeelChanged then), so both hooks derive them again. */
+            void lookAndFeelChanged() override      { retintError(); }
+            void parentHierarchyChanged() override  { retintError(); }
+
+            void retintError()
+            {
+                const auto& danger = theme::themeOf (*this).danger;
+                error.setColour (juce::Label::textColourId, danger.ink);
+                boxA.setColour (juce::Label::outlineColourId, badBox[0] ? danger.accent : juce::Colours::transparentBlack);
+                boxB.setColour (juce::Label::outlineColourId, badBox[1] ? danger.accent : juce::Colours::transparentBlack);
+            }
+
             /** The value controls follow the values: the boxes or the drop-downs, the error line, the sizes. */
             void showControls()
             {
@@ -447,12 +460,13 @@ namespace openui::render
                         box.setText (sliderText (values[i]), juce::dontSendNotification);
 
                     const auto bad = (i == 0 ? errors.first : errors.second).isNotEmpty() && ! discrete && ! isStreaming();
-                    box.setColour (juce::Label::outlineColourId, bad ? theme::themeOf (*this).danger.accent : juce::Colours::transparentBlack);
+                    badBox[i] = bad;
 
                     if (discrete)
                         showOptions (i, values);
                 }
 
+                retintError();
                 const auto text = errorText();
                 error.setText (text, juce::dontSendNotification);
                 const auto before = headerHeight();
@@ -594,6 +608,7 @@ namespace openui::render
 
             juce::Slider slider;
             juce::Label title, boxA, boxB, error, minLabel, maxLabel;
+            bool badBox[2] { false, false };
             juce::ComboBox comboA, comboB;
             std::vector<double> synced;
             std::optional<std::vector<double>> typedOver;   // set while the numbers differ from what the thumbs can show

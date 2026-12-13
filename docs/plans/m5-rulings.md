@@ -118,11 +118,11 @@ fails the build's test run, which is the point.
 
 ## Ruling 6: selection and focus are shapes, in every theme (Task 0.2)
 
-**Decided.** A chosen OptionCard has a 2 px border (a thin one-colour border before). A focused Button has a 2 px ring in
+**Decided.** A chosen OptionCard and a chosen Chip have a 2 px border (a 1 px border that only changed colour before). A focused Button has a 2 px ring in
 the `focus` token. Selected code is outlined 2 px in the text colour (`TbEditor` in `components/TextBlocks.cpp`), over the
 `codeHighlight` fill. All three apply in light, dark and high contrast, never only in high contrast. Tabs (underline and
-heavy label), Chips (border), SwitchGroup (thumb position), CheckBoxGroup (check) and RadioGroup (dot) already differed in
-shape. `selectionHasAShapeChange` (high contrast) and `focusRingIs2pxAt4point5` (every theme) hold this.
+heavy label), SwitchGroup (thumb position), CheckBoxGroup (check) and RadioGroup (dot) already differed in
+shape. `selectionHasAShapeChange` (high contrast; it counts only pixels that go from clearly ground to clearly ink inside the clicked item, so a tint or a border colour change scores 0) and `focusRingIs2pxAt4point5` (every theme) hold this.
 Not covered: Carousel has no dots (it pages with two buttons) and ListItem has no selected state, so neither has a
 selection to test.
 

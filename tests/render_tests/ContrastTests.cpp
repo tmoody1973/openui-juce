@@ -115,20 +115,25 @@ namespace
 
     constexpr std::array<theme::Theme, 3> ctThemes { theme::Theme::light, theme::Theme::dark, theme::Theme::highContrast };
 
-    /** `a` and `b` binarised at the midpoint between `ground` and `ink` luminance, inside `area`: the count of pixels on which
-        the two masks disagree. A pure colour change (blue to black, a tint) leaves both pixels on the same side: 0. */
-    int ctMaskDifference (const juce::Image& a, const juce::Image& b, juce::Rectangle<int> area, juce::Colour ground, juce::Colour ink)
+    /** Fix round 1: the count of pixels inside `area` that go from clearly ground to clearly ink, or back, between `a` and `b`.
+        A pixel's place between ground (0) and ink (1) is its luminance rescaled; "clearly" is under 0.25 or over 0.75. A tint, an
+        antialiased edge, a border that keeps its darkness, a hover or focus wash never crosses both bounds, so only a drawn shape
+        (a check, a dot, a thicker border, an underline, a fill in ink) counts. */
+    int ctShapeDifference (const juce::Image& a, const juce::Image& b, juce::Rectangle<int> area, juce::Colour ground, juce::Colour ink)
     {
-        const auto mid = (fmLuminance (ground) + fmLuminance (ink)) * 0.5;
-        const bool inkIsDark = fmLuminance (ink) < fmLuminance (ground);
-        const auto isInk = [&] (juce::Colour c) { return inkIsDark ? fmLuminance (c) < mid : fmLuminance (c) > mid; };
+        const auto lg = fmLuminance (ground), span = fmLuminance (ink) - lg;
+        const auto place = [&] (juce::Colour c) { return (fmLuminance (c) - lg) / span; };
         area = area.getIntersection (a.getBounds()).getIntersection (b.getBounds());
         int different = 0;
 
         for (int y = area.getY(); y < area.getBottom(); ++y)
             for (int x = area.getX(); x < area.getRight(); ++x)
-                if (isInk (a.getPixelAt (x, y)) != isInk (b.getPixelAt (x, y)))
+            {
+                const auto pa = place (a.getPixelAt (x, y)), pb = place (b.getPixelAt (x, y));
+
+                if ((pa < 0.25 && pb > 0.75) || (pa > 0.75 && pb < 0.25))
                     ++different;
+            }
 
         return different;
     }
@@ -239,7 +244,7 @@ struct ContrastTests : juce::UnitTest
             struct SelCase
             {
                 juce::String name, program, address;
-                int clickButton = -1;   // the button to click (a descendant of `address`), or -1 for the Tabs / CodeBlock special cases
+                int clickButton = -1;   // the button to click (a descendant of `address`), or -1 for the Tabs case
             };
 
             const auto form = [] (const juce::String& field) { return "root = Form(\"f\", Buttons([]), [g])\ng = " + field + "\n"; };
@@ -259,7 +264,9 @@ struct ContrastTests : juce::UnitTest
                 FmHarness h;
                 h.panel.setTheme (theme::Theme::highContrast);
                 h.load (c.program);
+                juce::Component::unfocusAllComponents();
                 const auto before = ctSnapshot (h.panel);
+                juce::Rectangle<int> item;   // the clicked item, in panel coordinates
 
                 if (c.clickButton < 0)
                 {
@@ -267,7 +274,12 @@ struct ContrastTests : juce::UnitTest
                     expect (tabs != nullptr, c.name + " is a DisclosureView");
 
                     if (tabs != nullptr)
+                    {
+                        if (auto* trigger = tabs->triggerButton (1))
+                            item = h.panel.getLocalArea (trigger, trigger->getLocalBounds());
+
                         tabs->clickTrigger (1);
+                    }
                 }
                 else
                 {
@@ -280,11 +292,16 @@ struct ContrastTests : juce::UnitTest
                     expect ((int) buttons.size() > c.clickButton, c.name + " has the items to click: " + juce::String ((int) buttons.size()));
 
                     if ((int) buttons.size() > c.clickButton)
-                        choicetest::chClick (h, buttons[(size_t) c.clickButton]);
+                    {
+                        auto* clicked = buttons[(size_t) c.clickButton];
+                        item = h.panel.getLocalArea (clicked, clicked->getLocalBounds());
+                        choicetest::chClick (h, clicked);
+                    }
                 }
 
+                juce::Component::unfocusAllComponents();
                 const auto after = ctSnapshot (h.panel);
-                const auto different = ctMaskDifference (before, after, h.panel.getLocalBounds(), hc.panel, hc.ink);
+                const auto different = ctShapeDifference (before, after, item, hc.panel, hc.ink);
                 logMessage ("selection shape " + c.name + ": " + juce::String (different) + " px differ in the high-contrast masks");
                 expect (different >= ctShapeMinPixels, c.name + ": selecting changes only colour in high contrast (" + juce::String (different) + " px differ)");
             }
@@ -302,7 +319,7 @@ struct ContrastTests : juce::UnitTest
                 editor->selectAll();
                 const auto after = ctSnapshot (code.panel);
                 const auto area = code.panel.getLocalArea (editor, editor->getLocalBounds());
-                const auto different = ctMaskDifference (before, after, area, hc.display, hc.codePlain);
+                const auto different = ctShapeDifference (before, after, area, hc.display, hc.codePlain);
                 logMessage ("selection shape CodeBlock: " + juce::String (different) + " px differ in the high-contrast masks");
                 expect (different >= ctShapeMinPixels, "CodeBlock: a selection changes only colour in high contrast (" + juce::String (different) + " px differ)");
             }

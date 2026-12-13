@@ -225,7 +225,11 @@ namespace openui::render
                 g.setColour (on ? accent.withAlpha (0.25f) : juce::Colours::transparentBlack);
                 g.fillRoundedRectangle (r, 8.0f);
                 g.setColour (on ? accent : line);
-                g.drawRoundedRectangle (r, 8.0f, 1.0f);
+
+                if (on)   // a chosen chip has a 2 px border, as a chosen card does: selection is a shape in every theme
+                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 8.0f, 2.0f);
+                else
+                    g.drawRoundedRectangle (r, 8.0f, 1.0f);
                 int x = 1 + choiceChipPadX;
 
                 if (hasIcon())

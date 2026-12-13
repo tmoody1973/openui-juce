@@ -205,3 +205,13 @@ are two mechanisms, not one: deferred and guarded (`afterPass`), and immediate (
 **Cost if wrong.** The Callout write now runs up to 1 ms earlier than the timer did. If a test or host ever needs the old gap, the
 Callout can start a 1 ms `Timer` again in `countdown`; nothing else depends on it. Folding `settleCarries` into `afterPass` would
 add a frame of lag to carried field values (the Stillness group would show it).
+
+The brief's literal `Slider(label: 5)` form cannot reach the numeric-label branch in `reconcilerTitle`, because the schema refuses a literal number as a label. The test therefore binds a `$n` variable, which the argument check lets through.
+
+## Ruling 12: ListItem is gated while streaming through ctx.streaming (Task 0.6, controller ruling)
+
+**What.** ListItem is gated while streaming through `ctx.streaming`, the same signal as Button: not clickable, not focusable, no activation. Unlike Button it is not dimmed and not `setEnabled(false)`.
+
+**Why.** The reference has no streaming gate on ListItem at all (ListBlock passes onClick unconditionally). Dimming every row on each stream would flash whole lists, and `setEnabled(false)` would take focus from a focused row (R10).
+
+**Cost if wrong.** A user clicks a row that is still streaming and nothing happens, with no visual cue.

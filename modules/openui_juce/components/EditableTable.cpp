@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // EditableTable (Milestone 4, task 6). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 11
 // (OpenUI react-ui 0.20.3). Included after Table.cpp and EditableTableCells.cpp: it shares the Table's cell metrics and

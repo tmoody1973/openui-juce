@@ -115,6 +115,9 @@ target_sources(render_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryWindow.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryCatalog.cpp
     fixture_runner/FixtureCase.cpp)
+# Milestone 5 tracks add their tests under these folders without touching this file; CONFIGURE_DEPENDS re-globs on every build.
+file(GLOB openui_m5_render_tests CONFIGURE_DEPENDS render_tests/charts/*.cpp render_tests/markdown/*.cpp render_tests/cards/*.cpp)
+target_sources(render_tests PRIVATE ${openui_m5_render_tests})
 # The gallery app's window, catalogue and sample form (m3-rulings.md Ruling 25: one copy, owned by the app), and its embedded samples and fixtures.
 target_include_directories(render_tests PRIVATE ${CMAKE_SOURCE_DIR}/apps/gallery)
 target_link_libraries(render_tests PRIVATE GallerySamples GalleryFixtures)

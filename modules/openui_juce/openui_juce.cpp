@@ -50,5 +50,8 @@
 #include "components/Carousel.cpp"
 #include "components/Modal.cpp"
 #include "components/Images.cpp"
+#include "components/charts/Charts.cpp"
+#include "components/markdown/Markdown.cpp"
+#include "components/cards/DateMetricsCards.cpp"
 #include "components/embedded/StandardLibraryData.cpp"
 #include "components/embedded/LucideData.cpp"

@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 #include <algorithm>
 #include <cmath>
@@ -111,24 +112,6 @@ namespace openui::render
         {
             const auto a = buttonLuminance (fill.overlaidWith (text)), b = buttonLuminance (fill);
             return (std::max (a, b) + 0.05) / (std::min (a, b) + 0.05);
-        }
-
-        /** The look's outline as a translucent wash of `ink`, as the reference's --openui-border-interactive is (ink at 12 %), so
-            the border stays a line over any ground. An opaque outline does not: over a Table stripe (8 % ink on the window
-            ground, 0xffdcdcdc) the light look's 0xffdddddd vanished (task 6p).
-
-            EXACT FOR the ground least like the ink: white under dark ink, black under light ink. There the wash paints exactly
-            the old opaque `outline` (light look: 0xffdddddd on white, alpha 0.133). Every ground between that one and the ink
-            (the Panel's 0xffefefef, a sunk Card's 0xfff5f5f6, a stripe) gets a darker line than the opaque outline gave, so it is
-            never fainter than before: on the Panel's ground 0xffcfcfcf, 1.36:1 where the opaque outline gave 1.18:1. A wash
-            solved against any one darker ground would be fainter than the opaque outline on every lighter one. Falls back to
-            the opaque outline when it does not lie between that ground and the ink. */
-        juce::Colour buttonOutlineWash (juce::Colour outline, juce::Colour ink)
-        {
-            const auto level = [] (juce::Colour c) { return (c.getFloatRed() + c.getFloatGreen() + c.getFloatBlue()) / 3.0f; };
-            const auto paper = level (ink) < 0.5f ? 1.0f : 0.0f;
-            const auto alpha = (paper - level (outline)) / (paper - level (ink));   // |paper - ink| >= 0.5: never a division by 0
-            return alpha > 0.0f && alpha <= 1.0f ? ink.withAlpha (alpha) : outline;
         }
 
         juce::Font buttonFont (float pixels)

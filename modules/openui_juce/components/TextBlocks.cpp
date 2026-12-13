@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 #include <juce_gui_extra/juce_gui_extra.h>
 

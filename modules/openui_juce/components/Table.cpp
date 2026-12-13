@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // Table and Col (Milestone 4, task 5). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 10
 // (OpenUI react-ui 0.20.3), and section 22 (Col's `type` is never read: it is ignored here too).
@@ -235,33 +236,6 @@ namespace openui::render
                 g.setFont (textFontFor (textBodySm));
                 g.drawText (name, x, 0, std::max (0, width - x - tblCellPad), height - 1, juce::Justification::centredLeft, true);
             }
-        };
-
-        /** A chevron button for the pager; paints its own arrow, so no icon is needed. */
-        class TblPagerButton final : public juce::Button
-        {
-        public:
-            TblPagerButton (const juce::String& title, bool pointsRight)  : juce::Button (title), right (pointsRight)
-            {
-                setTitle (title);
-                setTooltip (title);
-                setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            }
-
-            void paintButton (juce::Graphics& g, bool over, bool) override
-            {
-                const auto c = getLocalBounds().toFloat().getCentre();
-                const auto dx = right ? -2.5f : 2.5f;
-                juce::Path chevron;
-                chevron.startNewSubPath (c.x + dx - (right ? -3.0f : 3.0f), c.y - 6.0f);
-                chevron.lineTo (c.x + dx + (right ? 3.0f : -3.0f), c.y);
-                chevron.lineTo (c.x + dx - (right ? -3.0f : 3.0f), c.y + 6.0f);
-                g.setColour (findColour (juce::Label::textColourId).withMultipliedAlpha (isEnabled() ? (over ? 1.0f : 0.8f) : 0.3f));
-                g.strokePath (chevron, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            }
-
-        private:
-            bool right;
         };
 
         //======================================================================
@@ -609,7 +583,5 @@ namespace openui::render
         auto col = standardComponent ("Col", { "data" }, [] { return std::make_unique<TblCol>(); });
         col.slotValuesInProps = true;   // see MIXED `data` above
         registry.add (std::move (col));
-
-        registerEditableTable (registry);   // EditableTable.cpp, included after this file
     }
 }

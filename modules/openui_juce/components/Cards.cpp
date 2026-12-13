@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // Card, Callout, TextCallout, Tag, TagBlock and IconText (Milestone 4, task 3). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 3 to 7 (OpenUI react-ui 0.20.3). The unity build lists

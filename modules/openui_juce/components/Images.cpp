@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge (Milestone 4, task 10). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 17-21 (OpenUI react-ui 0.20.3); design 6.4. The unity build lists

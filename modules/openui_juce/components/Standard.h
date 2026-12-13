@@ -19,17 +19,24 @@ namespace openui::render
     void registerFormComponents (ComponentRegistry&);     // Form, FormControl
     void registerTextFieldComponents (ComponentRegistry&); // Input, TextArea, Select, SelectItem
     void registerChoiceComponents (ComponentRegistry&);    // CheckBoxGroup, RadioGroup, SwitchGroup and their items
-    void registerChoiceCardComponents (ComponentRegistry&); // Chips, OptionCards and their items (called by registerChoiceComponents)
+    void registerChoiceCardComponents (ComponentRegistry&); // Chips, OptionCards and their items
     void registerSliderComponents (ComponentRegistry&);    // Slider
     void registerTextBlockComponents (ComponentRegistry&); // Text, BoldText, CodeBlock
     void registerCardComponents (ComponentRegistry&);      // Card, Callout, TextCallout, Tag, TagBlock, IconText
     void registerListComponents (ComponentRegistry&);      // ListBlock, ListItem, EntityList, Steps, StepsItem
-    void registerTableComponents (ComponentRegistry&);     // Table, Col (and, through it, EditableTable)
+    void registerTableComponents (ComponentRegistry&);     // Table, Col
     void registerEditableTable (ComponentRegistry&);       // EditableTable
-    void registerDisclosureComponents (ComponentRegistry&); // Tabs, TabItem, Accordion, AccordionItem (and Carousel and Modal, below)
-    void registerCarouselComponent (ComponentRegistry&);    // Carousel.cpp; called by registerDisclosureComponents
-    void registerModalComponent (ComponentRegistry&);       // Modal.cpp; called by registerDisclosureComponents
+    void registerDisclosureComponents (ComponentRegistry&); // Tabs, TabItem, Accordion, AccordionItem
+    void registerCarouselComponent (ComponentRegistry&);    // Carousel
+    void registerModalComponent (ComponentRegistry&);       // Modal
     void registerImageComponents (ComponentRegistry&);      // Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge
+
+    /** One function per Milestone 5 family. Each lives in its family's umbrella file (charts/Charts.cpp,
+        markdown/Markdown.cpp, cards/DateMetricsCards.cpp), which #includes that family's own .cpp files, so a track adds
+        files under its own folder and calls only here. registerStandardComponents calls each exactly once, in this order. */
+    void registerCharts (ComponentRegistry&);              // the chart family
+    void registerMarkdown (ComponentRegistry&);            // MarkDownRenderer
+    void registerDateMetricsCards (ComponentRegistry&);    // DatePicker, metrics, the composite card families
 
     /** Implemented by Callout, TextCallout and Tag: the colour that tells their variant apart (a banner's border,
         a tag's fill). Lets a test, or a host that restyles the card family, read it without painting. */

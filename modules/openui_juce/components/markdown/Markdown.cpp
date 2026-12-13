@@ -1,0 +1,12 @@
+#include "../Standard.h"
+
+// Markdown umbrella (Milestone 5). The unity file (openui_juce.cpp) includes only this file for the family; each component file
+// the family adds goes under components/markdown/ and is #included here, above registerMarkdown, so the track registers through one function and
+// shares no line with the other tracks. Standard.cpp calls registerMarkdown once.
+
+namespace openui::render
+{
+    void registerMarkdown (ComponentRegistry&)
+    {
+    }
+}

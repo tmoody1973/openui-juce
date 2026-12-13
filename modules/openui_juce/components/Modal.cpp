@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // Modal (Milestone 4, task 9). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 16 (OpenUI
 // react-ui 0.20.3); design 6.3, 6.3a and 6.3b. The unity build lists TextComponents.cpp, Layout.cpp, Buttons.cpp and
@@ -31,7 +32,7 @@ namespace openui::render
     namespace
     {
         constexpr int mdPad = 12, mdGap = 12, mdClose = 28, mdTitleGap = 8, mdRadius = 12;
-        constexpr float mdMaxWidth = 0.9f, mdMaxHeight = 0.85f, mdCross = 4.5f;
+        constexpr float mdMaxWidth = 0.9f, mdMaxHeight = 0.85f;
 
         int mdWidthFor (const juce::String& size)
         {
@@ -49,40 +50,6 @@ namespace openui::render
         public:
             MdBody()  { spec.gap = mdGap; }
             void update (const ComponentProps&, const RenderContext&) override {}
-        };
-
-        /** The X in the header. Paints its own cross, so no icon is needed. */
-        class MdCloseButton final : public juce::Button
-        {
-        public:
-            MdCloseButton()  : juce::Button ("Close")
-            {
-                setTitle ("Close");
-                setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            }
-
-            void paintButton (juce::Graphics& g, bool over, bool down) override
-            {
-                const auto ink = findColour (juce::Label::textColourId);
-                const auto c = getLocalBounds().toFloat().getCentre();
-
-                if (over || down)
-                {
-                    g.setColour (buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), ink));
-                    g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
-                }
-
-                juce::Path cross;
-                cross.startNewSubPath (c.x - mdCross, c.y - mdCross);
-                cross.lineTo (c.x + mdCross, c.y + mdCross);
-                cross.startNewSubPath (c.x + mdCross, c.y - mdCross);
-                cross.lineTo (c.x - mdCross, c.y + mdCross);
-                g.setColour (ink);
-                g.strokePath (cross, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-                if (hasKeyboardFocus (false))
-                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), 6.0f, 1.5f);
-            }
         };
 
         /** The card the overlay shows: centred in its parent, sized by its content within the limits above. */

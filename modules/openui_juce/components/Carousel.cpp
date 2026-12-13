@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 #include <numeric>
 
 // Carousel (Milestone 4, task 8). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 15

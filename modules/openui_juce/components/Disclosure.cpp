@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // Tabs, TabItem, Accordion and AccordionItem (Milestone 4, task 7). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 12 and 13 (OpenUI react-ui 0.20.3). The unity build lists
@@ -48,16 +49,6 @@ namespace openui::render
         juce::Colour dcLine (const juce::Component& c)
         {
             return buttonOutlineWash (c.findColour (juce::GroupComponent::outlineColourId), c.findColour (juce::Label::textColourId));
-        }
-
-        /** Sizes and places a TextRun's label at `width` from `top`, as TextBlock does (the line box centres the glyphs). */
-        int dcPlace (TextRun& run, int x, int top, int width)
-        {
-            const auto height = run.heightAt (std::max (1, width));
-            const auto pad = run.padding();
-            run.label.setBorderSize ({ pad / 2, 0, pad - pad / 2, 0 });
-            run.label.setBounds (x, top, std::max (1, width), height);
-            return height;
         }
 
         /** A TabItem or AccordionItem as its parent reads it. */
@@ -713,7 +704,5 @@ namespace openui::render
         registry.add (std::move (tabItem));
         registry.add (standardComponent ("Accordion", { "items" }, [] { return std::make_unique<DcAccordion>(); }));
         registry.add (standardComponent ("AccordionItem", { "content" }, [] { return std::make_unique<DcAccordionItem>(); }));
-        registerCarouselComponent (registry);
-        registerModalComponent (registry);
     }
 }

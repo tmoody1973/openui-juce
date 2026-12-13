@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // ListBlock, ListItem, EntityList, Steps and StepsItem (Milestone 4, task 4). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 8, 9 and 14 (OpenUI react-ui 0.20.3). The unity build lists

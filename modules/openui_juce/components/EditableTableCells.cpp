@@ -1,4 +1,5 @@
 #include "FieldBase.h"
+#include "Shared.h"
 #include "IconSet.h"
 
 // EditableTable's cells (Milestone 4, task 6, fix round 1): the data types, how a cell is read, shown, parsed and painted, and the

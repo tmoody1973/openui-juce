@@ -367,6 +367,5 @@ namespace openui::render
         registry.add (standardComponent ("RadioItem", {}, data));
         registry.add (standardComponent ("SwitchGroup", {}, [] { return std::make_unique<ChoiceRowsComponent> (ChoiceKind::switchItems); }));
         registry.add (standardComponent ("SwitchItem", {}, data));
-        registerChoiceCardComponents (registry);
     }
 }

@@ -19,6 +19,13 @@ namespace openui::lang
         items, properties, required. Unknown keywords fit. `ctx` carries the `$defs` and component names. */
     bool fitsSchema (const juce::var& value, const juce::var& schema, const SchemaContext& ctx);
 
+    /** Spec 8.2 at every depth: a property whose schema has a default takes it when absent (required props),
+        null (required props) or misfit. Returns the argument itself when nothing needed filling, else a new
+        value that shares the untouched subtrees; the argument is never written to. Components, actions and
+        bindings are left alone. fitsSchema accepts exactly what this repairs. The result can alias the argument
+        (shared objects, not copies): neither may be written to afterwards, so props stay immutable. */
+    juce::var fillSchemaDefaults (const juce::var& value, const juce::var& schema, const SchemaContext& ctx);
+
     /** True when every option of the slot (anyOf branches, or the items of an array) is a $ref to a component. */
     bool isComponentOnlySlot (const juce::var& schema, const SchemaContext& ctx);
 

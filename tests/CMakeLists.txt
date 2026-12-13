@@ -22,6 +22,7 @@ function(openui_add_test_app target)
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_STANDALONE_APPLICATION=1
+        OPENUI_IMAGE_LOADER_OFFLINE=1
         OPENUI_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/spec/fixtures/1.0")
     target_link_libraries(${target}
         PRIVATE
@@ -90,11 +91,27 @@ target_sources(render_tests PRIVATE
     render_tests/TypingCarryTests.cpp
     render_tests/FixtureSweepTests.cpp
     render_tests/AccessibilityTests.cpp
-    render_tests/PreviewSmokeTests.cpp
-    ${CMAKE_SOURCE_DIR}/apps/preview/PreviewWindow.cpp
+    render_tests/GallerySmokeTests.cpp
+    render_tests/GallerySweepTests.cpp
+    render_tests/TextBlockTests.cpp
+    render_tests/CardTests.cpp
+    render_tests/ListTests.cpp
+    render_tests/TableTests.cpp
+    render_tests/EditableTableTests.cpp
+    render_tests/EditableTableInteractionTests.cpp
+    render_tests/ContainerStillnessTests.cpp
+    render_tests/ContrastTests.cpp
+    render_tests/DisclosureTests.cpp
+    render_tests/CarouselTests.cpp
+    render_tests/ModalTests.cpp
+    render_tests/ImageLoaderTests.cpp
+    render_tests/ImageTests.cpp
+    ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryWindow.cpp
+    ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryCatalog.cpp
     fixture_runner/FixtureCase.cpp)
-# The preview app's window and its sample form (Ruling 25: one copy, owned by the app).
-target_include_directories(render_tests PRIVATE ${CMAKE_SOURCE_DIR}/apps/preview)
+# The gallery app's window, catalogue and sample form (m3-rulings.md Ruling 25: one copy, owned by the app), and its embedded samples and fixtures.
+target_include_directories(render_tests PRIVATE ${CMAKE_SOURCE_DIR}/apps/gallery)
+target_link_libraries(render_tests PRIVATE GallerySamples GalleryFixtures)
 # Only the test app: lets PanelTests pump the message loop (MessageManager::runDispatchLoopUntil).
 target_compile_definitions(render_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
 add_test(NAME render_tests COMMAND render_tests)

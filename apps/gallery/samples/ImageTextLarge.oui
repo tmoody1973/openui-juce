@@ -1,0 +1,2 @@
+root = Stack([saturn])
+saturn = ImageTextLarge("https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Saturn_during_Equinox.jpg/960px-Saturn_during_Equinox.jpg", "Saturn during equinox", "Saturn at equinox", "Cassini, August 2009")

@@ -1,0 +1,12 @@
+$editId = 0
+$editTitle = ""
+$editPriority = ""
+$showEdit = false
+tickets = {rows: [{id: 1, title: "Login fails", priority: "high"}, {id: 2, title: "Typo in footer", priority: "low"}, {id: 3, title: "Slow export", priority: "high"}]}
+root = Stack([title, tbl], "column", "m")
+title = TextContent("Table: component cells; Edit sets the $edit state", "large-heavy")
+tbl = Table([
+  Col("Title", tickets.rows.title),
+  Col("Priority", @Each(tickets.rows, "t", Tag(t.priority, null, "sm", t.priority == "high" ? "danger" : "neutral"))),
+  Col("Edit", @Each(tickets.rows, "t", Button("Edit", Action([@Set($editId, t.id), @Set($editTitle, t.title), @Set($editPriority, t.priority), @Set($showEdit, true)]), "secondary", "normal", "small")))
+])

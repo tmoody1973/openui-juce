@@ -1,0 +1,6 @@
+root = Stack([title, steps], "column", "l")
+title = TextContent("Steps: an ordered process", "large-heavy")
+steps = Steps([st1, st2, st3])
+st1 = StepsItem("Create the account", "Sign up with an email address and choose a plan.")
+st2 = StepsItem("Connect a data source", "Pick a source and grant read access.")
+st3 = StepsItem("Share the dashboard", "Invite the team and set who can edit.")

@@ -176,7 +176,7 @@ struct FormCarryTests : juce::UnitTest
             expect (rebuilt != nullptr && rebuilt->getText() == "abc", "the TextArea shows the stored value");
         }
 
-        beginTest ("Ruling 10: nothing registers while streaming; the end registers; a new stream unregisters");
+        beginTest ("m3-rulings.md Ruling 10: nothing registers while streaming; the end registers; a new stream unregisters");
         {
             const juce::String program = "root = Form(\"f\", Buttons([]), [FormControl(\"A\", a)])\n"
                                          "a = Input(\"a\", \"\", \"text\", {required: true})\n";

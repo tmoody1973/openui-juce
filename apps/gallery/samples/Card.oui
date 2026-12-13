@@ -1,0 +1,5 @@
+root = Stack([title, plain, sunk, clear], "column", "l")
+title = TextContent("Card: a container for other components", "large-heavy")
+plain = Card([TextContent("Total", "small"), TextContent("$48,200", "large-heavy")])
+sunk = Card([CardHeader("Sunk card", "A padded, shaded panel"), TextContent("Variant sunk adds padding, a border and a shadow.")], "sunk")
+clear = Card([TextContent("Left"), TextContent("Right")], "clear", "row", "xl")

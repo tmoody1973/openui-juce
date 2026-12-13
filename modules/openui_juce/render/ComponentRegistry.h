@@ -29,6 +29,20 @@ namespace openui::render
         /** Props the signature prints as `$binding<T>`. Left empty, a component whose schema is
             exactly a standard one takes its bindable props from the vendored signature. */
         juce::StringArray bindable {};   // default initialiser: a five-member initializer must not warn
+
+        /** When true the reconciler also leaves each slot prop's raw value (plain values AND component values, in
+            written order) in `ComponentProps::props`, besides mounting its components through setSlotChildren.
+            A slot's children arrive without the plain values between them, so a component that must tell which
+            list position each child belongs to (Table's `Col.data`) reads the list here. Off by default: a
+            component that sets it is told again whenever any value in the list changes. The slot is also mounted differently:
+            one entry per top-level component element in written order, null where the reconciler refused one (a
+            second reference to a named statement), nested lists neither flattened nor mounted; so the k-th entry is
+            always the k-th component element. */
+        bool slotValuesInProps = false;
+        /** When true the reconciler also leaves each slot prop's raw value in `ComponentProps::props`, so update() is
+            called whenever anything inside a slot changes; unlike slotValuesInProps the slot is mounted as usual (nested
+            lists flattened, m3-rulings.md Ruling 9 addresses). TabItem reads it to see its content grow while a reply streams. */
+        bool seesSlotValues = false;
     };
 
     /** The set of components a Panel can render, and the source of the LibrarySpec the system

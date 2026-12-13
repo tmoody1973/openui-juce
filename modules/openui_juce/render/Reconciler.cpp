@@ -193,12 +193,23 @@ namespace openui::render
             return out;
         }
 
-        /** The accessible title (design 6.14): the control's own label, else the enclosing FormControl's,
-            else its placeholder, else its `name` prop (the field's name), else its statement name. */
+        /** The accessible title (design 6.14): the control's own label, else a picture's alt or caption, else a
+            TabItem's or AccordionItem's `trigger`, else the enclosing FormControl's label, else its placeholder,
+            else its `name` prop (the field's name), else its statement name. */
         juce::String reconcilerTitle (const lang::ComponentValue& c, const juce::var& props, const RenderContext& ctx)
         {
             if (props["label"].isString() && props["label"].toString().isNotEmpty())
                 return props["label"].toString();
+
+            // A picture (Image, ImageBlock, ImageText, ImageTextLarge): its alt, else the caption beside it (design 6.4).
+            if (props["alt"].isString() && props["alt"].toString().isNotEmpty())
+                return props["alt"].toString();
+
+            if (props.hasProperty ("src") && props["title"].isString() && props["title"].toString().isNotEmpty())
+                return props["title"].toString();
+
+            if (props["trigger"].isString() && props["trigger"].toString().isNotEmpty())   // ledger 169
+                return props["trigger"].toString();
 
             if (ctx.fieldLabel.isNotEmpty())
                 return ctx.fieldLabel;
@@ -209,7 +220,7 @@ namespace openui::render
             if (props["name"].isString() && props["name"].toString().isNotEmpty())
                 return props["name"].toString();
 
-            return c.name;   // last: a statement name means nothing to a listener (Ruling 22)
+            return c.name;   // last: a statement name means nothing to a listener (m3-rulings.md Ruling 22)
         }
 
         bool reconcilerInside (const juce::Component* c, const juce::Component* root)
@@ -345,16 +356,17 @@ namespace openui::render
 
         entry.order = pass.order++;
         auto* control = entry.control.get();
-        auto props = reconcilerResolveProps (*c, slots, pass.store);
+        const bool slotValuesInProps = def != nullptr && (def->slotValuesInProps || def->seesSlotValues);
+        auto props = reconcilerResolveProps (*c, slotValuesInProps ? juce::StringArray() : slots, pass.store);
         control->setExplicitFocusOrder (entry.order + 1);   // tab order is the visit order (design 6.14); 0 would mean "none"
 
-        // Ruling 24: its own statement is the one whose expression wrote the component (ComponentValue::statementId), not the
+        // m3-rulings.md Ruling 24: its own statement is the one whose expression wrote the component (ComponentValue::statementId), not the
         // statement it is reached through: a list in a closed `fields` is closed even under an open `root`, and the reverse.
         auto ownCtx = ctx;
         ownCtx.statementOpen = ctx.runtime != nullptr && ctx.runtime->isStatementOpen (c->statementId);
 
         const bool contextChanged = entry.seenOpen != ownCtx.statementOpen || entry.seenStreaming != ctx.streaming || entry.seenForm != ctx.formName
-                                    || entry.seenValidation != ctx.validation;   // Ruling 10
+                                    || entry.seenValidation != ctx.validation;   // m3-rulings.md Ruling 10
 
         if (built || contextChanged || ! reconcilerSameProps (props, entry.last))
         {
@@ -384,7 +396,8 @@ namespace openui::render
             {
                 const auto sources = c->slotSourceIndex.find (prop);
                 mountValue (pass, c->getProperty (juce::Identifier (prop)), addr + "/" + prop, childCtx, children,
-                            sources != c->slotSourceIndex.end() ? &sources->second : nullptr);
+                            sources != c->slotSourceIndex.end() ? &sources->second : nullptr,
+                            def != nullptr && def->slotValuesInProps);
             }
 
             // `entry` stays valid: std::map never moves its nodes on insert.
@@ -399,8 +412,39 @@ namespace openui::render
     }
 
     void Reconciler::mountValue (Pass& pass, const juce::var& value, const juce::String& base, const RenderContext& ctx,
-                                 std::vector<juce::Component*>& out, const std::vector<int>* sourceIndexes)
+                                 std::vector<juce::Component*>& out, const std::vector<int>* sourceIndexes, bool keepPositions)
     {
+        // keepPositions (ComponentDef::slotValuesInProps): one entry per component element at the top level of the list, in
+        // written order, a null where visit refused it (a second reference to a named statement); nested lists are not
+        // flattened and are no components. The owner can then line its k-th entry up with its k-th component element.
+        if (keepPositions)
+        {
+            if (const auto* items = value.getArray())
+            {
+                for (int i = 0; i < items->size(); ++i)
+                {
+                    const auto* c = lang::asComponent (items->getReference (i));
+
+                    if (c == nullptr)
+                        continue;
+
+                    // The address is the one the general path below gives (m3-rulings.md Ruling 9, then the two-unnamed-siblings rule).
+                    auto address = base + "/" + juce::String (c->sourceIndex >= 0 ? c->sourceIndex : i);
+
+                    if (c->name.isEmpty() && pass.next.count (address) > 0)
+                        address << "~" << i;
+
+                    out.push_back (visit (pass, items->getReference (i), address, ctx));
+                }
+            }
+            else if (lang::asComponent (value) != nullptr)
+            {
+                out.push_back (visit (pass, value, base, ctx));
+            }
+
+            return;
+        }
+
         if (const auto* items = value.getArray())
         {
             for (int i = 0; i < items->size(); ++i)
@@ -408,7 +452,7 @@ namespace openui::render
                 const auto& item = items->getReference (i);
                 const auto* c = lang::asComponent (item);
 
-                // Ruling 9: the owner's record of the written index, else the item's own, else its position.
+                // m3-rulings.md Ruling 9: the owner's record of the written index, else the item's own, else its position.
                 const auto index = sourceIndexes != nullptr && (size_t) i < sourceIndexes->size() ? (*sourceIndexes)[(size_t) i]
                                  : c != nullptr && c->sourceIndex >= 0 ? c->sourceIndex : i;
                 auto address = base + "/" + juce::String (index);

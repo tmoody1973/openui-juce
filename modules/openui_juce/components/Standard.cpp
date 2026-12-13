@@ -11,5 +11,11 @@ namespace openui::render
         registerTextFieldComponents (registry);
         registerChoiceComponents (registry);
         registerSliderComponents (registry);
+        registerTextBlockComponents (registry);
+        registerCardComponents (registry);
+        registerListComponents (registry);
+        registerTableComponents (registry);
+        registerDisclosureComponents (registry);
+        registerImageComponents (registry);
     }
 }

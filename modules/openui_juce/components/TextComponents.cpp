@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "ToneLabel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -136,14 +137,20 @@ namespace openui::render
                 return padding() + (int) std::ceil ((float) lines * font.getHeight());
             }
 
+            /** The widest line unwrapped; kept until the text or the style changes, as lineCount is (shaping is slow). */
             int naturalWidth() const
             {
-                float widest = 0.0f;
+                if (natural < 0)
+                {
+                    float widest = 0.0f;
 
-                for (const auto& line : juce::StringArray::fromLines (text))
-                    widest = std::max (widest, juce::GlyphArrangement::getStringWidth (font, line));
+                    for (const auto& line : juce::StringArray::fromLines (text))
+                        widest = std::max (widest, juce::GlyphArrangement::getStringWidth (font, line));
 
-                return (int) std::ceil (widest) + 1;
+                    natural = (int) std::ceil (widest) + 1;
+                }
+
+                return natural;
             }
 
             void setText (const juce::String& newText)
@@ -152,7 +159,7 @@ namespace openui::render
                     return;
 
                 text = newText;
-                measuredWidth = -1;
+                measuredWidth = natural = -1;
                 label.setText (text, juce::dontSendNotification);
             }
 
@@ -160,7 +167,7 @@ namespace openui::render
             {
                 font = textFontFor (s);
                 style = s;
-                measuredWidth = -1;
+                measuredWidth = natural = -1;
                 label.setFont (font);
             }
 
@@ -170,12 +177,13 @@ namespace openui::render
                        && juce::exactlyEqual (s.lineHeight, style.lineHeight);
             }
 
-            juce::Label label;
+            ToneLabel label;
             TextStyle style;
             juce::Font font;
             juce::String text;
             bool present = true;   // does the element exist at all (a CSS box, even an empty one)
             int measuredWidth = -1, measuredLines = 0;
+            mutable int natural = -1;   // naturalWidth(), -1 until measured
         };
 
         /** A column of one to two runs with a gap between them and a margin below: all four text components. */
@@ -194,8 +202,9 @@ namespace openui::render
 
             void resized() override
             {
-                int y = 0;
+                int y = contentTop;
                 bool first = true;
+                const auto width = contentWidth (getWidth());
 
                 for (auto& run : runs)
                 {
@@ -206,10 +215,10 @@ namespace openui::render
 
                     y += first ? 0 : gap;
                     first = false;
-                    const auto height = run->heightAt (getWidth());
+                    const auto height = run->heightAt (width);
                     const auto pad = run->padding();
                     run->label.setBorderSize ({ pad / 2, 0, pad - pad / 2, 0 });
-                    run->label.setBounds (0, y, getWidth(), height);
+                    run->label.setBounds (contentLeft, y, width, height);
                     y += height;
                 }
             }
@@ -221,10 +230,10 @@ namespace openui::render
                 for (auto& run : runs)
                     if (run->present)
                     {
-                        total += (shown++ > 0 ? gap : 0) + run->heightAt (std::max (1, width));
+                        total += (shown++ > 0 ? gap : 0) + run->heightAt (contentWidth (width));
                     }
 
-                return shown == 0 ? 0 : total + bottomMargin;
+                return shown == 0 ? 0 : total + bottomMargin + contentTop;
             }
 
             int getPreferredWidth (int maxWidth) override
@@ -235,10 +244,15 @@ namespace openui::render
                     if (run->present)
                         widest = std::max (widest, run->naturalWidth());
 
-                return std::min (widest, std::max (0, maxWidth));
+                return std::min (widest + contentLeft + contentRight, std::max (0, maxWidth));
             }
 
         protected:
+            /** Room kept free around the runs (the card family's border and padding); 0 for the plain text blocks. */
+            int contentLeft = 0, contentRight = 0, contentTop = 0;
+
+            int contentWidth (int width) const  { return std::max (1, width - contentLeft - contentRight); }
+
             /** After the runs' text or style changed: lay out again and tell the enclosing Stacks. */
             void changed()
             {

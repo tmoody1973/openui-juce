@@ -84,11 +84,11 @@ struct FormTests : juce::UnitTest
             expectEquals (h.state ("$n").toString(), juce::String ("preset!"));
         }
 
-        beginTest ("a failed submit shows the rule's message under the FormControl; typing a valid value clears it (Ruling 1, real Form)");
+        beginTest ("a failed submit shows the rule's message under the FormControl; typing a valid value clears it (m3-rulings.md Ruling 1, real Form)");
         {
             FmHarness h;
             h.panel.push (fmContact);
-            h.panel.flushForTesting();   // streaming: the field must not register yet (Ruling 10)
+            h.panel.flushForTesting();   // streaming: the field must not register yet (m3-rulings.md Ruling 10)
             h.panel.end();
             h.panel.flushForTesting();   // the context change that ends streaming registers it
 
@@ -108,7 +108,7 @@ struct FormTests : juce::UnitTest
                 expectEquals (fmField (h.events[0].formState, "contact", "email")["value"].toString(), juce::String ("a@b.co"));
         }
 
-        beginTest ("Ruling 1, real Form: a secondary @ToAssistant sends without validating; a primary @Set runs");
+        beginTest ("m3-rulings.md Ruling 1, real Form: a secondary @ToAssistant sends without validating; a primary @Set runs");
         {
             FmHarness h;
             h.load ("$x = 0\n"

@@ -202,7 +202,7 @@ public:
     }
 
     /** Echo(text = "d", n?: number) joins its arguments with "|", Boom() throws, Num() returns a string against `returns: number`,
-        and the action Notify(text, level = "info"). */
+        Pick() returns an object whose `size` its `returns` defaults to "md", and the action Notify(text, level = "info"). */
     Library argumentLibrary()
     {
         auto lib = Library::fromJson (juce::JSON::parse (R"json({
@@ -217,7 +217,9 @@ public:
             "functions": {
               "Echo": { "params": { "properties": { "text": { "type": "string", "default": "d" }, "n": { "type": "number" } }, "required": ["text"] } },
               "Boom": { "params": { "properties": {} } },
-              "Num":  { "params": { "properties": {} }, "returns": { "type": "number" } }
+              "Num":  { "params": { "properties": {} }, "returns": { "type": "number" } },
+              "Pick": { "params": { "properties": {} },
+                        "returns": { "type": "object", "properties": { "label": { "type": "string" }, "size": { "type": "string", "default": "md" } } } }
             },
             "actions": {
               "Notify": { "params": { "properties": { "text": { "type": "string" }, "level": { "type": "string", "default": "info" } }, "required": ["text"] } }
@@ -285,7 +287,14 @@ public:
                           return juce::var (parts.joinIntoString ("|"));
                       } },
             { "Boom", [] (const juce::Array<juce::var>&) -> juce::var { throw std::runtime_error ("boom"); } },
-            { "Num",  [] (const juce::Array<juce::var>&) { return juce::var ("not a number"); } } };
+            { "Num",  [] (const juce::Array<juce::var>&) { return juce::var ("not a number"); } },
+            { "Pick", [] (const juce::Array<juce::var>&)
+                      {
+                          auto* o = new juce::DynamicObject();
+                          o->setProperty ("label", "x");
+                          o->setProperty ("size", 3);   // a misfit, which `returns` repairs to its default
+                          return juce::var (o);
+                      } } };
         const auto texts = [] (const Evaluated& e)
         {
             juce::StringArray out;
@@ -310,6 +319,12 @@ public:
         e = evaluateWith (lib, "root = Stack([Text(@Boom() == null ? \"null\" : \"x\"), Text(@Num() == null ? \"null\" : \"x\")])", fns);
         expectEquals (texts (e), juce::String (R"("null" "null")"));
         expectEquals (json (toCanonical (e)["errors"]), juce::String (R"([{"code":"runtime-error","statementId":"root"},{"code":"runtime-error","statementId":"root"}])"));
+
+        // Ledger 70: spec 8.2 on a function's result, as on a component's props.
+        beginTest ("functions: a result is filled from the defaults in `returns`");
+        e = evaluateWith (lib, "root = Stack([Text(@Pick().label), Text(@Pick().size)])", fns);
+        expectEquals (texts (e), juce::String (R"("x" "md")"));
+        expectEquals (json (toCanonical (e)["errors"]), juce::String ("[]"));
 
         beginTest ("functions: a throw that is not a std::exception (an int) is a runtime-error and null too");
         const FunctionMap intThrow { { "Boom", [] (const juce::Array<juce::var>&) -> juce::var { throw 42; } } };

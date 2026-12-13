@@ -33,12 +33,12 @@
 //   reference's does, and the message is the spec's "This field is required". The store still holds the
 //   all-false object, as the reference's does. The test "CheckBoxGroup required" shows both halves.
 //
-// DEFAULTS (Ruling 16): the per-item fallback `stored?.[name] ?? defaultChecked ?? false` stays as the reference's getAggregate
+// DEFAULTS (m3-rulings.md Ruling 16): the per-item fallback `stored?.[name] ?? defaultChecked ?? false` stays as the reference's getAggregate
 //   has it (CheckBoxGroup/index.tsx:46-53, SwitchGroup:41-48), and a radio's default shows only when nothing is stored.
 //   A CheckBoxItem/SwitchItem `defaultChecked` and a RadioGroup `defaultValue` are SHOWN while the
 //   store has no entry, and never written (the reference does the same for these three). Validation checks what is shown.
 //
-// DEVIATIONS (Ruling 14): the reference disables every control while a reply streams (`disabled={isStreaming}`,
+// DEVIATIONS (m3-rulings.md Ruling 14): the reference disables every control while a reply streams (`disabled={isStreaming}`,
 //   CheckBoxGroup:83, RadioGroup:70, SwitchGroup:67). Here they stay usable: a person may fill a form while it
 //   streams in.
 //
@@ -324,6 +324,21 @@ namespace openui::render
                 validateNow();   // CheckBoxGroup:79-81 (a SwitchGroup has no rules, so nothing)
                 write (value);   // last
             }
+
+            /** The buttons use `look`, a LookAndFeel_V4 of their own with the dark default scheme (white text), so they do not
+                follow the Panel's. Its three colours are copied from the look this row is under, whenever that changes and
+                when the row gets a parent (JUCE sends no lookAndFeelChanged for that). */
+            void followLook()
+            {
+                for (const auto id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ToggleButton::tickDisabledColourId })
+                    look.setColour (id, getLookAndFeel().findColour (id));
+
+                for (auto& button : buttons)
+                    button->repaint();
+            }
+
+            void lookAndFeelChanged() override      { followLook(); }
+            void parentHierarchyChanged() override  { followLook(); }
 
             const ChoiceKind kind;
             SwitchLookAndFeel look;

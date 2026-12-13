@@ -1,4 +1,5 @@
 #include <openui_juce/openui_juce.h>
+#include <atomic>
 
 using namespace openui;
 
@@ -39,7 +40,7 @@ namespace
         void update (const render::ComponentProps&, const render::RenderContext&) override {}
     };
 
-    /** Wants 900 whatever the width (Ruling 11). */
+    /** Wants 900 whatever the width (m3-rulings.md Ruling 11). */
     struct PanelTall : PanelContainer
     {
         int getPreferredHeight (int) override  { return panelTallHeight; }
@@ -178,7 +179,7 @@ struct PanelTests : juce::UnitTest
             expect (! panel.isStreaming(), "false after endPatch");
         }
 
-        beginTest ("contextChangeUpdatesOnce (Ruling 10)");
+        beginTest ("contextChangeUpdatesOnce (m3-rulings.md Ruling 10)");
         {
             auto registry = panelRegistry();
             PanelTools tools;
@@ -235,7 +236,7 @@ struct PanelTests : juce::UnitTest
             expect (unknown >= 0 && tool > unknown && action > tool && duplicate > action, "order: " + codes.joinIntoString (","));
         }
 
-        beginTest ("tallRootScrolls (Ruling 11)");
+        beginTest ("tallRootScrolls (m3-rulings.md Ruling 11)");
         {
             auto registry = panelRegistry();
             PanelTools tools;
@@ -391,6 +392,28 @@ struct PanelTests : juce::UnitTest
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);   // a pending async update must not touch it
         }
 
+        // Final review I4: the Panel deleted by one control's update(), then an Image and a Modal updated later in the same
+        // pass. Their context's services must not point into the deleted Panel (run under ASan to see a dangling read).
+        beginTest ("panelDeletedMidPassBeforeImageAndModal");
+        {
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            registry.add (panelDef ("Probe", panelProbeSchema, {}, [] { return std::make_unique<PanelProbe>(); }));
+            PanelTools tools;
+            auto fetches = std::make_shared<std::atomic<int>> (0);
+            auto* panel = new render::Panel (registry, {}, tools);
+            panel->setImageFetcher ([fetches] (const juce::URL&) { ++*fetches; return std::optional<juce::MemoryBlock>(); });
+            panel->push ("root = Stack([p, img, dlg])\np = Probe(\"x\")\nimg = Image(\"A photo\", \"https://a.b/p.png\")\n"
+                         "dlg = Modal(\"Title\", true, [m])\nm = TextContent(\"m\")\n");
+            panel->end();
+            panelUpdateHook = [&] { delete panel; panel = nullptr; };
+            panel->flushForTesting();
+            panelUpdateHook = nullptr;
+            expect (panel == nullptr, "deleted from update(), the later Image and Modal updated without the Panel");
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            expectEquals (fetches->load(), 0, "no image asked of the deleted Panel's loader");
+        }
+
         beginTest ("timerTicksQueries");
         {
             auto registry = panelRegistry();
@@ -402,6 +425,32 @@ struct PanelTests : juce::UnitTest
 
             juce::MessageManager::getInstance()->runDispatchLoopUntil (350);
             expect (tools.calls >= first + 2, "the 50 ms timer ticked the refresh at least twice: " + juce::String (tools.calls));
+        }
+
+        // Ledger 119: the Panel's tooltip window answers only for components inside the Panel.
+        beginTest ("tooltipsOnlyForThePanelsOwnComponents");
+        {
+            auto registry = panelRegistry();
+            PanelTools tools;
+            render::Panel panel (registry, {}, tools);
+            PanelShownWindow shown;
+            juce::TextButton inside ("in"), outside ("out");
+            inside.setTooltip ("inside tip");
+            outside.setTooltip ("outside tip");
+            panel.addAndMakeVisible (inside);
+            shown.window.addAndMakeVisible (panel);
+            shown.window.addAndMakeVisible (outside);
+            juce::TooltipWindow plain;   // JUCE's own lookup, for comparison
+            render::PanelTooltips tips (panel);
+            expect (! render::PanelTooltips::covers (panel, outside), "the Panel does not cover a component beside it");
+            expect (render::PanelTooltips::covers (panel, inside), "the Panel covers its own component");
+            expect (tips.getTipFor (outside).isEmpty(), "no tip for a component the Panel does not contain");
+            expectEquals (tips.getTipFor (inside), plain.getTipFor (inside), "the Panel's own component gets JUCE's answer");
+
+            if (plain.getTipFor (outside).isEmpty())
+                logMessage ("note: JUCE gives no tip here at all (process not in the foreground), so the outside check is vacuous");
+
+            panel.removeChildComponent (&inside);
         }
 
         beginTest ("rootRebuildKeepsFocus");

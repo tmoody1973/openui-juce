@@ -76,14 +76,14 @@ namespace openui::lang
         void setFieldValue (const juce::String& form, const juce::String& field,
                             const juce::String& componentType, const juce::var& value);
 
-        /** A renderer (re-)registers a field (Ruling 7 and its carry): `var` not empty, a named
+        /** A renderer (re-)registers a field (m3-rulings.md Ruling 7 and its carry): `var` not empty, a named
             form's field reads that `$variable` (Store::bindField; page level needs no entry); `var`
             empty, the field holds `value` as a plain field (Store::setField). Writes no `$variable`,
             evaluates nothing and calls no callback, so a renderer may call it during a pass. */
         void bindField (const juce::String& form, const juce::String& field, const juce::String& componentType,
                         const juce::String& var, const juce::var& value);
 
-        /** Ruling 24 (carrying Ruling 23's rule). A field whose `$variable` binding arrived after a person typed into it asks to carry `value` into
+        /** m3-rulings.md Ruling 24 (carrying m3-rulings.md Ruling 23's rule). A field whose `$variable` binding arrived after a person typed into it asks to carry `value` into
             `var`. It is only queued: a renderer calls this during a pass, and writing a variable evaluates, which must not
             happen under the pass. Registers the binding at once (as bindField). `settleCarries` writes it. */
         void carryField (const juce::String& form, const juce::String& field, const juce::String& componentType,
@@ -99,7 +99,7 @@ namespace openui::lang
         void setPlainField (const juce::String& form, const juce::String& field, const juce::String& componentType,
                             const juce::var& value);
 
-        /** Ruling 24: true while statement `name` is the open tail of the stream (a bracket or string still open). A
+        /** m3-rulings.md Ruling 24: true while statement `name` is the open tail of the stream (a bracket or string still open). A
             component in an open statement has no final name or binding yet and writes nothing to the store. */
         bool isStatementOpen (const juce::String& name)  { return parser.isOpen (name); }
 

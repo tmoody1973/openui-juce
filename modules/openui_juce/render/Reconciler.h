@@ -18,7 +18,7 @@ namespace openui::render
         in the list literal when it has one (`ComponentValue::sourceIndex`), else its evaluated
         position (`@Each` items). A slot that holds one component, not a list, adds no index
         (`f/fields/0/input`). A list literal written as a slot records each kept item's written
-        index on its owner (`ComponentValue::slotSourceIndex`, Ruling 9); that index wins, so a
+        index on its owner (`ComponentValue::slotSourceIndex`, m3-rulings.md Ruling 9); that index wins, so a
         nested list (`Stack([header, rows])`, `Stack([header, @Each(...)])`) holds still while a
         forward reference arrives. Items inside a nested list use their own source index, else
         their position. Two unnamed siblings that would share an address get `~<position>`
@@ -90,7 +90,7 @@ namespace openui::render
 
         RenderedComponent* visit (Pass&, const juce::var& value, const juce::String& address, const RenderContext&);
         void mountValue (Pass&, const juce::var& slotValue, const juce::String& base, const RenderContext&,
-                         std::vector<juce::Component*>& out, const std::vector<int>* sourceIndexes);
+                         std::vector<juce::Component*>& out, const std::vector<int>* sourceIndexes, bool keepPositions = false);
         void destroy (std::vector<Entry>);
 
         const ComponentRegistry& registry;

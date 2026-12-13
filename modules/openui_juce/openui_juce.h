@@ -12,7 +12,7 @@
   license:            AGPLv3
   minimumCppStandard: 20
 
-  dependencies:       juce_gui_basics
+  dependencies:       juce_gui_basics juce_gui_extra
 
  END_JUCE_MODULE_DECLARATION
 

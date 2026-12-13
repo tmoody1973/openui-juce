@@ -79,8 +79,32 @@ namespace openui::render
         //======================================================================
         /** A TextEditor that tells a real focus change from the focus loss and regain of a move
             between parents (the reconciler gives focus back at once, before the posted blur runs). */
-        struct FieldEditor final : juce::TextEditor
+        struct FieldEditor final : juce::TextEditor, public InkProbe
         {
+            /** The placeholder is the look's text colour at half alpha. `applyProps` runs before the editor has a parent and
+                JUCE sends no lookAndFeelChanged for that, so it is re-derived from both hooks (the string is the same, the
+                colour is not stored by TextEditor, so `setTextToShowWhenEmpty` is called again). */
+            void setPlaceholder (const juce::String& text)
+            {
+                placeholder = text;
+                applyPlaceholder();
+            }
+
+            void lookAndFeelChanged() override      { juce::TextEditor::lookAndFeelChanged(); applyPlaceholder(); }
+            void parentHierarchyChanged() override  { juce::TextEditor::parentHierarchyChanged(); applyPlaceholder(); }
+
+            std::optional<juce::Colour> paintedInk() const override
+            {
+                if (placeholder.isEmpty() || getTotalNumChars() > 0)
+                    return std::nullopt;
+
+                return placeholderInk;   // what was handed to TextEditor, so a stale colour is seen as stale
+            }
+
+            bool isSecondary() const override  { return true; }   // the reference fades a placeholder on purpose
+
+            const juce::String& placeholderText() const  { return placeholder; }
+
             void focusGained (FocusChangeType cause) override
             {
                 juce::TextEditor::focusGained (cause);
@@ -100,6 +124,16 @@ namespace openui::render
 
             std::function<void()> onRealFocus;
             bool blurPending = false;
+
+        private:
+            void applyPlaceholder()
+            {
+                placeholderInk = findColour (juce::TextEditor::textColourId).withAlpha (0.5f);
+                setTextToShowWhenEmpty (placeholder, placeholderInk);
+            }
+
+            juce::String placeholder;
+            juce::Colour placeholderInk;
         };
 
         /** `Input` (multiLine false) and `TextArea` (true). */
@@ -118,7 +152,20 @@ namespace openui::render
                 editor.onTextChange = [this] { textEdited(); };
                 editor.onFocusLost = [this] { blurred(); };
                 editor.onRealFocus = [this] { clearError(); };   // Input:43
+                // The editor consumes Escape (juce_TextEditor.cpp:1914-1919), so it never reaches the Panel: an open
+                // Modal around this field is closed from here (design 6.3, reference section 16.2). Return stays consumed.
+                editor.onEscapeKey = [this]
+                {
+                    if (overlay != nullptr && overlay->isParentOf (&editor))
+                        overlay->dismiss();
+                };
                 addAndMakeVisible (editor);
+            }
+
+            void update (const ComponentProps& p, const RenderContext& ctx) override
+            {
+                overlay = ctx.services != nullptr ? ctx.services->overlay : nullptr;
+                FieldBase::update (p, ctx);
             }
 
             int getPreferredHeight (int) override
@@ -134,8 +181,8 @@ namespace openui::render
             {
                 const auto placeholder = fieldText (props["placeholder"]);
 
-                if (placeholder != editor.getTextToShowWhenEmpty())
-                    editor.setTextToShowWhenEmpty (placeholder, editor.findColour (juce::TextEditor::textColourId).withAlpha (0.5f));
+                if (placeholder != editor.placeholderText())
+                    editor.setPlaceholder (placeholder);
 
                 if (area)
                 {
@@ -211,6 +258,7 @@ namespace openui::render
 
             const bool area;
             FieldEditor editor;
+            juce::Component::SafePointer<OverlayHost> overlay;
             juce::String synced, shownType = "text";
             int rows = fieldDefaultRows;
         };

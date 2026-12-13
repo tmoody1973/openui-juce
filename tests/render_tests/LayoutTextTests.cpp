@@ -1,5 +1,6 @@
 #include <openui_juce/openui_juce.h>
 #include <cmath>
+#include <utility>
 
 using namespace openui;
 
@@ -104,6 +105,28 @@ namespace
             texts.add (l->getText());
 
         return texts.joinIntoString ("|");
+    }
+
+    int ltLeafWidths = 0;
+
+    /** A 40 x 20 leaf that counts how often its width is measured (final review I2). */
+    struct LtLeaf final : render::RenderedComponent
+    {
+        void update (const render::ComponentProps&, const render::RenderContext&) override {}
+        int getPreferredWidth (int maxWidth) override  { ++ltLeafWidths; return std::min (40, maxWidth); }
+        int getPreferredHeight (int) override          { return 20; }
+    };
+
+    /** `depth` row Stacks, each the only child of the one above, with an LtLeaf at the bottom. */
+    juce::String ltNestedRows (int depth)
+    {
+        juce::String program;
+
+        for (int i = 0; i < depth; ++i)
+            program << (i == 0 ? juce::String ("root") : "s" + juce::String (i)) << " = Stack(["
+                    << (i == depth - 1 ? juce::String ("leaf") : "s" + juce::String (i + 1)) << "], \"row\")\n";
+
+        return program + "leaf = Leaf(\"x\")\n";
     }
 
     juce::var ltEmbeddedLibrary()
@@ -504,7 +527,7 @@ struct LayoutTextTests : juce::UnitTest
             expect (label != nullptr && label->getText() == "Hello streaming world", "final text");
         }
 
-        beginTest ("Ruling 12: a size change outside a pass reaches the Viewport");
+        beginTest ("m3-rulings.md Ruling 12: a size change outside a pass reaches the Viewport");
         {
             auto registry = ltRegistry();
             LtTools tools;
@@ -536,7 +559,7 @@ struct LayoutTextTests : juce::UnitTest
             }
         }
 
-        beginTest ("Ruling 12: a pass that updates N texts lays the root out once");
+        beginTest ("m3-rulings.md Ruling 12: a pass that updates N texts lays the root out once");
         {
             render::ComponentRegistry registry;
             render::registerStandardComponents (registry);
@@ -700,6 +723,46 @@ struct LayoutTextTests : juce::UnitTest
             }
 
             expectEquals (shown ("$x = 0.25\nroot = Label($x)\n"), juce::String ("0.25"));
+        }
+
+        // Final review I2: deciding which children take a gap must not measure them again. Measuring one nested row Stack
+        // measured each child twice, so the leaf's width was measured 2^depth times; it must grow linearly with depth.
+        beginTest ("nested Stacks measure their leaf a number of times linear in the depth");
+        {
+            auto registry = ltRegistry();
+            registry.add ({ "Leaf", juce::JSON::parse (R"({"type":"object","properties":{"label":{"type":"string"}},"required":["label"]})"),
+                            "Leaf", {}, [] { return std::make_unique<LtLeaf>(); } });
+            std::vector<int> heights, widths;
+
+            for (int depth = 1; depth <= 6; ++depth)
+            {
+                LtTools tools;
+                render::Panel panel (registry, {}, tools);
+                panel.setSize (400, 600);
+                panel.push (ltNestedRows (depth));
+                panel.end();
+                panel.flushForTesting();
+                auto* root = panel.reconciler().find ("root");
+
+                if (root == nullptr)
+                    return expect (false, "the nested program renders");
+
+                ltLeafWidths = 0;
+                root->getPreferredHeight (400);
+                heights.push_back (std::exchange (ltLeafWidths, 0));
+                root->getPreferredWidth (400);
+                widths.push_back (std::exchange (ltLeafWidths, 0));
+                logMessage ("depth " + juce::String (depth) + ": leaf widths measured " + juce::String (heights.back())
+                            + " (preferred height), " + juce::String (widths.back()) + " (preferred width)");
+            }
+
+            for (int depth = 1; depth <= 6; ++depth)
+            {
+                expect (heights[(size_t) depth - 1] <= depth * heights[0], "height at depth " + juce::String (depth) + ": "
+                        + juce::String (heights[(size_t) depth - 1]) + " > " + juce::String (depth) + " x " + juce::String (heights[0]));
+                expect (widths[(size_t) depth - 1] <= depth * widths[0], "width at depth " + juce::String (depth) + ": "
+                        + juce::String (widths[(size_t) depth - 1]) + " > " + juce::String (depth) + " x " + juce::String (widths[0]));
+            }
         }
     }
 };

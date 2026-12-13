@@ -18,7 +18,7 @@ namespace openui::lang
         int sourceIndex = -1;   // position in an inline list literal, as written; -1 elsewhere (design 6.4)
         juce::String name;   // set when this component is the whole value of statement `name` (spec 9.2)
 
-        /** Ruling 9: for each list prop built from a list literal, the written index of every kept
+        /** m3-rulings.md Ruling 9: for each list prop built from a list literal, the written index of every kept
             item, by evaluated position. Not serialized. Written only on a fresh component. */
         std::map<juce::String, std::vector<int>> slotSourceIndex;
     };

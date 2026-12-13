@@ -1,0 +1,9 @@
+$showEdit = false
+$title = "Login fails"
+root = Stack([CardHeader("Tickets"), editBtn, editModal])
+editBtn = Button("Edit", Action([@Set($showEdit, true)]))
+editModal = Modal("Edit Ticket", $showEdit, [editForm])
+editForm = Form("edit", Buttons([saveBtn, cancelBtn]), [titleField])
+titleField = FormControl("Title", Input("title", "Title", "text", null, $title))
+saveBtn = Button("Save", Action([@Set($showEdit, false)]))
+cancelBtn = Button("Cancel", Action([@Set($showEdit, false)]), "secondary")

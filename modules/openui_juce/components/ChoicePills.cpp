@@ -21,7 +21,7 @@
 //   shown selection  normalizeSelection (selectionFieldUtils.ts:8-43): the stored value, else the `defaultValue`;
 //                    a stored "" or an empty string chosen means nothing.
 //   defaults         `defaultValue` is string | string[], shown while the store has no entry for the field (an entry,
-//                    even an un-chosen single, counts). Ruling 16: it is NEVER written. The reference hydrates Chips and
+//                    even an un-chosen single, counts). m3-rulings.md Ruling 16: it is NEVER written. The reference hydrates Chips and
 //                    OptionCards (useHydrateDefaultFieldValue, formDefaultValueUtils.ts:44-54); we match Input/TextArea/
 //                    Select (nothing written at mount) so the controls of one form agree.
 //   validation       registered only when `!isStreaming && hasRules` (Chips:52-62); the value checked is the string
@@ -30,7 +30,7 @@
 //   componentType    the reference passes "Chips" and "OptionCards" itself (Chips:88, OptionCards:99, and the hydration
 //                    calls at Chips:46, OptionCards:57). Used as written.
 //
-// DEVIATIONS: Ruling 14, a toggle while a reply streams works (the reference ignores it: Chips:77, OptionCards:88).
+// DEVIATIONS: m3-rulings.md Ruling 14, a toggle while a reply streams works (the reference ignores it: Chips:77, OptionCards:88).
 //   OptionCards `topContent` as an Image, and the title's and subtitle's inline markdown, wait for Milestone 4 (an
 //   Image) and Milestone 5 (markdown): an Image draws no top tile, and the text is drawn as written.
 //

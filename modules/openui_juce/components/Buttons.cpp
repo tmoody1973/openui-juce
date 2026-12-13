@@ -79,7 +79,7 @@ namespace openui::render
         constexpr int buttonGap = 12;      // space-m
         constexpr int iconPixels = 14;     // IconWrapper
         constexpr float buttonLetterSpacingEm = -0.01f;
-        constexpr juce::uint32 buttonDestructiveArgb = 0xffd32f2f;
+        constexpr juce::uint32 buttonDestructiveArgb = 0xffb71c1c;   // as the Form error red: readable on the light ground
 
         int buttonSizeIndex (const juce::String& name)
         {
@@ -99,6 +99,37 @@ namespace openui::render
             if (name == "tertiary" || name == "ghost")   return ButtonVariant::tertiary;
 
             return fallback;
+        }
+
+        double buttonLuminance (juce::Colour c)
+        {
+            const auto lin = [] (float v) { return v <= 0.03928f ? (double) v / 12.92 : std::pow (((double) v + 0.055) / 1.055, 2.4); };
+            return 0.2126 * lin (c.getFloatRed()) + 0.7152 * lin (c.getFloatGreen()) + 0.0722 * lin (c.getFloatBlue());
+        }
+
+        /** WCAG 2 contrast of `text` over an opaque `fill`. */
+        double buttonContrast (juce::Colour text, juce::Colour fill)
+        {
+            const auto a = buttonLuminance (fill.overlaidWith (text)), b = buttonLuminance (fill);
+            return (std::max (a, b) + 0.05) / (std::min (a, b) + 0.05);
+        }
+
+        /** The look's outline as a translucent wash of `ink`, as the reference's --openui-border-interactive is (ink at 12 %), so
+            the border stays a line over any ground. An opaque outline does not: over a Table stripe (8 % ink on the window
+            ground, 0xffdcdcdc) the light look's 0xffdddddd vanished (task 6p).
+
+            EXACT FOR the ground least like the ink: white under dark ink, black under light ink. There the wash paints exactly
+            the old opaque `outline` (light look: 0xffdddddd on white, alpha 0.133). Every ground between that one and the ink
+            (the Panel's 0xffefefef, a sunk Card's 0xfff5f5f6, a stripe) gets a darker line than the opaque outline gave, so it is
+            never fainter than before: on the Panel's ground 0xffcfcfcf, 1.36:1 where the opaque outline gave 1.18:1. A wash
+            solved against any one darker ground would be fainter than the opaque outline on every lighter one. Falls back to
+            the opaque outline when it does not lie between that ground and the ink. */
+        juce::Colour buttonOutlineWash (juce::Colour outline, juce::Colour ink)
+        {
+            const auto level = [] (juce::Colour c) { return (c.getFloatRed() + c.getFloatGreen() + c.getFloatBlue()) / 3.0f; };
+            const auto paper = level (ink) < 0.5f ? 1.0f : 0.0f;
+            const auto alpha = (paper - level (outline)) / (paper - level (ink));   // |paper - ink| >= 0.5: never a division by 0
+            return alpha > 0.0f && alpha <= 1.0f ? ink.withAlpha (alpha) : outline;
         }
 
         juce::Font buttonFont (float pixels)
@@ -129,7 +160,7 @@ namespace openui::render
         /** The one control behind Button and IconButton: a TextButton whose paint is done here, because the
             reference's variants, sizes and radii are not LookAndFeel_V4's. With an icon it draws the icon
             instead of the text. */
-        class ButtonFace final : public juce::TextButton
+        class ButtonFace final : public juce::TextButton, public InkProbe
         {
         public:
             ButtonFace()  { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
@@ -162,40 +193,67 @@ namespace openui::render
                     target->faceClicked();   // last: it may delete this button
             }
 
-            void paintButton (juce::Graphics& g, bool over, bool down) override
+            struct Colours { juce::Colour fill, border, text; };
+
+            /** The variant's colours from the look in force now. A primary fill that does not carry its ink at 4.5:1 (the
+                light scheme's white on 0xff42a2c8 is 2.9:1) is darkened until it does: derived from the look, not a constant. */
+            Colours colours (bool over, bool down) const
             {
                 const auto red = juce::Colour (buttonDestructiveArgb);
-                const bool dark = look.destructive;
+                const bool destructive = look.destructive;
                 juce::Colour fill, border, text;
 
                 switch (look.variant)
                 {
                     case ButtonVariant::primary:
-                        fill = dark ? red : findColour (juce::TextButton::buttonOnColourId);
+                        fill = destructive ? red : findColour (juce::TextButton::buttonOnColourId);
                         border = fill;
-                        text = dark ? juce::Colours::white : findColour (juce::TextButton::textColourOnId);
+                        text = destructive ? juce::Colours::white : findColour (juce::TextButton::textColourOnId);
                         break;
 
                     case ButtonVariant::secondary:
-                        fill = dark ? red.withAlpha (0.12f) : juce::Colours::transparentBlack;
-                        border = dark ? red : findColour (juce::GroupComponent::outlineColourId);
-                        text = dark ? red : findColour (juce::TextButton::textColourOffId);
+                        fill = destructive ? red.withAlpha (0.12f) : juce::Colours::transparentBlack;
+                        text = destructive ? red : findColour (juce::TextButton::textColourOffId);
+                        border = destructive ? red : buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), text);
                         break;
 
                     case ButtonVariant::tertiary:
                         fill = juce::Colours::transparentBlack;
                         border = juce::Colours::transparentBlack;
-                        text = dark ? red : findColour (juce::TextButton::textColourOffId);
+                        text = destructive ? red : findColour (juce::TextButton::textColourOffId);
                         break;
                 }
 
                 const bool enabled = isEnabled();
+
+                if (look.variant == ButtonVariant::primary)
+                {
+                    fill = (enabled && down) ? fill.darker (0.2f) : (enabled && over) ? fill.brighter (0.1f) : fill;
+
+                    for (int i = 0; i < 30 && buttonContrast (text, fill) < 4.5; ++i)
+                        fill = fill.darker (0.1f);
+
+                    border = fill;
+                }
+
+                return { fill, border, text };
+            }
+
+            std::optional<juce::Colour> paintedInk() const override
+            {
+                if (icon != nullptr || getButtonText().isEmpty())
+                    return std::nullopt;
+
+                return colours (false, false).text.withMultipliedAlpha (isEnabled() ? 1.0f : 0.5f);
+            }
+
+            void paintButton (juce::Graphics& g, bool over, bool down) override
+            {
+                const bool enabled = isEnabled();
+                const auto [fill, border, text] = colours (over, down);
                 const auto size = buttonSizes[look.sizeIndex];
                 const auto bounds = getLocalBounds().toFloat();
                 const auto radius = look.circle ? bounds.getHeight() * 0.5f : size.radius;
-
-                if (look.variant == ButtonVariant::primary)
-                    fill = (enabled && down) ? fill.darker (0.2f) : (enabled && over) ? fill.brighter (0.1f) : fill;
 
                 const auto alpha = enabled ? 1.0f : 0.5f;
 

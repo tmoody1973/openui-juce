@@ -1,5 +1,5 @@
 #include "FormTestHarness.h"
-#include "SampleForm.h"
+#include "GalleryCatalog.h"
 
 #include <iostream>
 
@@ -80,7 +80,7 @@ struct StillnessTests : juce::UnitTest
             expect (h.window.isShowing() && h.panel.isShowing(), "the window is really showing");
             StillnessWatch watch;
             juce::String firstProblem;
-            const juce::String program (sample::sampleFormProgram);
+            const juce::String program (gallery::sampleFormProgram());
 
             for (int i = 0; i < program.length(); ++i)
             {
@@ -89,7 +89,7 @@ struct StillnessTests : juce::UnitTest
 
                 // Two people-moments (design 6.12, R10). The unbound email Input is typed into the moment its field name is
                 // written, and the bound name Input the moment the reconciler has it: both while their own statements, names,
-                // bindings and rules still stream in (Ruling 24: typing is never lost; a binding that arrives later carries
+                // bindings and rules still stream in (m3-rulings.md Ruling 24: typing is never lost; a binding that arrives later carries
                 // it into `$name`). The Slider is used once its statement is complete.
                 const auto written = program.substring (0, i + 1);
 
@@ -165,7 +165,7 @@ struct StillnessTests : juce::UnitTest
         beginTest ("tabOrderFollowsTree: Tab from the bound Input lands on the email Input");
         {
             FmHarness h (true);
-            h.load (sample::sampleFormProgram);
+            h.load (gallery::sampleFormProgram());
             auto* name = fmEditor (h.at ("nameInput"));
             auto* email = fmEditor (h.at ("emailInput"));
             expect (name != nullptr && email != nullptr);

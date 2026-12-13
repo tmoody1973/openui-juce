@@ -1,25 +1,30 @@
-#include "PreviewWindow.h"
+#include "GalleryWindow.h"
 
-namespace openui::preview
+namespace openui::gallery
 {
     namespace
     {
-        constexpr int previewTickMs = 25;
-        constexpr int previewBarHeight = 40, previewLogHeight = 150, previewGap = 8;
+        constexpr int galleryTickMs = 25;
+        constexpr int galleryBarHeight = 40, galleryLogHeight = 150, galleryGap = 8, galleryListWidth = 230, galleryRowHeight = 22;
     }
 
-    void PreviewWindow::NoTools::call (const juce::String& tool, const juce::var&, std::function<void (lang::ToolResult)> done)
+    void GalleryWindow::NoTools::call (const juce::String& tool, const juce::var&, std::function<void (lang::ToolResult)> done)
     {
         // The Runtime checks toolNames() first, so this is only a backstop with the same code.
         done ({ false, {}, "tool-not-found", "Tool \"" + tool + "\" not found" });
     }
 
-    PreviewWindow::PreviewWindow (int rate, const juce::String& text)
-        : program (text), charsPerSecond (juce::jmax (1, rate))
+    GalleryWindow::GalleryWindow (int rate, const juce::String& text)
+        : entries (componentSamples()), program (text), charsPerSecond (juce::jmax (1, rate))
     {
+        for (auto& fixture : fixtureEntries())
+            entries.push_back (std::move (fixture));
+
         render::registerStandardComponents (registry);
 
         speedLabel.setText ("Characters per second", juce::dontSendNotification);
+        speedLabel.setLookAndFeel (&toolbarLook);
+        speed.setLookAndFeel (&toolbarLook);
         speed.setSliderStyle (juce::Slider::LinearHorizontal);
         speed.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 24);
         speed.setRange (minCharsPerSecond, maxCharsPerSecond, 1);
@@ -34,15 +39,17 @@ namespace openui::preview
         log.setScrollbarsShown (true);
         log.setCaretVisible (false);
 
-        for (juce::Component* c : { (juce::Component*) &speedLabel, (juce::Component*) &speed,
+        list.setRowHeight (galleryRowHeight);
+
+        for (juce::Component* c : { (juce::Component*) &list, (juce::Component*) &speedLabel, (juce::Component*) &speed,
                                     (juce::Component*) &restartButton, (juce::Component*) &openButton, (juce::Component*) &log })
             addAndMakeVisible (*c);
 
-        setSize (900, 700);
+        setSize (1140, 700);
         restart();
     }
 
-    PreviewWindow::~PreviewWindow()
+    GalleryWindow::~GalleryWindow()
     {
         stopTimer();                // before any member goes
         chooser.reset();
@@ -51,26 +58,28 @@ namespace openui::preview
             panel->onEvent = nullptr;
     }
 
-    void PreviewWindow::resized()
+    void GalleryWindow::resized()
     {
-        auto r = getLocalBounds().reduced (previewGap);
-        auto bar = r.removeFromTop (previewBarHeight);
+        auto r = getLocalBounds().reduced (galleryGap);
+        list.setBounds (r.removeFromLeft (galleryListWidth));
+        r.removeFromLeft (galleryGap);
+        auto bar = r.removeFromTop (galleryBarHeight);
         openButton.setBounds (bar.removeFromRight (110));
-        bar.removeFromRight (previewGap);
+        bar.removeFromRight (galleryGap);
         restartButton.setBounds (bar.removeFromRight (80));
-        bar.removeFromRight (previewGap);
+        bar.removeFromRight (galleryGap);
         speedLabel.setBounds (bar.removeFromLeft (150));
         speed.setBounds (bar);
 
-        log.setBounds (r.removeFromBottom (previewLogHeight));
-        r.removeFromBottom (previewGap);
+        log.setBounds (r.removeFromBottom (galleryLogHeight));
+        r.removeFromBottom (galleryGap);
         if (panel != nullptr)   // setSize() in the constructor lays out before the first Panel exists
             panel->setBounds (r);
     }
 
-    void PreviewWindow::makePanel()
+    void GalleryWindow::makePanel()
     {
-        // Ruling 26: a new Panel is a new runtime, store and reconciler, so nothing typed or declared before survives.
+        // m3-rulings.md Ruling 26: a new Panel is a new runtime, store and reconciler, so nothing typed or declared before survives.
         // Order: the timer is already stopped; silence and detach the old Panel, destroy it, then build and add the new one.
         // Nothing here touches the old Panel after reset(). restart() may run from a button click (not from the Panel's own
         // onEvent, which only logs), so no Panel callback is on the stack when it goes.
@@ -93,7 +102,7 @@ namespace openui::preview
         resized();
     }
 
-    void PreviewWindow::restart()
+    void GalleryWindow::restart()
     {
         stopTimer();
         makePanel();
@@ -104,10 +113,10 @@ namespace openui::preview
         lastTickMs = juce::Time::getMillisecondCounterHiRes();
         log.clear();
         addLog ("streaming " + juce::String (program.length()) + " characters at " + juce::String (charsPerSecond) + " per second");
-        startTimer (previewTickMs);
+        startTimer (galleryTickMs);
     }
 
-    void PreviewWindow::openFile (const juce::File& file)
+    void GalleryWindow::openFile (const juce::File& file)
     {
         const auto text = file.existsAsFile() ? file.loadFileAsString() : juce::String();
 
@@ -118,11 +127,51 @@ namespace openui::preview
         }
 
         program = text;
+        followUpEdit = {};
         restart();
         addLog ("opened " + file.getFullPathName());
     }
 
-    void PreviewWindow::chooseFile()
+    void GalleryWindow::showEntry (int index)
+    {
+        if (index < 0 || index >= getNumEntries())
+            return;
+
+        const auto& entry = entries[(size_t) index];
+        program = {};
+
+        for (const auto& chunk : entry.chunks)   // chunks are streamed as characters at the speed slider's rate
+            program << chunk;
+
+        followUpEdit = entry.followUpEdit;
+        restart();
+        addLog ((entry.isFixture ? "fixture " : "sample ") + entry.title);
+    }
+
+    int GalleryWindow::getNumRows()  { return getNumEntries(); }
+
+    void GalleryWindow::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
+    {
+        if (row < 0 || row >= getNumEntries())
+            return;
+
+        const auto& entry = entries[(size_t) row];
+        const auto& laf = getLookAndFeel();
+
+        if (selected)
+            g.fillAll (laf.findColour (juce::TextEditor::highlightColourId));
+
+        g.setColour (laf.findColour (juce::Label::textColourId).withMultipliedAlpha (entry.isFixture ? 0.75f : 1.0f));
+        g.setFont (juce::FontOptions (13.0f));
+        g.drawText ((entry.isFixture ? "fixture  " : "") + entry.title, 6, 0, width - 12, height, juce::Justification::centredLeft, true);
+    }
+
+    void GalleryWindow::selectedRowsChanged (int lastRowSelected)
+    {
+        showEntry (lastRowSelected);   // -1 when the selection was cleared: nothing to show
+    }
+
+    void GalleryWindow::chooseFile()
     {
         chooser = std::make_unique<juce::FileChooser> ("Open an OpenUI Lang file", juce::File(), "*.oui");
 
@@ -134,7 +183,7 @@ namespace openui::preview
                               });
     }
 
-    void PreviewWindow::timerCallback()
+    void GalleryWindow::timerCallback()
     {
         const auto now = juce::Time::getMillisecondCounterHiRes();
         owed += charsPerSecond * (now - lastTickMs) / 1000.0;   // by elapsed time: timers run late
@@ -153,10 +202,14 @@ namespace openui::preview
             finishStream();
     }
 
-    void PreviewWindow::finishStream()
+    void GalleryWindow::finishStream()
     {
         stopTimer();
         panel->end();               // may call onEvent; it must not delete this window (members are used below)
+
+        if (followUpEdit.isNotEmpty())
+            panel->applyPatch (followUpEdit);
+
         panel->flushForTesting();   // intentional in production: the diagnostics below must be the final ones
         finished = true;
 
@@ -167,7 +220,7 @@ namespace openui::preview
             addLog ((d.warning ? "warning " : "error ") + d.source + "/" + d.code + ": " + d.message);
     }
 
-    void PreviewWindow::addLog (const juce::String& line)
+    void GalleryWindow::addLog (const juce::String& line)
     {
         log.moveCaretToEnd();
         log.insertTextAtCaret (line + "\n");

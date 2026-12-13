@@ -1,0 +1,2 @@
+root = Stack([CardHeader("Blue Marble"), photo])
+photo = Image("The Earth seen from Apollo 17", "https://upload.wikimedia.org/wikipedia/commons/thumb/9/97/The_Earth_seen_from_Apollo_17.jpg/960px-The_Earth_seen_from_Apollo_17.jpg")

@@ -277,7 +277,7 @@ struct ChoiceTests : juce::UnitTest
                 expect (cards[0]->getToggleState() && cards[1]->getToggleState(), "and shows it");
         }
 
-        beginTest ("Chips: a streaming program writes no default, and a click works while streaming (Ruling 14)");
+        beginTest ("Chips: a streaming program writes no default, and a click works while streaming (m3-rulings.md Ruling 14)");
         {
             FmHarness h;
             h.panel.push ("root = Form(\"f\", Buttons([]), [c])\n"
@@ -328,7 +328,7 @@ struct ChoiceTests : juce::UnitTest
             }
         }
 
-        beginTest ("Ruling 16: after end(), no untouched choice control with a default has a formState entry");
+        beginTest ("m3-rulings.md Ruling 16: after end(), no untouched choice control with a default has a formState entry");
         {
             FmHarness h;
             h.load ("root = Form(\"f\", Buttons([]), [a, b, c, d, e, s])\n"
@@ -341,7 +341,7 @@ struct ChoiceTests : juce::UnitTest
             expectEquals (juce::JSON::toString (h.formState ("f"), true), juce::String ("{}"), "formState(f) is empty: nothing written at mount");
         }
 
-        beginTest ("Ruling 16: a required RadioGroup with a defaultValue passes validation (it checks what is shown)");
+        beginTest ("m3-rulings.md Ruling 16: a required RadioGroup with a defaultValue passes validation (it checks what is shown)");
         {
             FmHarness h;
             h.load ("root = Form(\"f\", Buttons([Button(\"Go\", @ToAssistant(\"go\"))]), [fc])\n"

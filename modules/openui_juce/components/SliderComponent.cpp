@@ -27,7 +27,7 @@
 //                    above the low value, :149-151, :170-172), and the track shows a dot at each step (Slider.tsx:102-124).
 //                    `variant` drives nothing else (Slider.tsx:279-282). No error line for discrete (:256-257).
 //   streaming        no value control while streaming, discrete or not (SliderBlock.tsx:126-129, 256-257), and no dots
-//                    (:281). Both come back when the stream ends. The thumb stays usable (Ruling 14).
+//                    (:281). Both come back when the stream ends. The thumb stays usable (m3-rulings.md Ruling 14).
 //   value pop-up     slider.css .openui-slider-thumb-value: a small bubble above the thumb with the value, on hover or
 //                    focus. Here: JUCE's own pop-up while dragging (Slider::setPopupDisplayEnabled
 //                    (shouldShowOnMouseDrag, shouldShowOnMouseHover, parentComponentToUse, hoverTimeout),
@@ -36,7 +36,7 @@
 //                    CONTINUOUS slider never steps finer than 1, a discrete one uses `step` as given.
 //   when it writes   onValueCommit (index.tsx:46-51) is called 200 ms after the last change (SliderBlock.tsx:95-101,
 //                    lodash debounce) and on unmount; it writes the array and, with rules, validates `vals[0]` (a number).
-//                    THE 200 ms DEBOUNCE IS LEFT OUT ON PURPOSE (Ruling 17): the React component re-renders on every
+//                    THE 200 ms DEBOUNCE IS LEFT OUT ON PURPOSE (m3-rulings.md Ruling 17): the React component re-renders on every
 //                    keystroke and drag tick, so it needs the debounce to avoid a store write each time; here a drag
 //                    writes once, at its end, and the Panel already coalesces store -> control updates to one pass per frame.
 //                    Registered with the form's validation only when `!isStreaming && hasRules` (index.tsx:29-35).
@@ -46,8 +46,8 @@
 //   componentType    none in the reference (useStateField, react-lang dist/index.mjs:1310); ours: "slider".
 //
 // DEVIATIONS:
-//   - Ruling 14: the slider stays usable while a reply streams (the reference: `disabled={isStreaming}`, index.tsx:52).
-//   - Defaults (Ruling 16): `defaultValue` is shown while the store has no entry and never written, as the reference does.
+//   - m3-rulings.md Ruling 14: the slider stays usable while a reply streams (the reference: `disabled={isStreaming}`, index.tsx:52).
+//   - Defaults (m3-rulings.md Ruling 16): `defaultValue` is shown while the store has no entry and never written, as the reference does.
 //   - The range is clamped to (min, min + 1] when max <= min: JUCE asserts on an empty range.
 //   - The error line has no AlertCircle icon (icons are Milestone 4's IconSet; the text is the reference's).
 //   - A stored value outside the range, or a pair out of order, is SHOWN as stored in the boxes (as the reference does) while
@@ -95,7 +95,7 @@ namespace openui::render
                       sliderBoxRange = 64, sliderBoxRangeDiscrete = 80, sliderBoxGap = 6, sliderSeparator = 8,
                       sliderLabelInset = 4, sliderDotSize = 4, sliderErrorLine = 18, sliderErrorGap = 6;
 
-        const juce::Colour sliderErrorColour (0xffd64545);   // Milestone 5 replaces this with the theme's danger colour
+        const juce::Colour sliderErrorColour (0xffb71c1c);   // Milestone 5 replaces this with the theme's danger colour
 
         /** `String (v)` without a trailing ".0": 30 shows "30", 0.25 shows "0.25". */
         juce::String sliderText (double v)

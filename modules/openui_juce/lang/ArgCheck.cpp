@@ -89,7 +89,7 @@ namespace openui::lang::detail
                 if (prop.bindable && arg.kind == Node::Kind::StateRef)
                     value = new BindingValue (arg.name);   // a binding fits a bindable prop (design 6.2)
                 else if (arg.kind == Node::Kind::Array && isListSchema (prop.schema))
-                    // `component` is created above in this call, so writing to it is safe (Ruling 9).
+                    // `component` is created above in this call, so writing to it is safe (m3-rulings.md Ruling 9).
                     value = listItems (spec, prop, arg, static_cast<ComponentValue&> (*component).slotSourceIndex[prop.name]);
                 else if (auto r = eval (arg, true); ! r.omit)
                 {
@@ -124,7 +124,7 @@ namespace openui::lang::detail
             }
 
             if (! isNull (value))
-                component->setProperty (prop.name, value);
+                component->setProperty (prop.name, fillSchemaDefaults (value, prop.schema, lib.schema()));   // spec 8.2, at every depth
         }
 
         return { component.get() };
@@ -174,7 +174,7 @@ namespace openui::lang::detail
         {
             if (runtime ? fitsSlot (value, param.schema, lib.schema(), componentOnlySlot (param), ended)
                         : propFits (spec, param, value))
-                return value;
+                return fillSchemaDefaults (value, param.schema, lib.schema());
 
             reportArg (runtime ? "runtime-error" : "type-mismatch", spec.name, path);
         }
@@ -227,7 +227,7 @@ namespace openui::lang::detail
             failure = "the result does not match returns";
 
         if (failure.isEmpty())
-            return result;
+            return spec.returns.isObject() ? fillSchemaDefaults (result, spec.returns, lib.schema()) : result;
 
         quiet = ! ended;
         reportArg ("runtime-error", spec.name, {}, failure);
@@ -276,7 +276,7 @@ namespace openui::lang::detail
             if (auto r = eval (item, true); ! r.omit && ((runtime && ! hasFixedKind (item)) || itemFits (spec, prop, r.value, (int) i, ! runtime)))
             {
                 kept.add (tagSourceIndex (r.value, i));
-                sourceIndexes.push_back ((int) i);   // every kept item, components or not (Ruling 9)
+                sourceIndexes.push_back ((int) i);   // every kept item, components or not (m3-rulings.md Ruling 9)
             }
         }
 

@@ -3,7 +3,7 @@
 using namespace openui;
 using namespace openui::formtest;
 
-// Ruling 24 (design 6.12; keeps Ruling 23's rule): a person's typing is never lost while the field's own statement is
+// m3-rulings.md Ruling 24 (design 6.12; keeps m3-rulings.md Ruling 23's rule): a person's typing is never lost while the field's own statement is
 // still streaming, and nothing is written under a half-written identity. When the statement closes, the held typing carries the typed text into its `$variable` unless a person or an action already wrote that
 // variable; a name that settles ("n", "na", "name") carries the text under the final name.
 

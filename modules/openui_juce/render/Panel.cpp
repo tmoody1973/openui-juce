@@ -21,12 +21,15 @@ namespace openui::render
 
     Panel::Panel (const ComponentRegistry& registry, juce::var librarySpec, lang::FunctionMap functions, lang::ToolProvider& tools)
         : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec), std::move (functions), tools)),
+          servicesImpl (std::make_shared<PanelServices> (PanelServices { &overlayHost, &imageLoader })),
           reconcilerImpl (std::make_shared<Reconciler> (registry, librarySpec)),
           vblank (this, [this] { if (dirty) reconcileNow(); })
     {
         JUCE_ASSERT_MESSAGE_THREAD
 
+        setLookAndFeel (&lightLook);
         addAndMakeVisible (viewport);
+        addChildComponent (overlayHost);   // hidden until something is shown
         viewport.setScrollBarsShown (true, false);
 
         runtimeImpl->onChange = [this] { markDirty(); };
@@ -47,10 +50,13 @@ namespace openui::render
     Panel::~Panel()
     {
         JUCE_ASSERT_MESSAGE_THREAD
+        servicesImpl->overlay = nullptr;   // first: a pass still running, or a component destroyed after the overlay and the
+        servicesImpl->images = nullptr;    // loader, finds no services instead of these members of a deleted panel
         runtimeImpl->onChange = nullptr;   // a control being destroyed must not reach a half-destroyed panel
         runtimeImpl->onEvent = nullptr;
         stopTimer();
         cancelPendingUpdate();
+        setLookAndFeel (nullptr);   // JUCE: a look must outlive every component that uses it
         viewport.setViewedComponent (nullptr, false);   // the reconciler owns the root
     }
 
@@ -151,6 +157,7 @@ namespace openui::render
     void Panel::resized()
     {
         viewport.setBounds (getLocalBounds());
+        overlayHost.setBounds (getLocalBounds());
         layoutRoot();
     }
 
@@ -173,6 +180,11 @@ namespace openui::render
             reconcileNow();
     }
 
+    void Panel::paint (juce::Graphics& g)
+    {
+        g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
+    }
+
     void Panel::visibilityChanged()          { settlePending(); }
     void Panel::parentHierarchyChanged()     { settlePending(); }
 
@@ -192,6 +204,7 @@ namespace openui::render
         // A control's callback may delete this panel mid-pass. These keep the runtime and reconciler
         // alive until the pass returns; after that nothing of the panel is touched.
         const auto runtime = runtimeImpl;
+        const auto services = servicesImpl;   // before the reconciler: destroyed after its components
         const auto reconciler = reconcilerImpl;
         const juce::Component::SafePointer<Panel> self (this);
         dirty = false;
@@ -207,6 +220,7 @@ namespace openui::render
         RenderContext context;
         context.runtime = runtime.get();
         context.streaming = streaming;
+        context.services = services.get();
 
         auto* previousRoot = viewport.getViewedComponent();
         reconciling = true;
@@ -221,7 +235,7 @@ namespace openui::render
 
         // Own the two things reconcile() reads, not a reference to the Runtime's member: a control's update() may call
         // setState, which re-evaluates and replaces Runtime::evaluated mid-walk. `root` is a refcounted var, so this
-        // keeps the ComponentValue tree alive for the whole pass at the cost of a refcount bump. Ruling 29.
+        // keeps the ComponentValue tree alive for the whole pass at the cost of a refcount bump. m3-rulings.md Ruling 29.
         lang::Evaluated passTree;
         passTree.root = runtime->current().root;
         passTree.entry = runtime->current().entry;
@@ -232,7 +246,7 @@ namespace openui::render
 
         reconcilerNotes = reconciler->diagnostics();
 
-        // Ruling 12: a control that changes size outside a pass asks for a layout through its root.
+        // m3-rulings.md Ruling 12: a control that changes size outside a pass asks for a layout through its root.
         // Inside a pass the layout below already follows, so the handler does nothing then.
         if (auto* rendered = dynamic_cast<RenderedComponent*> (root))
             rendered->onPreferredSizeChanged = [self]
@@ -263,7 +277,7 @@ namespace openui::render
         if (self == nullptr)
             return;   // grabKeyboardFocus or a layout callback deleted this panel: touch nothing more
 
-        // Ruling 24: a field's typed text bound to a `$variable` mid-stream is written here, outside the pass (it evaluates).
+        // m3-rulings.md Ruling 24: a field's typed text bound to a `$variable` mid-stream is written here, outside the pass (it evaluates).
         // The write marks the panel dirty, so the next pass shows the variable. Last: a callback may delete this panel.
         runtime->settleCarries();
     }

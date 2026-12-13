@@ -1,15 +1,15 @@
-#include "PreviewWindow.h"
+#include "GalleryWindow.h"
 
 namespace
 {
-    class PreviewDocumentWindow final : public juce::DocumentWindow
+    class GalleryDocumentWindow final : public juce::DocumentWindow
     {
     public:
-        PreviewDocumentWindow()
-            : DocumentWindow ("OpenUI Preview", juce::Colours::lightgrey, DocumentWindow::allButtons)
+        GalleryDocumentWindow()
+            : DocumentWindow ("OpenUI Gallery", juce::Colours::lightgrey, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new openui::preview::PreviewWindow(), true);
+            setContentOwned (new openui::gallery::GalleryWindow(), true);
             setResizable (true, false);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
@@ -18,18 +18,18 @@ namespace
         void closeButtonPressed() override  { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
 
-    class PreviewApp final : public juce::JUCEApplication
+    class GalleryApp final : public juce::JUCEApplication
     {
     public:
         const juce::String getApplicationName() override     { return JUCE_APPLICATION_NAME_STRING; }
         const juce::String getApplicationVersion() override  { return JUCE_APPLICATION_VERSION_STRING; }
 
-        void initialise (const juce::String&) override  { window = std::make_unique<PreviewDocumentWindow>(); }
+        void initialise (const juce::String&) override  { window = std::make_unique<GalleryDocumentWindow>(); }
         void shutdown() override                        { window.reset(); }
 
     private:
-        std::unique_ptr<PreviewDocumentWindow> window;
+        std::unique_ptr<GalleryDocumentWindow> window;
     };
 }
 
-START_JUCE_APPLICATION (PreviewApp)
+START_JUCE_APPLICATION (GalleryApp)

@@ -147,3 +147,19 @@ From Tarik's requirement set X1 to X11 (decision 015 lists what the entry builds
 - **X9 Levels:** plain or technical explanations, plain by default.
 - **X1 for Csound devices.**
 - **X3's undo step:** the sweep recorded as one undoable step, once Sixteen has undo.
+
+## After submission: sound features from the December 13 comparison
+
+Decision 016 keeps these out of the entry; each needs a DSP spec change Tarik signs off:
+- A third oscillator; FM, hard sync and ring modulation between oscillators.
+- A wave bank with morphing; drawing an oscillator's partials (harmonic by harmonic).
+- Two filters per synth (low, high, band pass, notch, comb) in series or side by side.
+- Three LFOs, free or tempo-locked, routable to any parameter (also needed for "why does it sound like that?").
+- Envelopes for filter and pitch, not only volume.
+- More effects: fuzz, flanger, a separate crusher.
+- Granular: play a recording as a cloud.
+- AAX (Pro Tools): needs an Avid developer agreement and Avid's signing tools.
+
+## Tracking
+
+Everything in this file is tracked in Linear project P-MOO-46, "Sixteen after Dec 20" (Backlog until the entry ships): engine growth MOO-974 to MOO-981, learning MOO-982 to MOO-984 and MOO-971, platform MOO-985 to MOO-989.

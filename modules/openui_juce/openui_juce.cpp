@@ -1,6 +1,7 @@
 #include "openui_juce.h"
 
 #include "lang/Text.cpp"
+#include "lang/Markdown.cpp"
 #include "lang/Prepare.cpp"
 #include "lang/Lexer.cpp"
 #include "lang/Splitter.cpp"
@@ -29,6 +30,7 @@
 #include "render/Panel.cpp"
 #include "components/Standard.cpp"
 #include "components/IconSet.cpp"
+#include "components/MarkdownView.cpp"
 #include "components/Buttons.cpp"
 #include "components/Layout.cpp"
 #include "components/TextComponents.cpp"

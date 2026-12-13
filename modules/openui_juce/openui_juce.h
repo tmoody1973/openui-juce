@@ -30,6 +30,7 @@ namespace openui
 }
 
 #include "lang/Text.h"
+#include "lang/Markdown.h"
 #include "lang/Prepare.h"
 #include "lang/Lexer.h"
 #include "lang/Splitter.h"
@@ -58,5 +59,6 @@ namespace openui
 #include "render/Reconciler.h"
 #include "render/Panel.h"
 #include "components/IconSet.h"
+#include "components/MarkdownView.h"
 #include "components/Standard.h"
 #include "components/embedded/Embedded.h"

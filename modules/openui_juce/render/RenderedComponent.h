@@ -49,6 +49,11 @@ namespace openui::render
         std::map<juce::String, juce::String> bindings;
     };
 
+    /** Which slot of a card block a component sits under, if any (m5-rulings.md Ruling 10). The card sets it for a slot
+        in `adjustSlotContext`; every descendant of that slot inherits it, and the standard components that the reference
+        sizes inside a card (Text, BoldText, ListBlock, EntityList, TagBlock, Button) read it to override their own size. */
+    enum class CardSlot { none, compositeBody, compositeFooter, snippetRhs };
+
     /** Where and how the component is being rendered. The pointers are owned by the Panel and
         outlive every call; a component must not keep them past the call except `runtime`,
         `validation` and `services`, which it may use until it is destroyed. */
@@ -60,6 +65,7 @@ namespace openui::render
         FormValidation* validation = nullptr;   // the enclosing Form's group, or null
         bool statementOpen = false;     // this component's own statement is the unfinished tail of the stream (m3-rulings.md Ruling 24)
         juce::String fieldLabel;        // the enclosing FormControl's label, empty outside one (a control's accessible title)
+        CardSlot cardSlot = CardSlot::none;   // the card slot this component sits under; none outside a card block
         PanelServices* services = nullptr;   // the Panel's overlay host and image loader (design 6.3a); null outside a Panel;
                                              // either member may become null at any time (R11 rule 5): check before use
     };
@@ -152,6 +158,11 @@ namespace openui::render
         /** Called before this component's slot children are reconciled, with a copy of the context
             they will get. A `Form` sets `formName` and `validation` here. Default: no change. */
         virtual void adjustChildContext (RenderContext&) {}
+
+        /** Called for each slot group after `adjustChildContext`, with a copy of the context that slot's children get;
+            the copy is per slot, so a change made for one slot never reaches a sibling slot. A card block sets
+            `cardSlot` here. Default: no change. */
+        virtual void adjustSlotContext (const juce::String& /*slot*/, RenderContext&) {}
 
         void resized() override
         {

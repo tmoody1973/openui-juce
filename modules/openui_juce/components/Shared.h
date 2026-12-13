@@ -265,6 +265,30 @@ namespace openui::render
             return lang::toJsString (p.props[name]);   // number-safe: 5 shows "5", NaN shows "NaN"
         }
 
+        // Card-slot prop injection (m5-rulings.md Ruling 10; reference research 23.2 and 19). A card block sets
+        // RenderContext::cardSlot for a slot (RenderedComponent::adjustSlotContext); each function below returns the value the
+        // slot forces on that kind of component, or `own` outside it. The injected value overrides the component's own prop and
+        // reaches every descendant of the slot. In the composite footer only lists and buttons change (charts: Track 1).
+        juce::String cardTextSize (const RenderContext& ctx, const juce::String& own)
+        {
+            return ctx.cardSlot == CardSlot::compositeBody || ctx.cardSlot == CardSlot::snippetRhs ? juce::String ("xs") : own;
+        }
+
+        juce::String cardListSize (const RenderContext& ctx, const juce::String& own)   // ListBlock, EntityList
+        {
+            return ctx.cardSlot == CardSlot::compositeBody || ctx.cardSlot == CardSlot::compositeFooter ? juce::String ("small") : own;
+        }
+
+        juce::String cardTagSize (const RenderContext& ctx, const juce::String& own)
+        {
+            return ctx.cardSlot == CardSlot::compositeBody ? juce::String ("sm") : own;
+        }
+
+        juce::String cardButtonSize (const RenderContext& ctx, const juce::String& own)
+        {
+            return ctx.cardSlot == CardSlot::compositeBody || ctx.cardSlot == CardSlot::compositeFooter ? juce::String ("small") : own;
+        }
+
         /** The look's outline as a translucent wash of `ink`, as the reference's --openui-border-interactive is (ink at 12 %), so
             the border stays a line over any ground. An opaque outline does not: over a Table stripe (8 % ink on the window
             ground, 0xffdcdcdc) the light look's 0xffdddddd vanished (task 6p).

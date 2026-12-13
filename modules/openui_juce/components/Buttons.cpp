@@ -402,7 +402,7 @@ namespace openui::render
                 ButtonLook next;
                 next.variant = buttonVariantFrom (p.props["variant"], ButtonVariant::primary);
                 next.destructive = p.props["type"].toString() == "destructive";
-                next.sizeIndex = buttonSizeIndex (p.props["size"].toString());
+                next.sizeIndex = buttonSizeIndex (cardButtonSize (ctx, p.props["size"].toString()));
                 // The reference compares the raw string (`(props.variant || "primary") === "primary"`, line 41-48):
                 // an unknown variant renders as primary but does not validate.
                 const auto rawVariant = p.props["variant"].toString();

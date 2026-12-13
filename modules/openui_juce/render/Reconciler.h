@@ -82,6 +82,7 @@ namespace openui::render
             bool seenStreaming = false;   // the context it was last updated with: a change calls update once
             juce::String seenForm;
             FormValidation* seenValidation = nullptr;
+            CardSlot seenCardSlot = CardSlot::none;
             std::map<juce::String, std::vector<juce::Component*>> mounted;   // slot -> what it was last given
             int order = 0;       // pre-order position in the pass that last reached it
         };

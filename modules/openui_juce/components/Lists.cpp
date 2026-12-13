@@ -378,10 +378,10 @@ namespace openui::render
         class LsListBlock final : public LsColumn
         {
         public:
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
                 imageVariant = lsText (p.props["variant"]) == "image";
-                small = lsText (p.props["size"]) == "small";
+                small = cardListSize (ctx, lsText (p.props["size"])) == "small";
                 rowChanged();
             }
 
@@ -514,9 +514,9 @@ namespace openui::render
         class LsEntityList final : public RenderedComponent
         {
         public:
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
-                const bool small = lsText (p.props["size"]) == "small";
+                const bool small = cardListSize (ctx, lsText (p.props["size"])) == "small";   // small drops header and footer
                 std::vector<std::pair<juce::var, LsEntityRow::Role>> wanted;
 
                 if (! small && p.props["header"].getDynamicObject() != nullptr)

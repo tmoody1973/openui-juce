@@ -366,7 +366,7 @@ namespace openui::render
         ownCtx.statementOpen = ctx.runtime != nullptr && ctx.runtime->isStatementOpen (c->statementId);
 
         const bool contextChanged = entry.seenOpen != ownCtx.statementOpen || entry.seenStreaming != ctx.streaming || entry.seenForm != ctx.formName
-                                    || entry.seenValidation != ctx.validation;   // m3-rulings.md Ruling 10
+                                    || entry.seenValidation != ctx.validation || entry.seenCardSlot != ctx.cardSlot;   // m3-rulings.md Ruling 10
 
         if (built || contextChanged || ! reconcilerSameProps (props, entry.last))
         {
@@ -375,6 +375,7 @@ namespace openui::render
             entry.seenStreaming = ctx.streaming;
             entry.seenForm = ctx.formName;
             entry.seenValidation = ctx.validation;
+            entry.seenCardSlot = ctx.cardSlot;
 
             if (! built)
                 ++updateCount;
@@ -391,11 +392,13 @@ namespace openui::render
         for (const auto& group : groups)
         {
             std::vector<juce::Component*> children;
+            auto slotCtx = childCtx;   // per slot: a card sets cardSlot for this slot only
+            control->adjustSlotContext (group.name, slotCtx);
 
             for (const auto& prop : group.props)
             {
                 const auto sources = c->slotSourceIndex.find (prop);
-                mountValue (pass, c->getProperty (juce::Identifier (prop)), addr + "/" + prop, childCtx, children,
+                mountValue (pass, c->getProperty (juce::Identifier (prop)), addr + "/" + prop, slotCtx, children,
                             sources != c->slotSourceIndex.end() ? &sources->second : nullptr,
                             def != nullptr && def->slotValuesInProps);
             }

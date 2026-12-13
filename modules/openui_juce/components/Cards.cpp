@@ -444,7 +444,7 @@ namespace openui::render
         class CdTagBlock final : public RenderedComponent
         {
         public:
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
                 juce::StringArray names;
 
@@ -467,7 +467,7 @@ namespace openui::render
                     addAndMakeVisible (*pills.back());
                 }
 
-                const auto size = cdSizeIndex (textProp (p, "size"));
+                const auto size = cdSizeIndex (cardTagSize (ctx, textProp (p, "size")));
 
                 for (size_t i = 0; i < pills.size(); ++i)
                     pills[i]->set (names[(int) i], size, CdKind::neutral, {});

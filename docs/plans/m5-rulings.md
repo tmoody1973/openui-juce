@@ -164,3 +164,19 @@ reference's #374151 and #1E40AF.
 ink by about 2% to meet the 4.5:1 floor. (2) Same intent (the title takes its tone's ink); a banner's ink is now a token.
 
 **Cost if wrong.** (1) Placeholders are one step darker in light; one value and one pin. (2) None.
+
+## Ruling 10: a card slot's injected props reach every descendant (Task 0.5)
+
+**Decided.** A card block sets `RenderContext::cardSlot` for a slot (`adjustSlotContext`), and the standard components read it:
+inside a composite body Text and BoldText are `xs`, ListBlock and EntityList `small` (EntityList then shows no header or
+footer), TagBlock `sm`, Button `small`; the composite footer changes only lists and buttons; a snippet card's right side is
+`xs`. The injected value overrides the component's own prop and reaches every descendant of the slot, because the context is
+inherited down the tree. The reference reaches direct children only.
+
+**Why.** The reference rewrites props on the slot's direct children. Here the same effect is a context value, which needs no
+walk of the tree and no second copy of each component's props, and it keeps R10: a component whose slot changes updates in
+place. Chart height 180 is read from the same field by the chart components (Track 1).
+
+**Cost if wrong.** A Text nested in a Stack inside a composite body is `xs` too, where the reference leaves it at its own size.
+Limiting it to direct children means the reconciler clears `cardSlot` for the grandchildren of a slot's children: one line in
+`Reconciler.cpp` and the test `cardSlotReachesEveryDescendant` flips.

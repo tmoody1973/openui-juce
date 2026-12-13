@@ -332,3 +332,311 @@ struct ThemeTests : juce::UnitTest
 };
 
 static ThemeTests themeTests;
+
+// Task 0.5 (MOO-948): card-slot context for prop injection (m5-rulings.md Ruling 10; reference research 23.2 and 19). A card
+// block sets RenderContext::cardSlot per slot and the standard components read it; the cards come in Track 3, so the test
+// stands in a container of its own, registered here and nowhere else.
+
+namespace
+{
+    constexpr const char* csSlotSchema = R"({"type":"array","items":{}})";
+
+    /** The test-only card: four slots, the first three set a CardSlot, `plain` sets none. Its slot children sit in one column. */
+    struct CsCard final : render::RenderedComponent
+    {
+        CsCard()  { setSize (400, 600); }
+
+        void update (const render::ComponentProps&, const render::RenderContext&) override {}
+
+        void adjustSlotContext (const juce::String& slot, render::RenderContext& ctx) override
+        {
+            if (slot == "body")        ctx.cardSlot = render::CardSlot::compositeBody;
+            else if (slot == "footer") ctx.cardSlot = render::CardSlot::compositeFooter;
+            else if (slot == "rhs")    ctx.cardSlot = render::CardSlot::snippetRhs;
+        }
+
+        void setSlotChildren (const juce::String& slot, const std::vector<juce::Component*>& children) override
+        {
+            for (auto* old : all)
+                if (old != nullptr)
+                    removeChildComponent (old);
+
+            slots[slot] = children;
+            all.clear();
+
+            for (const auto& entry : slots)
+                for (auto* child : entry.second)
+                    if (child != nullptr)
+                    {
+                        addAndMakeVisible (child);
+                        all.push_back (child);
+                    }
+
+            resized();
+        }
+
+        void resized() override
+        {
+            int y = 0;
+
+            for (auto* child : all)
+            {
+                if (auto* r = dynamic_cast<render::RenderedComponent*> (child))
+                {
+                    const auto h = r->getPreferredHeight (getWidth());
+                    child->setBounds (0, y, getWidth(), h);
+                    y += h;
+                }
+            }
+        }
+
+        std::map<juce::String, std::vector<juce::Component*>> slots;
+        std::vector<juce::Component*> all;
+    };
+
+    struct CsNoTools final : lang::ToolProvider
+    {
+        juce::StringArray toolNames() const override  { return {}; }
+        void call (const juce::String&, const juce::var&, std::function<void (lang::ToolResult)> done) override  { done ({}); }
+    };
+
+    struct CsHarness
+    {
+        CsHarness() : registry (makeRegistry()), panel (registry, {}, tools)
+        {
+            panel.setSize (400, 600);
+        }
+
+        static render::ComponentRegistry makeRegistry()
+        {
+            render::ComponentRegistry r;
+            render::registerStandardComponents (r);
+            const auto schema = juce::String ("{\"type\":\"object\",\"properties\":{\"body\":") + csSlotSchema + ",\"footer\":" + csSlotSchema
+                                + ",\"rhs\":" + csSlotSchema + ",\"plain\":" + csSlotSchema + "}}";
+            r.add (render::ComponentDef { "CsCard", juce::JSON::parse (schema), "test card", { "body", "footer", "rhs", "plain" },
+                                          [] { return std::make_unique<CsCard>(); } });
+            return r;
+        }
+
+        void load (const juce::String& program)
+        {
+            panel.push (program);
+            panel.end();
+            panel.flushForTesting();
+        }
+
+        void patch (const juce::String& text)
+        {
+            panel.applyPatch (text);
+            panel.flushForTesting();
+        }
+
+        render::RenderedComponent* at (const juce::String& address)  { return panel.reconciler().find (address); }
+
+        render::ComponentRegistry registry;
+        CsNoTools tools;
+        render::Panel panel;
+    };
+
+    void csLabels (juce::Component* c, std::vector<juce::Label*>& out)
+    {
+        if (c == nullptr)
+            return;
+
+        for (auto* child : c->getChildren())
+        {
+            if (auto* label = dynamic_cast<juce::Label*> (child))
+                out.push_back (label);
+
+            csLabels (child, out);
+        }
+    }
+
+    /** Font height in points of the first label under `address`, or -1. */
+    float csPoints (CsHarness& h, const juce::String& address)
+    {
+        std::vector<juce::Label*> labels;
+        csLabels (h.at (address), labels);
+        return labels.empty() ? -1.0f : labels.front()->getFont().getHeightInPoints();
+    }
+
+    int csHeight (CsHarness& h, const juce::String& address)
+    {
+        auto* c = h.at (address);
+        return c != nullptr ? c->getPreferredHeight (400) : -1;
+    }
+
+    int csLabelCount (CsHarness& h, const juce::String& address)
+    {
+        std::vector<juce::Label*> labels;
+        csLabels (h.at (address), labels);
+        return (int) labels.size();
+    }
+
+    /** `component` standalone, with `args`, measured by `measure`. */
+    template <typename Measure>
+    auto csStandalone (const juce::String& call, Measure measure)
+    {
+        CsHarness h;
+        h.load ("root = " + call + "\n");
+        return measure (h, "root");
+    }
+
+    /** `call` as a statement `x` inside the card's slot `slot` (body, footer, rhs or plain). */
+    template <typename Measure>
+    auto csInSlot (const juce::String& slot, const juce::String& call, Measure measure)
+    {
+        CsHarness h;
+        const juce::String empty = "[]";
+        auto arg = [&] (const char* name) { return slot == name ? juce::String ("[x]") : empty; };
+        h.load ("root = CsCard(" + arg ("body") + ", " + arg ("footer") + ", " + arg ("rhs") + ", " + arg ("plain") + ")\nx = " + call + "\n");
+        return measure (h, "x");
+    }
+
+}
+
+struct CardSlotTests : juce::UnitTest
+{
+    CardSlotTests() : juce::UnitTest ("Card slot", "render") {}
+
+    void expectNear (float a, float b, const juce::String& what)
+    {
+        expect (std::abs (a - b) < 0.01f && a > 0.0f, what + ": " + juce::String (a, 2) + " vs " + juce::String (b, 2));
+    }
+
+    void runTest() override
+    {
+        const auto points = [] (CsHarness& h, const juce::String& a) { return csPoints (h, a); };
+        const auto height = [] (CsHarness& h, const juce::String& a) { return csHeight (h, a); };
+        const auto textCall = [] (const char* name, const char* size) { return juce::String (name) + "(\"text\", \"Hi\", null, \"text\", \"" + size + "\")"; };
+
+        beginTest ("textSizeIsXsInCompositeBody");
+        {
+            for (const auto* name : { "Text", "BoldText" })
+            {
+                const auto xs = csStandalone (textCall (name, "xs"), points);
+                const auto lg = csStandalone (textCall (name, "lg"), points);
+                expect (xs > 0.0f && xs < lg, juce::String (name) + ": xs is smaller than lg");
+                expectNear (csInSlot ("body", textCall (name, "lg"), points), xs, juce::String (name) + " written lg, in the body");
+            }
+        }
+
+        beginTest ("textSizeIsXsInSnippetRhs");
+        {
+            const auto xs = csStandalone (textCall ("BoldText", "xs"), points);
+            expectNear (csInSlot ("rhs", textCall ("BoldText", "lg"), points), xs, "the snippet rhs");
+            expectNear (csInSlot ("rhs", textCall ("Text", "lg"), points), csStandalone (textCall ("Text", "xs"), points), "the snippet rhs, Text");
+        }
+
+        beginTest ("textUnchangedInCompositeFooter");
+        {
+            const auto lg = csStandalone (textCall ("BoldText", "lg"), points);
+            expectNear (csInSlot ("footer", textCall ("BoldText", "lg"), points), lg, "a footer price keeps its own size");
+            expectNear (csInSlot ("plain", textCall ("BoldText", "lg"), points), lg, "a slot with no CardSlot keeps its own size");
+        }
+
+        beginTest ("listBlockIsSmallInBodyAndFooter");
+        {
+            const juce::String items = "ListBlock([a, b, c], \"number\"";
+            const juce::String rows = "\na = ListItem(\"One\", \"first\")\nb = ListItem(\"Two\", \"second\")\nc = ListItem(\"Three\", \"third\")\n";
+            const auto measure = [&] (const juce::String& slot, const juce::String& size)
+            {
+                CsHarness h;
+                const juce::String call = items + (size.isEmpty() ? juce::String() : ", \"" + size + "\"") + ")";
+
+                if (slot.isEmpty())
+                    h.load ("root = " + call + rows);
+                else
+                    h.load ("root = CsCard(" + juce::String (slot == "body" ? "[x]" : "[]") + ", " + (slot == "footer" ? "[x]" : "[]") + ", [], "
+                            + (slot == "plain" ? "[x]" : "[]") + ")\nx = " + call + rows);
+
+                return csHeight (h, slot.isEmpty() ? "root" : "x");
+            };
+
+            const auto small = measure ({}, "small");
+            const auto normal = measure ({}, "default");
+            expect (small > 0 && small < normal, "small is shorter than default: " + juce::String (small) + " vs " + juce::String (normal));
+            expectEquals (measure ("body", "default"), small, "body");
+            expectEquals (measure ("footer", "default"), small, "footer");
+            expectEquals (measure ("plain", "default"), normal, "no CardSlot");
+        }
+
+        beginTest ("entityListIsSmallWithNoHeaderOrFooterInBody");
+        {
+            const juce::String rowsAndEdges = "EntityList([r1], \"default\", { left: \"Metric\", right: \"Value\" }, { left: \"Total\", right: \"9\" })\n"
+                                              "r1 = { left: \"Plan\", right: \"Team\" }\n";
+            CsHarness plain;
+            plain.load ("root = " + rowsAndEdges);
+            expectEquals (csLabelCount (plain, "root"), 6, "outside a card: header, row and footer, two labels each");
+
+            for (const char* slot : { "body", "footer" })
+            {
+                CsHarness h;
+                h.load ("root = CsCard(" + juce::String (juce::String (slot) == "body" ? "[x]" : "[]") + ", " + (juce::String (slot) == "footer" ? "[x]" : "[]")
+                        + ", [], [])\nx = " + rowsAndEdges);
+                expectEquals (csLabelCount (h, "x"), 2, juce::String (slot) + ": the row only, no header and no footer");
+            }
+        }
+
+        beginTest ("tagBlockIsSmInBodyOnly");
+        {
+            const juce::String tags = "TagBlock([\"a\", \"b\"], \"";
+            const auto sm = csStandalone (tags + "sm\")", height);
+            const auto lg = csStandalone (tags + "lg\")", height);
+            expect (sm > 0 && sm < lg, "sm is shorter than lg: " + juce::String (sm) + " vs " + juce::String (lg));
+            expectEquals (csInSlot ("body", tags + "lg\")", height), sm, "body");
+            expectEquals (csInSlot ("footer", tags + "lg\")", height), lg, "footer: only charts, lists and buttons change");
+        }
+
+        beginTest ("buttonIsSmallInBodyAndFooter");
+        {
+            const auto call = [] (const char* size) { return juce::String ("Button(\"Go\", null, \"primary\", \"default\", \"") + size + "\")"; };
+            const auto small = csStandalone (call ("small"), height);
+            const auto large = csStandalone (call ("large"), height);
+            expect (small > 0 && small < large, "small is shorter than large: " + juce::String (small) + " vs " + juce::String (large));
+            expectEquals (csInSlot ("body", call ("large"), height), small, "body");
+            expectEquals (csInSlot ("footer", call ("large"), height), small, "footer");
+            expectEquals (csInSlot ("plain", call ("large"), height), large, "no CardSlot");
+        }
+
+        beginTest ("cardSlotReachesEveryDescendant");
+        {
+            // Ruling 10: unlike the reference (direct children only), a Text inside a Stack inside the body is xs too.
+            CsHarness h;
+            h.load ("root = CsCard([s], [], [], [])\ns = Stack([x])\nx = BoldText(\"text\", \"Hi\", null, \"text\", \"lg\")\n");
+            expectNear (csPoints (h, "x"), csStandalone (textCall ("BoldText", "xs"), points), "a BoldText nested in a Stack in the body");
+        }
+
+        beginTest ("cardSlotDoesNotLeakToSiblingSlots");
+        {
+            CsHarness h;
+            h.load ("root = CsCard([b], [f], [], [p])\n"
+                    "b = BoldText(\"text\", \"B\", null, \"text\", \"lg\")\n"
+                    "f = BoldText(\"text\", \"F\", null, \"text\", \"lg\")\n"
+                    "p = BoldText(\"text\", \"P\", null, \"text\", \"lg\")\n");
+            const auto xs = csStandalone (textCall ("BoldText", "xs"), points);
+            const auto lg = csStandalone (textCall ("BoldText", "lg"), points);
+            expectNear (csPoints (h, "b"), xs, "body");
+            expectNear (csPoints (h, "f"), lg, "footer, after the body was set");
+            expectNear (csPoints (h, "p"), lg, "plain, after the body was set");
+            expect (xs < lg, "the sizes differ, so the three checks above can tell the slots apart");
+        }
+
+        beginTest ("slotContextKeepsIdentityThroughReparses");
+        {
+            CsHarness h;
+            h.load ("root = CsCard([x], [], [], [])\nx = BoldText(\"text\", \"Hi\", null, \"text\", \"lg\")\n");
+            auto* before = h.at ("x");
+            const auto builds = h.panel.reconciler().builds();
+            expect (before != nullptr, "x was built");
+            h.patch ("note = \"unrelated\"\n");
+            expect (h.at ("x") == before, "the same component after a re-parse that changes nothing");
+            h.patch ("x = BoldText(\"text\", \"Changed\", null, \"text\", \"lg\")\n");
+            expect (h.at ("x") == before, "the same component after a re-parse that changes the slot's child");
+            expectNear (csPoints (h, "x"), csStandalone (textCall ("BoldText", "xs"), points), "and it is still xs");
+            expectEquals (h.panel.reconciler().builds(), builds, "no component was built by either re-parse");
+        }
+    }
+};
+
+static CardSlotTests cardSlotTests;

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><title>Sixteen (light): device rack</title>
+<meta charset="utf-8">
+<!-- Sixteen, light look (decision 008). Mockup only: the product is native JUCE, never a web view.
+     System fonts only, nothing is downloaded. Icons are Lucide 0.562.0 (vendor/lucide-0.562.0, ISC),
+     path data copied by name: chevron-up, chevron-down, x, arrow-right, corner-down-left. -->
+<style>
+:root{
+  --ground:#E8E4DC; --panel:#F4F1EB; --field:#FBFAF7; --hair:#CBC5BA;
+  --ink:#1D1E20; --muted:#5A564F; --hint:#6E6A62;
+  --key:#2C2E31; --key-ink:#F3EFE8; --key-muted:#B8B2A8;
+  --fkey:#D8D3C9; --display:#0F1011; --display-ink:#F3EFE8; --display-dim:#9A958C; --seg-off:#232528;
+  --accent:#FF7A45; --meter:#3ED6B5;
+  --sans:-apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono:ui-monospace, "SF Mono", Menlo, monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground)}
+button,input{font:inherit;color:inherit}
+.win{width:960px;height:640px;background:var(--ground);color:var(--ink);font-family:var(--sans);display:flex;flex-direction:column}
+/* status strip */
+.strip{height:48px;flex:none;display:flex;align-items:center;gap:16px;padding:0 24px;border-bottom:1px solid var(--hair)}
+.mark{font-weight:700;font-size:16px;letter-spacing:-0.2px}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink)}
+.led{width:8px;height:8px;flex:none}
+.display{background:var(--display);border-radius:3px;height:32px;display:flex;align-items:center;gap:12px;padding:0 10px}
+.tiny{font-size:9.5px;font-weight:600;letter-spacing:1.1px;text-transform:uppercase;color:var(--muted)}
+.display .tiny{color:var(--display-dim)}
+.meter{display:flex;flex-direction:column;gap:3px;width:96px}
+.meter i{display:block;height:4px;background:var(--seg-off)}
+.meter b{display:block;height:4px;background:var(--meter)}
+/* two-tone keys */
+.keys{display:flex;gap:2px}
+.k{border:0;border-radius:2px;height:28px;padding:0 12px;font-size:12px;font-weight:600;background:var(--fkey);color:var(--ink)}
+.k.on{background:var(--key);color:var(--key-ink)}
+/* request field */
+.ask{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 24px;border-top:1px solid var(--hair)}
+.ask input{flex:1;min-width:0;height:44px;border:1px solid var(--hair);border-radius:3px;background:var(--field);padding:0 14px;font-size:14px;outline:none}
+.ask input::placeholder{color:var(--hint)}
+.ask input.focus{border:1.5px solid var(--accent)}
+.build{height:44px;border:0;border-radius:3px;padding:0 16px;background:var(--key);color:var(--key-ink);font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+/* panels and controls */
+.card{background:var(--panel);border:1px solid var(--hair);border-radius:4px;padding:12px 14px}
+.ctl{display:flex;flex-direction:column;align-items:center;gap:3px}
+.val{font-family:var(--mono);font-size:11px;color:var(--muted)}
+svg.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<script>
+// Knob: graphite cap, hairline track, value arc. Orange arc only when the knob is live or just changed.
+function knobSVG(v, live, size){
+  size = size || 48; const c = size/2, r = c-3, a0 = 135, sweep = 270;
+  const pt = (deg, rad) => [c + rad*Math.cos(deg*Math.PI/180), c + rad*Math.sin(deg*Math.PI/180)];
+  const arc = (from, to) => { const [x1,y1]=pt(from,r), [x2,y2]=pt(to,r); const large = (to-from)>180?1:0;
+    return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`; };
+  const end = a0 + sweep*v, [ix,iy] = pt(end, r-9), [ox,oy] = pt(end, r-15);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <path d="${arc(a0,a0+sweep)}" fill="none" stroke="#CBC5BA" stroke-width="2"/>
+    ${v>0.005?`<path d="${arc(a0,end)}" fill="none" stroke="${live?'#FF7A45':'#2C2E31'}" stroke-width="2.5"/>`:''}
+    <circle cx="${c}" cy="${c}" r="${r-6}" fill="#2C2E31"/>
+    <line x1="${ox.toFixed(2)}" y1="${oy.toFixed(2)}" x2="${ix.toFixed(2)}" y2="${iy.toFixed(2)}" stroke="#F3EFE8" stroke-width="2" stroke-linecap="square"/>
+  </svg>`;
+}
+// Segmented numerals: seven bars per digit, unlit bars stay faintly visible.
+const SEGS = {'0':'abcdef','1':'bc','2':'abged','3':'abgcd','4':'fgbc','5':'afgcd','6':'afgedc','7':'abc','8':'abcdefg','9':'abcfgd','-':'g',' ':''};
+function segSVG(text, h, lit){
+  lit = lit || '#F3EFE8'; const w = h*0.52, t = Math.max(2, h*0.13), gap = h*0.18; let x = 0, out = '';
+  for (const ch of text){
+    if (ch === '.'){ out += `<rect x="${x.toFixed(2)}" y="${(h-t).toFixed(2)}" width="${t.toFixed(2)}" height="${t.toFixed(2)}" fill="${lit}"/>`; x += t + gap; continue; }
+    const on = SEGS[ch] || '', m = h/2;
+    const bars = { a:[t*0.6,0,w-t*1.2,t], g:[t*0.6,m-t/2,w-t*1.2,t], d:[t*0.6,h-t,w-t*1.2,t],
+      f:[0,t*0.6,t,m-t*1.1], b:[w-t,t*0.6,t,m-t*1.1], e:[0,m+t*0.5,t,m-t*1.1], c:[w-t,m+t*0.5,t,m-t*1.1] };
+    for (const s in bars){ const [bx,by,bw,bh] = bars[s];
+      out += `<rect x="${(x+bx).toFixed(2)}" y="${by.toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" fill="${on.includes(s)?lit:'#1E2023'}"/>`; }
+    x += w + gap;
+  }
+  return `<svg width="${(x-gap).toFixed(1)}" height="${h}" viewBox="0 0 ${(x-gap).toFixed(1)} ${h}" aria-hidden="true">${out}</svg>`;
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[data-knob]').forEach(el => el.innerHTML = knobSVG(+el.dataset.knob, el.hasAttribute('data-live'), +(el.dataset.size||48)));
+  document.querySelectorAll('[data-seg]').forEach(el => el.innerHTML = segSVG(el.dataset.seg, +(el.dataset.h||18), el.dataset.lit));
+});
+</script>
+</head><body>
+<style>
+.dev{display:flex;flex-direction:column;gap:10px;padding:10px 14px}
+.ik{width:28px;height:28px;border:0;border-radius:2px;background:var(--fkey);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0}
+.tag{font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:2px 5px}
+</style>
+<div class="win">
+
+<div class="strip">
+<div class="mark">Sixteen</div>
+<div class="status"><div class="led" style="background:var(--accent)"></div><div>Streaming, adding device 3</div></div>
+<div style="flex:1"></div>
+<div class="display" role="group" aria-label="Tempo 92 BPM, output level">
+<span data-seg=" 92" data-h="16"></span><span class="tiny">BPM</span>
+<div style="width:1px;height:18px;background:#2A2C2F"></div>
+<span class="tiny">OUT</span>
+<div class="meter" aria-hidden="true"><i><b style="width:72%"></b></i><i><b style="width:66%"></b></i></div>
+</div>
+<div class="keys" role="group" aria-label="Source"><button class="k on">Live</button><button class="k">Replay</button></div>
+</div>
+
+<div style="flex:1;min-height:0;display:flex;gap:16px;padding:20px 24px">
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px" role="list" aria-label="Device rack, top to bottom is signal order">
+<div class="card dev"><div style="display:flex;align-items:center;gap:10px">
+<div class="display" style="height:26px;width:26px;padding:0;justify-content:center" aria-label="Position 1"><span data-seg="1" data-h="14"></span></div>
+<div style="font-size:15px;font-weight:600">Drum pads</div>
+<div class="tiny">Sampler</div>
+<div style="flex:1"></div>
+<div class="tiny" style="color:var(--ink)">On</div><div style="width:32px;height:18px;background:var(--key);border-radius:2px;padding:2px;display:flex;justify-content:flex-end;flex:none" role="switch" aria-checked="true" aria-label="Drum pads on, bypass off"><div style="width:14px;height:14px;background:var(--key-ink);border-radius:1px"></div></div>
+<div class="keys" style="margin-left:6px"><button class="ik" aria-label="Move Drum pads up"><svg class="ic" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg></button><button class="ik" aria-label="Move Drum pads down"><svg class="ic" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><button class="ik" aria-label="Remove Drum pads"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+</div>
+<div style="display:flex;align-items:center;gap:26px">
+<div style="width:200px;display:grid;grid-template-columns:repeat(8,1fr);gap:2px" role="img" aria-label="Sixteen pads, three playing"><div style="aspect-ratio:1/1;background:var(--accent)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--accent)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--accent)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div><div style="aspect-ratio:1/1;background:var(--key)"></div></div>
+<div class="ctl"><div data-knob="0.6"></div><div class="tiny" style="color:var(--ink)">Swing</div></div><div class="ctl"><div data-knob="0.8"></div><div class="tiny" style="color:var(--ink)">Level</div></div><div class="ctl"><div data-knob="0.3"></div><div class="tiny" style="color:var(--ink)">Lo-fi</div></div>
+</div></div>
+<div class="card dev"><div style="display:flex;align-items:center;gap:10px">
+<div class="display" style="height:26px;width:26px;padding:0;justify-content:center" aria-label="Position 2"><span data-seg="2" data-h="14"></span></div>
+<div style="font-size:15px;font-weight:600">Bass synth</div>
+<div class="tiny">Synth</div>
+<div style="flex:1"></div>
+<div class="tiny" style="color:var(--ink)">On</div><div style="width:32px;height:18px;background:var(--key);border-radius:2px;padding:2px;display:flex;justify-content:flex-end;flex:none" role="switch" aria-checked="true" aria-label="Bass synth on, bypass off"><div style="width:14px;height:14px;background:var(--key-ink);border-radius:1px"></div></div>
+<div class="keys" style="margin-left:6px"><button class="ik" aria-label="Move Bass synth up"><svg class="ic" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg></button><button class="ik" aria-label="Move Bass synth down"><svg class="ic" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><button class="ik" aria-label="Remove Bass synth"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+</div>
+<div style="display:flex;align-items:center;gap:22px">
+<div style="width:150px;height:56px;background:var(--display);border-radius:3px;padding:6px 8px" role="img" aria-label="Bass synth waveform"><svg width="100%" height="100%" viewBox="0 0 134 44" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="#3ED6B5" stroke-width="1.5" stroke-linejoin="round" points="0,34 14,8 28,38 42,8 56,38 70,8 84,38 98,8 112,38 126,8 134,22"/></svg></div>
+<div class="ctl"><div data-knob="0.58"></div><div class="tiny" style="color:var(--ink)">Detune</div></div><div class="ctl"><div data-knob="0.62"></div><div class="tiny" style="color:var(--ink)">Attack</div></div><div class="ctl"><div data-knob="0.3"></div><div class="tiny" style="color:var(--ink)">Cutoff</div></div><div class="ctl"><div data-knob="0.45"></div><div class="tiny" style="color:var(--ink)">Reso</div></div><div class="ctl"><div data-knob="0.75"></div><div class="tiny" style="color:var(--ink)">Level</div></div>
+</div></div>
+<div class="card dev" style="box-shadow:inset 0 0 0 2px var(--accent);border-color:var(--accent)"><div style="display:flex;align-items:center;gap:10px">
+<div class="display" style="height:26px;width:26px;padding:0;justify-content:center" aria-label="Position 3"><span data-seg="3" data-h="14" data-lit="#FF7A45"></span></div>
+<div style="font-size:15px;font-weight:600">Delay</div>
+<div class="tiny">Effect</div><span class="tag" style="background:var(--accent);color:var(--ink)">Arriving</span>
+<div style="flex:1"></div>
+<div class="tiny" style="color:var(--ink)">On</div><div style="width:32px;height:18px;background:var(--key);border-radius:2px;padding:2px;display:flex;justify-content:flex-end;flex:none" role="switch" aria-checked="true" aria-label="Delay on, bypass off"><div style="width:14px;height:14px;background:var(--key-ink);border-radius:1px"></div></div>
+<div class="keys" style="margin-left:6px"><button class="ik" aria-label="Move Delay up"><svg class="ic" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg></button><button class="ik" aria-label="Move Delay down"><svg class="ic" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><button class="ik" aria-label="Remove Delay"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+</div>
+<div style="display:flex;align-items:center;gap:26px">
+<div class="ctl"><div data-knob="0.5" data-live></div><div class="tiny" style="color:var(--ink)">Time</div></div><div class="ctl"><div data-knob="0.4" data-live></div><div class="tiny" style="color:var(--ink)">Feedback</div></div><div class="ctl"><div data-knob="0.3" data-live></div><div class="tiny" style="color:var(--ink)">Mix</div></div>
+<div style="font-size:13px;line-height:1.45;color:var(--muted);max-width:260px;margin-left:8px">Follows the bass synth. Synced to tempo at one eighth note.</div>
+</div></div>
+<div style="height:44px;border:1px dashed #A8A196;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:13px;color:var(--muted)"><span class="tiny">Slot 4, empty</span>Ask for another device: 2 synths and 7 effects free.</div>
+</div>
+<div style="width:220px;flex:none;display:flex;flex-direction:column;gap:10px">
+<div class="card" style="display:flex;flex-direction:column;gap:10px">
+<div class="tiny">Signal path</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><span class="k" style="height:26px;display:inline-flex;align-items:center;font-size:12px;">1 Pads</span><span style="color:var(--muted);display:inline-flex"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="k" style="height:26px;display:inline-flex;align-items:center;font-size:12px;">Master</span></div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px"><span class="k" style="height:26px;display:inline-flex;align-items:center;font-size:12px;">2 Synth</span><span style="color:var(--muted);display:inline-flex"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="k" style="height:26px;display:inline-flex;align-items:center;font-size:12px;background:var(--accent);color:var(--ink)">3 Delay</span><span style="color:var(--muted);display:inline-flex"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span><span class="k" style="height:26px;display:inline-flex;align-items:center;font-size:12px;">Master</span></div>
+<button class="k" style="height:36px;margin-top:4px">Open patch view</button>
+</div>
+<div class="card" style="flex:1;display:flex;flex-direction:column;gap:12px">
+<div class="tiny">Master</div>
+<div style="display:flex;align-items:center;gap:14px">
+<div class="ctl"><div data-knob="0.7"></div><div class="tiny" style="color:var(--ink)">Volume</div></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:6px">
+<div class="display" style="height:30px;flex-direction:column;align-items:stretch;justify-content:center;gap:4px;padding:0 8px" role="img" aria-label="Master output meter"><div style="height:4px;background:var(--seg-off)"><div style="width:72%;height:4px;background:var(--meter)"></div></div><div style="height:4px;background:var(--seg-off)"><div style="width:66%;height:4px;background:var(--meter)"></div></div></div>
+<div class="tiny">L / R</div>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px"><div style="width:32px;height:18px;background:var(--key);border-radius:2px;padding:2px;display:flex;justify-content:flex-end;flex:none" role="switch" aria-checked="true" aria-label="Limiter"><div style="width:14px;height:14px;background:var(--key-ink);border-radius:1px"></div></div><div class="tiny" style="color:var(--ink)">Limiter</div></div>
+<div style="font-size:12.5px;line-height:1.5;color:var(--muted)">3 of 12 device slots in use. Reorder a device to change where it sits in the chain.</div>
+</div>
+</div>
+</div>
+
+<div class="ask">
+<label for="req-rack" class="tiny" style="flex:none">Ask</label>
+<input id="req-rack" value="Add a delay after the bass synth">
+<button class="build">Build <svg class="ic" viewBox="0 0 24 24"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></svg></button>
+</div>
+
+</div>
+</body></html>

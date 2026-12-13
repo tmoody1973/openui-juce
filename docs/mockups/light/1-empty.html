@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><title>Sixteen (light): empty panel</title>
+<meta charset="utf-8">
+<!-- Sixteen, light look (decision 008). Mockup only: the product is native JUCE, never a web view.
+     System fonts only, nothing is downloaded. Icons are Lucide 0.562.0 (vendor/lucide-0.562.0, ISC),
+     path data copied by name: chevron-up, chevron-down, x, arrow-right, corner-down-left. -->
+<style>
+:root{
+  --ground:#E8E4DC; --panel:#F4F1EB; --field:#FBFAF7; --hair:#CBC5BA;
+  --ink:#1D1E20; --muted:#5A564F; --hint:#6E6A62;
+  --key:#2C2E31; --key-ink:#F3EFE8; --key-muted:#B8B2A8;
+  --fkey:#D8D3C9; --display:#0F1011; --display-ink:#F3EFE8; --display-dim:#9A958C; --seg-off:#232528;
+  --accent:#FF7A45; --meter:#3ED6B5;
+  --sans:-apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono:ui-monospace, "SF Mono", Menlo, monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground)}
+button,input{font:inherit;color:inherit}
+.win{width:960px;height:640px;background:var(--ground);color:var(--ink);font-family:var(--sans);display:flex;flex-direction:column}
+/* status strip */
+.strip{height:48px;flex:none;display:flex;align-items:center;gap:16px;padding:0 24px;border-bottom:1px solid var(--hair)}
+.mark{font-weight:700;font-size:16px;letter-spacing:-0.2px}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink)}
+.led{width:8px;height:8px;flex:none}
+.display{background:var(--display);border-radius:3px;height:32px;display:flex;align-items:center;gap:12px;padding:0 10px}
+.tiny{font-size:9.5px;font-weight:600;letter-spacing:1.1px;text-transform:uppercase;color:var(--muted)}
+.display .tiny{color:var(--display-dim)}
+.meter{display:flex;flex-direction:column;gap:3px;width:96px}
+.meter i{display:block;height:4px;background:var(--seg-off)}
+.meter b{display:block;height:4px;background:var(--meter)}
+/* two-tone keys */
+.keys{display:flex;gap:2px}
+.k{border:0;border-radius:2px;height:28px;padding:0 12px;font-size:12px;font-weight:600;background:var(--fkey);color:var(--ink)}
+.k.on{background:var(--key);color:var(--key-ink)}
+/* request field */
+.ask{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 24px;border-top:1px solid var(--hair)}
+.ask input{flex:1;min-width:0;height:44px;border:1px solid var(--hair);border-radius:3px;background:var(--field);padding:0 14px;font-size:14px;outline:none}
+.ask input::placeholder{color:var(--hint)}
+.ask input.focus{border:1.5px solid var(--accent)}
+.build{height:44px;border:0;border-radius:3px;padding:0 16px;background:var(--key);color:var(--key-ink);font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+/* panels and controls */
+.card{background:var(--panel);border:1px solid var(--hair);border-radius:4px;padding:12px 14px}
+.ctl{display:flex;flex-direction:column;align-items:center;gap:3px}
+.val{font-family:var(--mono);font-size:11px;color:var(--muted)}
+svg.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<script>
+// Knob: graphite cap, hairline track, value arc. Orange arc only when the knob is live or just changed.
+function knobSVG(v, live, size){
+  size = size || 48; const c = size/2, r = c-3, a0 = 135, sweep = 270;
+  const pt = (deg, rad) => [c + rad*Math.cos(deg*Math.PI/180), c + rad*Math.sin(deg*Math.PI/180)];
+  const arc = (from, to) => { const [x1,y1]=pt(from,r), [x2,y2]=pt(to,r); const large = (to-from)>180?1:0;
+    return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`; };
+  const end = a0 + sweep*v, [ix,iy] = pt(end, r-9), [ox,oy] = pt(end, r-15);
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <path d="${arc(a0,a0+sweep)}" fill="none" stroke="#CBC5BA" stroke-width="2"/>
+    ${v>0.005?`<path d="${arc(a0,end)}" fill="none" stroke="${live?'#FF7A45':'#2C2E31'}" stroke-width="2.5"/>`:''}
+    <circle cx="${c}" cy="${c}" r="${r-6}" fill="#2C2E31"/>
+    <line x1="${ox.toFixed(2)}" y1="${oy.toFixed(2)}" x2="${ix.toFixed(2)}" y2="${iy.toFixed(2)}" stroke="#F3EFE8" stroke-width="2" stroke-linecap="square"/>
+  </svg>`;
+}
+// Segmented numerals: seven bars per digit, unlit bars stay faintly visible.
+const SEGS = {'0':'abcdef','1':'bc','2':'abged','3':'abgcd','4':'fgbc','5':'afgcd','6':'afgedc','7':'abc','8':'abcdefg','9':'abcfgd','-':'g',' ':''};
+function segSVG(text, h, lit){
+  lit = lit || '#F3EFE8'; const w = h*0.52, t = Math.max(2, h*0.13), gap = h*0.18; let x = 0, out = '';
+  for (const ch of text){
+    if (ch === '.'){ out += `<rect x="${x.toFixed(2)}" y="${(h-t).toFixed(2)}" width="${t.toFixed(2)}" height="${t.toFixed(2)}" fill="${lit}"/>`; x += t + gap; continue; }
+    const on = SEGS[ch] || '', m = h/2;
+    const bars = { a:[t*0.6,0,w-t*1.2,t], g:[t*0.6,m-t/2,w-t*1.2,t], d:[t*0.6,h-t,w-t*1.2,t],
+      f:[0,t*0.6,t,m-t*1.1], b:[w-t,t*0.6,t,m-t*1.1], e:[0,m+t*0.5,t,m-t*1.1], c:[w-t,m+t*0.5,t,m-t*1.1] };
+    for (const s in bars){ const [bx,by,bw,bh] = bars[s];
+      out += `<rect x="${(x+bx).toFixed(2)}" y="${by.toFixed(2)}" width="${bw.toFixed(2)}" height="${bh.toFixed(2)}" fill="${on.includes(s)?lit:'#1E2023'}"/>`; }
+    x += w + gap;
+  }
+  return `<svg width="${(x-gap).toFixed(1)}" height="${h}" viewBox="0 0 ${(x-gap).toFixed(1)} ${h}" aria-hidden="true">${out}</svg>`;
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('[data-knob]').forEach(el => el.innerHTML = knobSVG(+el.dataset.knob, el.hasAttribute('data-live'), +(el.dataset.size||48)));
+  document.querySelectorAll('[data-seg]').forEach(el => el.innerHTML = segSVG(el.dataset.seg, +(el.dataset.h||18), el.dataset.lit));
+});
+</script>
+</head><body>
+<div class="win">
+
+<div class="strip">
+<div class="mark">Sixteen</div>
+<div class="status"><div class="led" style="border:1.5px solid var(--muted)"></div><div>Idle</div></div>
+<div style="flex:1"></div>
+<div class="display" role="group" aria-label="Tempo 92 BPM, output silent">
+<span data-seg=" 92" data-h="16"></span><span class="tiny">BPM</span>
+<div style="width:1px;height:18px;background:#2A2C2F"></div>
+<span class="tiny">OUT</span>
+<div class="meter" aria-hidden="true"><i></i><i></i></div>
+</div>
+<div class="keys" role="group" aria-label="Source"><button class="k on">Live</button><button class="k">Replay</button></div>
+</div>
+
+<div style="flex:1;min-height:0;padding:20px 24px;display:flex">
+<div style="flex:1;border:1px dashed #A8A196;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center">
+<div class="tiny">Panel empty</div>
+<h1 style="margin:0;font-weight:700;font-size:40px;line-height:1.1;letter-spacing:-0.8px">Ask for an instrument.</h1>
+<div style="font-size:15px;line-height:1.5;color:var(--muted);max-width:460px">The panel is empty until you ask. Controls appear as the answer streams in, and each one plays as soon as it lands.</div>
+<div style="display:grid;grid-template-columns:repeat(2,288px);gap:2px;margin-top:10px">
+<button class="k" style="height:48px;font-size:14px;font-weight:500;text-align:left;padding:0 14px">Sixteen pads with a drum kit</button>
+<button class="k" style="height:48px;font-size:14px;font-weight:500;text-align:left;padding:0 14px">A bass synth with a slow attack</button>
+<button class="k" style="height:48px;font-size:14px;font-weight:500;text-align:left;padding:0 14px">Three-band EQ and a compressor</button>
+<button class="k" style="height:48px;font-size:14px;font-weight:500;text-align:left;padding:0 14px">Is this ready for broadcast?</button>
+</div>
+</div>
+</div>
+
+<div class="ask">
+<label for="req-empty" class="tiny" style="flex:none">Ask</label>
+<input id="req-empty" class="focus" placeholder="Give me sixteen pads with a drum kit">
+<button class="build">Build <svg class="ic" viewBox="0 0 24 24"><path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/></svg></button>
+</div>
+
+</div>
+</body></html>

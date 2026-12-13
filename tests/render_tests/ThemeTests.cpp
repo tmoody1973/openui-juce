@@ -635,6 +635,19 @@ struct CardSlotTests : juce::UnitTest
             expect (h.at ("x") == before, "the same component after a re-parse that changes the slot's child");
             expectNear (csPoints (h, "x"), csStandalone (textCall ("BoldText", "xs"), points), "and it is still xs");
             expectEquals (h.panel.reconciler().builds(), builds, "no component was built by either re-parse");
+
+            // The slot itself changes while x's props do not: x moves from body to plain and back (the seenCardSlot clause).
+            const auto xs = csStandalone (textCall ("BoldText", "xs"), points);
+            const auto lg = csStandalone (textCall ("BoldText", "lg"), points);
+            const auto updates = h.panel.reconciler().updates();
+            h.patch ("root = CsCard([], [], [], [x])\n");
+            expect (h.at ("x") == before, "the same component after it moves body -> plain");
+            expectNear (csPoints (h, "x"), lg, "back to its own size (lg) outside the slot");
+            expect (h.panel.reconciler().updates() > updates, "x was updated in place");
+            h.patch ("root = CsCard([x], [], [], [])\n");
+            expect (h.at ("x") == before, "the same component after it moves plain -> body");
+            expectNear (csPoints (h, "x"), xs, "xs again in the body");
+            expectEquals (h.panel.reconciler().builds(), builds, "still no component built");
         }
     }
 };

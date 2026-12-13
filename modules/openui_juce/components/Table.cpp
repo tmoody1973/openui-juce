@@ -429,6 +429,10 @@ namespace openui::render
                 for (int i = 0; i < n; ++i)
                     header.setColumnWidth (i + 1, i + 1 == n && ! scrolls ? std::max (tblMinColumn, inner - each * (n - 1)) : each);
 
+                // The header tells the box only on its own async update, so until then the cell components sit under the old
+                // widths; say it now (juce_TableListBox.h:336) and they move with the header.
+                box.tableColumnsResized (&header);
+
                 const bool showPager = pagerVisible();
                 prev.setVisible (showPager);
                 next.setVisible (showPager);

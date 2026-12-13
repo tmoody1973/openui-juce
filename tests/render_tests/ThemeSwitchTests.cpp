@@ -469,10 +469,7 @@ struct ThemeSwitchTests : juce::UnitTest
                 expect (! tests::imagesMatch (tests::diffImages (before, after)), sample.title + " in " + tsName (target) + ": the switch changed the picture");
 
                 fresh.panel.setTheme (target);
-                settledRender (fresh, sample.chunks.front(), true);   // the same two renders the switched Panel has had: a Table's
-                                                                      // columns settle after the first (a second render with no
-                                                                      // switch moves them too), so only the switch may differ
-                const auto reference = settledRender (fresh, {}, false);
+                const auto reference = settledRender (fresh, sample.chunks.front(), true);
 
                 const auto d = tests::diffImages (after, reference);
                 ++compared;
@@ -573,6 +570,8 @@ struct ThemeSwitchTests : juce::UnitTest
         for (const auto& address : h.panel.reconciler().addresses())
             seen.emplace (address, h.at (address));
 
+        std::vector<juce::Component*> everyComponent;   // all of them, not only the addressed ones: a child rebuilt on a look change shows here
+        tsCollect<juce::Component> (&h.panel, everyComponent);
         const auto looks = theme::OpenUILookAndFeel::liveCount();
         const auto children = h.panel.getNumChildComponents();
         const auto descendants = tsCountDescendants (h.panel);
@@ -581,11 +580,15 @@ struct ThemeSwitchTests : juce::UnitTest
         for (int i = 0; i < 1000; ++i)
             h.panel.setTheme (tsThemes[(size_t) ((i + 1) % 3)]);
 
+        fmPump();   // anything a look change posted has run before anything is counted
         int replaced = 0;
 
         for (const auto& [address, pointer] : seen)
             replaced += h.at (address) == pointer ? 0 : 1;
 
+        std::vector<juce::Component*> after;
+        tsCollect<juce::Component> (&h.panel, after);
+        expect (after == everyComponent, "every component in the tree is the same object, in the same order");
         expectEquals (theme::OpenUILookAndFeel::liveCount(), looks, "no look was made or lost");
         expectEquals (h.panel.getNumChildComponents(), children, "the Panel has the same children");
         expectEquals (tsCountDescendants (h.panel), descendants, "and the same descendants");

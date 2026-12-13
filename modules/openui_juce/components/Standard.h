@@ -58,6 +58,10 @@ namespace openui::render
 
         /** True when the reference fades this text on purpose (a placeholder): the sweep holds it to 3:1, not 4.5:1. */
         virtual bool isSecondary() const  { return false; }
+
+        /** True for a control whose text is in child Labels or an editor (a text block, a CodeBlock): a sweep reads those
+            children, so it must not also measure this probe as a control painting its own text on its own ground. */
+        virtual bool textInChildren() const  { return false; }
     };
 
     /** Implemented by Table: what it shows and which page, so a test, or the stillness check, can read and drive it

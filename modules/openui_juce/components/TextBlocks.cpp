@@ -223,6 +223,8 @@ namespace openui::render
             int getPreferredWidth (int maxWidth) override  { return maxWidth; }
 
             /** The colour the editor draws plain code in now: what `applyColours` last gave it, so a stale one is seen as stale. */
+            bool textInChildren() const override  { return true; }
+
             std::optional<juce::Colour> paintedInk() const override
             {
                 if (editor == nullptr)

@@ -246,6 +246,8 @@ namespace openui::render
                 return std::nullopt;
             }
 
+            bool textInChildren() const override  { return true; }
+
             bool isSecondary() const override
             {
                 for (const auto& run : runs)

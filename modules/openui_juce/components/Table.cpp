@@ -56,6 +56,16 @@ namespace openui::render
         constexpr float tblSecondaryAlpha = 0.6f, tblRadius = 8.0f;
         constexpr float tblStripeAlpha = 0.08f, tblBorderAlpha = 0.15f;   // of the text colour, so a dark or a light look both read
 
+        /** Secondary text: the theme's `secondaryInk` under an OpenUILookAndFeel (the warm ink at 60% falls under 4.5:1 on the
+            warm panel, m5-rulings.md Ruling 4); under a host look, its text colour at the reference's 60%. */
+        juce::Colour tblSecondaryOf (const juce::Component& c, juce::Colour text)
+        {
+            if (const auto* look = dynamic_cast<const theme::OpenUILookAndFeel*> (&c.getLookAndFeel()))
+                return look->tokens().secondaryInk;
+
+            return text.withMultipliedAlpha (tblSecondaryAlpha);
+        }
+
         //======================================================================
         class TblCol final : public RenderedComponent, public TblColumnView
         {
@@ -202,9 +212,10 @@ namespace openui::render
         {
             /** The Table's own text colour (what findColour gives it in the Panel's look); never this look's. */
             juce::Colour text { juce::Colours::black };
+            juce::Colour secondary { juce::Colours::black };   // the header's text and icons: see `tblSecondaryOf`
             std::function<juce::String (int columnId)> iconFor;   // the icon's name, or "" for none; unset for a Table
 
-            juce::Colour shownText() const  { return text.withMultipliedAlpha (tblSecondaryAlpha); }
+            juce::Colour shownText() const  { return secondary; }
 
             void drawTableHeaderBackground (juce::Graphics& g, juce::TableHeaderComponent& header) override
             {
@@ -461,7 +472,8 @@ namespace openui::render
             {
                 const auto text = findColour (juce::Label::textColourId);
                 headerLook.text = text;
-                pageLabel.setColour (juce::Label::textColourId, text.withMultipliedAlpha (tblSecondaryAlpha));
+                headerLook.secondary = tblSecondaryOf (*this, text);
+                pageLabel.setColour (juce::Label::textColourId, headerLook.secondary);
             }
 
             //==================================================================

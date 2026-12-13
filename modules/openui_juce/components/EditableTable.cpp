@@ -337,7 +337,11 @@ namespace openui::render
 
         private:
             //==================================================================
-            void applyColours()  { headerLook.text = findColour (juce::Label::textColourId); }
+            void applyColours()
+            {
+                headerLook.text = findColour (juce::Label::textColourId);
+                headerLook.secondary = tblSecondaryOf (*this, headerLook.text);
+            }
 
             bool validCell (int row, int column) const
             {

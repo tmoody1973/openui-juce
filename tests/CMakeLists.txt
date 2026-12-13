@@ -106,6 +106,7 @@ target_sources(render_tests PRIVATE
     render_tests/ModalTests.cpp
     render_tests/ImageLoaderTests.cpp
     render_tests/ImageTests.cpp
+    render_tests/ThemeTests.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryWindow.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryCatalog.cpp
     fixture_runner/FixtureCase.cpp)

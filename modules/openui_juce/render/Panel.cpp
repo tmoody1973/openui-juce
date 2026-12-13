@@ -12,6 +12,19 @@ namespace openui::render
             jassert (library.has_value());   // the registry's own spec always parses
             return library.value_or (lang::Library{});
         }
+
+        /** Clears `look` from every descendant of `root` that holds it explicitly. Called on one that only inherits it, `setLookAndFeel
+            (nullptr)` changes nothing and sends nothing (juce_Component.cpp L2257), so the walk touches only the holders. */
+        void panelClearLookBelow (juce::Component& root, const juce::LookAndFeel& look)
+        {
+            for (auto* child : root.getChildren())
+            {
+                if (&child->getLookAndFeel() == &look)
+                    child->setLookAndFeel (nullptr);
+
+                panelClearLookBelow (*child, look);
+            }
+        }
     }
 
     Panel::Panel (const ComponentRegistry& registry, lang::FunctionMap functions, lang::ToolProvider& tools)
@@ -27,7 +40,7 @@ namespace openui::render
     {
         JUCE_ASSERT_MESSAGE_THREAD
 
-        setLookAndFeel (&lightLook);
+        setLookAndFeel (&lookFor (currentTheme));   // light by default (decision 008)
         addAndMakeVisible (viewport);
         addChildComponent (overlayHost);   // hidden until something is shown
         viewport.setScrollBarsShown (true, false);
@@ -57,6 +70,9 @@ namespace openui::render
         stopTimer();
         cancelPendingUpdate();
         setLookAndFeel (nullptr);   // JUCE: a look must outlive every component that uses it
+
+        for (auto* look : { &lightLook, &darkLook, &contrastLook })   // and a descendant may hold one explicitly
+            panelClearLookBelow (*this, *look);
         viewport.setViewedComponent (nullptr, false);   // the reconciler owns the root
     }
 
@@ -112,6 +128,36 @@ namespace openui::render
     {
         JUCE_ASSERT_MESSAGE_THREAD
         runtimeImpl->applyPersisted (saved);
+    }
+
+    void Panel::setTheme (theme::Theme newTheme)
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+
+        if (newTheme == currentTheme)
+            return;
+
+        panelClearLookBelow (*this, lookFor (currentTheme));   // none should hold it; any that does would stay on it
+        currentTheme = newTheme;
+        setLookAndFeel (&lookFor (newTheme));   // reaches every child: sendLookAndFeelChange, juce_Component.cpp L2272-2286
+    }
+
+    theme::Theme Panel::theme() const
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+        return currentTheme;
+    }
+
+    theme::OpenUILookAndFeel& Panel::lookFor (theme::Theme t)
+    {
+        switch (t)
+        {
+            case theme::Theme::dark:          return darkLook;
+            case theme::Theme::highContrast:  return contrastLook;
+            case theme::Theme::light:         break;
+        }
+
+        return lightLook;
     }
 
     bool Panel::isStreaming() const

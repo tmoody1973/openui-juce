@@ -1,0 +1,329 @@
+#include "FormTestHarness.h"
+
+using namespace openui;
+using namespace openui::formtest;
+
+// Task 0.1 (MOO-948): the theme tokens, the one OpenUILookAndFeel, themeOf and Panel::setTheme. Light and dark values are
+// the approved mockups'; the high-contrast set, the chart palette, the device kinds and the role tones are proposed
+// (m5-rulings.md Ruling 1) and are held here to the pass marks in the plan's Global Constraints.
+//
+// The M3 combo pop-up rule ("comboPopupStillParentedInWindow") already has a test: "popupsStayInTheWindow" in the
+// "EditableTable interaction" group, which asks the look a Select's ComboBox really uses. It is not duplicated here.
+
+namespace
+{
+    using theme::Theme;
+
+    constexpr std::array<Theme, 3> thAllThemes { Theme::light, Theme::dark, Theme::highContrast };
+
+    juce::String thName (Theme t)  { return theme::folderName (t); }
+
+    using ThNamed = std::pair<const char*, juce::Colour>;
+
+    struct ThPair
+    {
+        juce::String name;
+        juce::Colour fore, ground;
+    };
+
+    /** The three surfaces text sits on directly: the page, a panel or card, a field. */
+    std::vector<std::pair<const char*, juce::Colour>> thSurfaces (const theme::Tokens& t)
+    {
+        return { { "ground", t.ground }, { "panel", t.panel }, { "field", t.field } };
+    }
+
+    std::vector<std::pair<const char*, const theme::Tone*>> thTones (const theme::Tokens& t)
+    {
+        return { { "neutral", &t.neutral }, { "info", &t.info }, { "success", &t.success },
+                 { "warning", &t.warning }, { "danger", &t.danger }, { "inverted", &t.inverted } };
+    }
+
+    /** Collects every component under `root`, `root` included. */
+    void thCollect (juce::Component& root, std::vector<juce::Component*>& out)
+    {
+        out.push_back (&root);
+
+        for (auto* child : root.getChildren())
+            thCollect (*child, out);
+    }
+
+    /** Counts the look changes JUCE sends it. */
+    struct ThLookCounter final : juce::Component
+    {
+        int changes = 0;
+        void lookAndFeelChanged() override  { ++changes; }
+    };
+}
+
+struct ThemeTests : juce::UnitTest
+{
+    ThemeTests() : juce::UnitTest ("Theme", "render") {}
+
+    void expectAtLeast (double ratio, double floor, const juce::String& what)
+    {
+        expect (ratio >= floor, "contrast " + what + ": " + juce::String (ratio, 2) + " < " + juce::String (floor, 1));
+    }
+
+    void expectPairs (const std::vector<ThPair>& pairs, double floor, const juce::String& label)
+    {
+        for (const auto& p : pairs)
+            expectAtLeast (fmContrast (p.fore, p.ground), floor, label + " " + p.name);
+    }
+
+    void runTest() override
+    {
+        beginTest ("lightTokensMatchMockups: every light value is docs/mockups/light :root's");
+        {
+            const auto& t = theme::tokensFor (Theme::light);
+            const std::pair<const char*, std::pair<juce::Colour, juce::uint32>> values[] = {
+                { "ground", { t.ground, 0xffe8e4dc } },       { "panel", { t.panel, 0xfff4f1eb } },
+                { "field", { t.field, 0xfffbfaf7 } },         { "hairline", { t.hairline, 0xffcbc5ba } },
+                { "ink", { t.ink, 0xff1d1e20 } },             { "muted", { t.muted, 0xff5a564f } },
+                { "hint", { t.hint, 0xff6e6a62 } },           { "key", { t.key, 0xff2c2e31 } },
+                { "keyInk", { t.keyInk, 0xfff3efe8 } },       { "keyMuted", { t.keyMuted, 0xffb8b2a8 } },
+                { "functionKey", { t.functionKey, 0xffd8d3c9 } }, { "display", { t.display, 0xff0f1011 } },
+                { "displayInk", { t.displayInk, 0xfff3efe8 } }, { "displayDim", { t.displayDim, 0xff9a958c } },
+                { "segOff", { t.segOff, 0xff232528 } },       { "dashedOutline", { t.dashedOutline, 0xffa8a196 } },
+                { "accent", { t.accent, 0xffff7a45 } },       { "meter", { t.meter, 0xff3ed6b5 } },
+            };
+
+            for (const auto& [name, v] : values)
+                expect (v.first == juce::Colour (v.second), juce::String ("light ") + name + " is " + v.first.toDisplayString (false)
+                                                              + ", not " + juce::Colour (v.second).toDisplayString (false));
+        }
+
+        beginTest ("darkTokensMatchMockups: the charcoal mockups' values");
+        {
+            const auto& t = theme::tokensFor (Theme::dark);
+            const std::pair<const char*, std::pair<juce::Colour, juce::uint32>> values[] = {
+                { "ground", { t.ground, 0xff121314 } },   { "panel", { t.panel, 0xff1b1d1f } },
+                { "ink", { t.ink, 0xfff3efe8 } },         { "accent", { t.accent, 0xffff7a45 } },
+                { "meter", { t.meter, 0xff3ed6b5 } },     { "hairline", { t.hairline, 0xff2a2d30 } },
+                { "border", { t.border, 0xff34383c } },   { "muted", { t.muted, 0xff9ba1a6 } },
+                { "secondaryInk", { t.secondaryInk, 0xffb4babf } },
+            };
+
+            for (const auto& [name, v] : values)
+                expect (v.first == juce::Colour (v.second), juce::String ("dark ") + name + " is " + v.first.toDisplayString (false)
+                                                             + ", not " + juce::Colour (v.second).toDisplayString (false));
+        }
+
+        beginTest ("highContrastPairsMeetPassMarks: text and icons 7:1, outlines and focus 4.5:1");
+        {
+            const auto& t = theme::tokensFor (Theme::highContrast);
+            std::vector<ThPair> text, outlines;
+
+            for (const auto& [surface, ground] : thSurfaces (t))
+            {
+                const auto on = [s = juce::String (surface)] (const juce::String& what) { return what + " on " + s; };
+
+                for (const auto& [name, colour] : std::initializer_list<ThNamed> { { "ink", t.ink }, { "secondary ink", t.secondaryInk },
+                                                    { "muted", t.muted }, { "hint", t.hint }, { "link", t.link } })
+                    text.push_back ({ on (name), colour, ground });
+
+                for (const auto& [name, tone] : thTones (t))
+                    if (tone != &t.inverted)   // inverted text is drawn only on its own fill
+                        text.push_back ({ on (juce::String (name) + " ink"), tone->ink, ground });
+
+                for (const auto& [name, colour] : std::initializer_list<ThNamed> { { "hairline", t.hairline }, { "border", t.border },
+                                                    { "dashed outline", t.dashedOutline }, { "focus", t.focus } })
+                    outlines.push_back ({ on (name), colour, ground });
+            }
+
+            for (const auto& [name, tone] : thTones (t))
+                text.push_back ({ (juce::String (name) + " ink on its fill"), tone->ink, tone->fill });
+
+            text.push_back ({ "key-ink on key", t.keyInk, t.key });
+            text.push_back ({ "key-muted on key", t.keyMuted, t.key });
+            text.push_back ({ "ink on function key", t.ink, t.functionKey });
+            text.push_back ({ "display-ink on display", t.displayInk, t.display });
+            text.push_back ({ "display-dim on display", t.displayDim, t.display });
+            text.push_back ({ "on-primary on primary", t.onPrimary, t.primary });
+            text.push_back ({ "on-primary on selection", t.onPrimary, t.selection });
+
+            for (const auto& [name, colour] : std::initializer_list<ThNamed> { { "code plain", t.codePlain }, { "code keyword", t.codeKeyword },
+                                                { "code string", t.codeString }, { "code comment", t.codeComment },
+                                                { "code number", t.codeNumber } })
+                text.push_back ({ (juce::String (name) + " on display"), colour, t.display });   // code sits on `display`
+
+            expectPairs (text, 7.0, "high contrast");
+            expectPairs (outlines, 4.5, "high contrast");
+            logMessage ("high contrast: " + juce::String ((int) text.size()) + " text pairs, " + juce::String ((int) outlines.size()) + " outline pairs");
+        }
+
+        beginTest ("highContrastFocusRingIsAtLeast2px");
+        {
+            expect (theme::tokensFor (Theme::highContrast).focusWidth >= 2.0f,
+                    "the focus ring is " + juce::String (theme::tokensFor (Theme::highContrast).focusWidth) + " px");
+        }
+
+        beginTest ("highContrastSeriesMarksAreDistinct: 11 different dash-and-marker pairs");
+        {
+            const auto& marks = theme::tokensFor (Theme::highContrast).seriesMarks;
+
+            for (size_t i = 0; i < marks.size(); ++i)
+                for (size_t j = i + 1; j < marks.size(); ++j)
+                    expect (marks[i].dash != marks[j].dash || marks[i].marker != marks[j].marker,
+                            "series " + juce::String ((int) i) + " and " + juce::String ((int) j) + " share a mark");
+
+            for (const auto th : { Theme::light, Theme::dark })
+                for (const auto& m : theme::tokensFor (th).seriesMarks)
+                    expect (m.dash.empty() && m.marker == theme::MarkerShape::circle, thName (th) + ": solid lines and round dots");
+        }
+
+        beginTest ("chartPaletteMeetsItsFloorInEveryTheme: 3:1 on the panel in light and dark, 4.5:1 in high contrast");
+        {
+            for (const auto th : thAllThemes)
+            {
+                const auto& t = theme::tokensFor (th);
+                const auto floor = th == Theme::highContrast ? 4.5 : 3.0;
+
+                for (size_t i = 0; i < t.chart.size(); ++i)
+                    expectAtLeast (fmContrast (t.chart[i], t.panel), floor, thName (th) + " chart " + juce::String ((int) i) + " on panel");
+
+                for (size_t i = 0; i < t.chart.size(); ++i)
+                    for (size_t j = i + 1; j < t.chart.size(); ++j)
+                        expect (t.chart[i] != t.chart[j], thName (th) + ": chart " + juce::String ((int) i) + " repeats " + juce::String ((int) j));
+            }
+        }
+
+        beginTest ("deviceKindsAreDistinct: pads, synth, effect and master differ in every theme");
+        {
+            for (const auto th : thAllThemes)
+            {
+                const auto& t = theme::tokensFor (th);
+                const std::array<juce::Colour, 4> kinds { t.devicePads, t.deviceSynth, t.deviceEffect, t.deviceMaster };
+
+                for (size_t i = 0; i < kinds.size(); ++i)
+                {
+                    expect (kinds[i] != t.accent, thName (th) + ": a device kind is the accent, which is kept for live or just changed");
+
+                    for (size_t j = i + 1; j < kinds.size(); ++j)
+                        expect (kinds[i] != kinds[j], thName (th) + ": device kinds " + juce::String ((int) i) + " and " + juce::String ((int) j) + " match");
+                }
+            }
+        }
+
+        beginTest ("textRolesAre4point5to1: ink, muted, link and tone inks on their grounds, in every theme");
+        {
+            for (const auto th : thAllThemes)
+            {
+                const auto& t = theme::tokensFor (th);
+                std::vector<ThPair> pairs;
+
+                for (const auto& [surface, ground] : thSurfaces (t))
+                {
+                    const juce::String s (surface);
+                    pairs.push_back ({ ("ink on " + s), t.ink, ground });
+                    pairs.push_back ({ ("muted on " + s), t.muted, ground });
+                    pairs.push_back ({ ("link on " + s), t.link, ground });
+                }
+
+                for (const auto& [name, tone] : thTones (t))
+                    pairs.push_back ({ (juce::String (name) + " ink on its fill"), tone->ink, tone->fill });
+
+                pairs.push_back ({ "on-primary on primary", t.onPrimary, t.primary });
+                expectPairs (pairs, 4.5, thName (th));
+            }
+        }
+
+        beginTest ("cornersAndTypeAreTheSameInEveryTheme: 2, 3 and 4 px corners; the mockups' type sizes");
+        {
+            const auto& light = theme::tokensFor (Theme::light);
+            const auto eq = [] (float x, float y) { return juce::exactlyEqual (x, y); };
+            expect (eq (light.radiusSmall, 2.0f) && eq (light.radiusMedium, 3.0f) && eq (light.radiusLarge, 4.0f), "light corners are 2, 3 and 4 px");
+            const auto& ty = light.type;
+            expect (eq (ty.body.size, 14.0f) && eq (ty.tiny.size, 9.5f) && eq (ty.tiny.tracking, 1.1f) && ty.tiny.upper && ty.tiny.weight == 600
+                        && eq (ty.tag.size, 9.0f) && ty.tag.upper && ty.tag.weight == 700 && eq (ty.key.size, 12.0f) && ty.key.weight == 600
+                        && eq (ty.value.size, 11.0f) && ty.value.mono && eq (ty.step.size, 12.5f) && eq (ty.step.lineHeight, 1.45f)
+                        && eq (ty.mark.size, 16.0f) && ty.mark.weight == 700,
+                    "the type roles are the mockups'");
+
+            for (const auto th : { Theme::dark, Theme::highContrast })
+            {
+                const auto& t = theme::tokensFor (th);
+                expect (eq (t.radiusSmall, light.radiusSmall) && eq (t.radiusMedium, light.radiusMedium) && eq (t.radiusLarge, light.radiusLarge),
+                        thName (th) + " uses the light corners");
+                expect (eq (t.type.body.size, ty.body.size) && eq (t.type.tiny.size, ty.tiny.size) && eq (t.type.step.lineHeight, ty.step.lineHeight)
+                            && eq (t.type.mark.size, ty.mark.size),
+                        thName (th) + " uses the light type");
+            }
+
+            expect (theme::folderName (Theme::light) == "light" && theme::folderName (Theme::dark) == "dark"
+                        && theme::folderName (Theme::highContrast) == "contrast", "folder names");
+        }
+
+        beginTest ("themeOfFallsBackToLight: a component under no OpenUILookAndFeel reads the light tokens");
+        {
+            juce::Component bare;
+            expect (&theme::themeOf (bare) == &theme::tokensFor (Theme::light), "a bare component gets the light tokens");
+
+            theme::OpenUILookAndFeel dark (Theme::dark);
+            juce::Component parent, child;
+            parent.addChildComponent (child);
+            parent.setLookAndFeel (&dark);
+            expect (&theme::themeOf (child) == &theme::tokensFor (Theme::dark), "a child under the dark look reads dark");
+            expect (dark.findColour (juce::Label::textColourId) == theme::tokensFor (Theme::dark).ink, "the look's text colour is the dark ink");
+            expect (dark.findColour (juce::ResizableWindow::backgroundColourId) == theme::tokensFor (Theme::dark).panel,
+                    "the look's window colour is the dark panel");
+            parent.setLookAndFeel (nullptr);
+        }
+
+        beginTest ("defaultThemeIsLight: a new Panel is light");
+        {
+            FmHarness h;
+            expect (h.panel.theme() == Theme::light, "the Panel's theme is light");
+            expect (&theme::themeOf (h.panel) == &theme::tokensFor (Theme::light), "the Panel reads the light tokens");
+            expect (h.panel.findColour (juce::Label::textColourId) == theme::tokensFor (Theme::light).ink, "text is the light ink");
+        }
+
+        beginTest ("setThemeReachesEveryChild: a nested Stack sample, every component answers the new theme");
+        {
+            FmHarness h;
+            h.load ("root = Stack([row, b])\n"
+                    "row = Stack([t, inner], \"row\")\n"
+                    "inner = Stack([a, c])\n"
+                    "t = TextContent(\"Hello\")\n"
+                    "a = Button(\"one\")\n"
+                    "c = TextContent(\"Deep\")\n"
+                    "b = Button(\"two\")\n");
+
+            std::vector<juce::Component*> all;
+            thCollect (h.panel, all);
+            expect (all.size() > 8, "the sample built a tree: " + juce::String ((int) all.size()) + " components");
+
+            // A descendant that holds the Panel's light look explicitly must not stay on it after a switch.
+            auto* deep = h.at ("c");
+            expect (deep != nullptr, "the deep text was built");
+
+            if (deep != nullptr)
+                deep->setLookAndFeel (&h.panel.getLookAndFeel());
+
+            for (const auto target : { Theme::dark, Theme::highContrast, Theme::light, Theme::dark })
+            {
+                h.panel.setTheme (target);
+                expect (h.panel.theme() == target, "the Panel says " + thName (target));
+                std::vector<juce::Component*> now;
+                thCollect (h.panel, now);
+                int wrong = 0;
+
+                for (auto* c : now)
+                    if (&theme::themeOf (*c) != &theme::tokensFor (target))
+                        ++wrong;
+
+                expect (wrong == 0, juce::String (wrong) + " of " + juce::String ((int) now.size()) + " components do not answer " + thName (target));
+            }
+
+            ThLookCounter counter;
+            h.panel.addChildComponent (counter);
+            const auto before = counter.changes;
+            h.panel.setTheme (h.panel.theme());
+            expect (counter.changes == before, "setTheme with the current theme sends no look change");
+            h.panel.setTheme (Theme::light);
+            expect (counter.changes == before + 1, "a real switch sends exactly one: " + juce::String (counter.changes - before));
+            h.panel.removeChildComponent (&counter);
+        }
+    }
+};
+
+static ThemeTests themeTests;

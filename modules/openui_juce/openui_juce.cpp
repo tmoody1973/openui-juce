@@ -23,6 +23,7 @@
 #include "lang/Store.cpp"
 #include "lang/Runtime.cpp"
 #include "lang/Queries.cpp"
+#include "theme/Theme.cpp"
 #include "render/FormValidation.cpp"
 #include "render/ComponentRegistry.cpp"
 #include "render/Reconciler.cpp"

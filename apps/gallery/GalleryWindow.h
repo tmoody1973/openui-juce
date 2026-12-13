@@ -63,8 +63,8 @@ namespace openui::gallery
         } tools;
 
         std::unique_ptr<render::Panel> panel;
-        // The toolbar sits on the window's light ground, so its text takes the Panel's light scheme (PanelLook is
-        // LookAndFeel_V4 with getLightColourScheme()); the list, buttons and log keep the default dark look, on their own
+        // The toolbar sits on the window's light ground, so its text takes a light scheme (the stock
+        // LookAndFeel_V4 light one; the gallery's theme switch comes later in M5); the list, buttons and log keep the default dark look, on their own
         // dark fills. Declared before the controls that use it, so it outlives them.
         juce::LookAndFeel_V4 toolbarLook { juce::LookAndFeel_V4::getLightColourScheme() };
         juce::Label speedLabel;

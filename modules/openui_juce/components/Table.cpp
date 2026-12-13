@@ -13,7 +13,7 @@
 // MIXED `data`. A list may hold plain values and component elements side by side (`Col("Edit", @Each(rows, "t", Button(..)))`
 // is all components; a hand-written list can mix). The reconciler delivers a slot's list to setSlotChildren as the COMPONENTS
 // ONLY, in written order, with no word of the plain values between them, and it strips a slot prop out of the props, so a
-// Col could not tell which row a child belongs to. `ComponentDef::slotValuesInProps` (set for Col) leaves the raw `data`
+// Col could not tell which row a child belongs to. `ComponentDef::slotValuesKeepPositions` (set for Col) leaves the raw `data`
 // list in the props as well, and mounts one entry per TOP-LEVEL component element of `data`, in written order, null where
 // the reconciler refused one (a second reference to the same statement renders only once): the k-th entry is the k-th
 // component element, so no row shifts. A nested list is not flattened: it is not a component, and its cell shows the list as
@@ -88,7 +88,7 @@ namespace openui::render
                 kids.clear();
 
                 for (auto* c : children)
-                    kids.emplace_back (c);   // nulls stay: kids[k] is the k-th component element of `data` (slotValuesInProps)
+                    kids.emplace_back (c);   // nulls stay: kids[k] is the k-th component element of `data` (slotValuesKeepPositions)
 
                 tellTable();
             }
@@ -289,22 +289,11 @@ namespace openui::render
 
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : cols)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
+                remountSlot (*this, cols, children);
 
-                cols.clear();
-
-                for (auto* c : children)
-                {
-                    if (c == nullptr)
-                        continue;
-
-                    if (c->getParentComponent() != this)
-                        addChildComponent (c);   // a Col draws nothing; it is a child only so that it can tell its parent
-
-                    cols.emplace_back (c);
-                }
+                for (auto& c : cols)   // a Col draws nothing; it is a child only so that it can tell its parent: keep it hidden
+                    if (c != nullptr)
+                        c->setVisible (false);
 
                 refreshAll();
             }
@@ -581,7 +570,7 @@ namespace openui::render
         registry.add (standardComponent ("Table", { "columns" }, [] { return std::make_unique<TblTable>(); }));
 
         auto col = standardComponent ("Col", { "data" }, [] { return std::make_unique<TblCol>(); });
-        col.slotValuesInProps = true;   // see MIXED `data` above
+        col.slotValuesKeepPositions = true;   // see MIXED `data` above
         registry.add (std::move (col));
     }
 }

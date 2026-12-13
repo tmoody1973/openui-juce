@@ -180,3 +180,28 @@ place. Chart height 180 is read from the same field by the chart components (Tra
 **Cost if wrong.** A Text nested in a Stack inside a composite body is `xs` too, where the reference leaves it at its own size.
 Limiting it to direct children means the reconciler clears `cardSlot` for the grandchildren of a slot's children: one line in
 `Reconciler.cpp` and the test `cardSlotReachesEveryDescendant` flips.
+
+## Ruling 11: one "write after the pass" helper, two timings kept (Task 0.6)
+
+**Decided.** `render::afterPass (owner, write)` (RenderedComponent.h) queues `write` with `MessageManager::callAsync` and skips
+it when `owner` is gone by then. Three callers moved onto it: Modal's held `$var = false` write, EditableTable's held save and
+Callout's held dismissal. `Runtime::settleCarries` stays as it is.
+
+When each write ran before this task:
+
+| Caller | Before | Now |
+| --- | --- | --- |
+| Modal `queueClosedWrite` | `callAsync`, next message-loop turn, SafePointer guard | `afterPass`, same turn, same guard |
+| EditableTable held save | `callAsync`, next message-loop turn, SafePointer guard | `afterPass`, same turn, same guard |
+| Callout held dismissal (statement closed) | `Timer` at 1 ms, so a loop turn at least 1 ms later | `afterPass`, the next loop turn (at most 1 ms sooner) |
+| Callout dismissal after N ms | `Timer`, N ms | unchanged: a real delay is not a write after the pass |
+| `Runtime::settleCarries` (Panel, after a pass) | same call stack, straight after the reconcile pass returns | unchanged |
+
+**Why.** The first three are the same thing written three ways (a deferred write that must not touch a destroyed owner). The
+fourth must run in the Panel's own stack so that the dirty mark it sets is seen by the pass that follows; a deferred write
+would let one more frame show the old value, and it belongs to the Runtime, which owns no component to guard against. So there
+are two mechanisms, not one: deferred and guarded (`afterPass`), and immediate (`settleCarries`).
+
+**Cost if wrong.** The Callout write now runs up to 1 ms earlier than the timer did. If a test or host ever needs the old gap, the
+Callout can start a 1 ms `Timer` again in `countdown`; nothing else depends on it. Folding `settleCarries` into `afterPass` would
+add a frame of lag to carried field values (the Stillness group would show it).

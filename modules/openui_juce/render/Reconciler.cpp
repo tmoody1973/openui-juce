@@ -198,8 +198,13 @@ namespace openui::render
             else its `name` prop (the field's name), else its statement name. */
         juce::String reconcilerTitle (const lang::ComponentValue& c, const juce::var& props, const RenderContext& ctx)
         {
-            if (props["label"].isString() && props["label"].toString().isNotEmpty())
-                return props["label"].toString();
+            const auto& label = props["label"];
+
+            if (label.isString() && label.toString().isNotEmpty())
+                return label.toString();
+
+            if (label.isInt() || label.isInt64() || label.isDouble())   // a number is a label too: 5 titles "5" (toJsString, not juce's "5.0")
+                return lang::toJsString (label);
 
             // A picture (Image, ImageBlock, ImageText, ImageTextLarge): its alt, else the caption beside it (design 6.4).
             if (props["alt"].isString() && props["alt"].toString().isNotEmpty())
@@ -356,8 +361,8 @@ namespace openui::render
 
         entry.order = pass.order++;
         auto* control = entry.control.get();
-        const bool slotValuesInProps = def != nullptr && (def->slotValuesInProps || def->seesSlotValues);
-        auto props = reconcilerResolveProps (*c, slotValuesInProps ? juce::StringArray() : slots, pass.store);
+        const bool leavesSlotValues = def != nullptr && (def->slotValuesKeepPositions || def->slotValuesForUpdates);
+        auto props = reconcilerResolveProps (*c, leavesSlotValues ? juce::StringArray() : slots, pass.store);
         control->setExplicitFocusOrder (entry.order + 1);   // tab order is the visit order (design 6.14); 0 would mean "none"
 
         // m3-rulings.md Ruling 24: its own statement is the one whose expression wrote the component (ComponentValue::statementId), not the
@@ -366,7 +371,8 @@ namespace openui::render
         ownCtx.statementOpen = ctx.runtime != nullptr && ctx.runtime->isStatementOpen (c->statementId);
 
         const bool contextChanged = entry.seenOpen != ownCtx.statementOpen || entry.seenStreaming != ctx.streaming || entry.seenForm != ctx.formName
-                                    || entry.seenValidation != ctx.validation || entry.seenCardSlot != ctx.cardSlot;   // m3-rulings.md Ruling 10
+                                    || entry.seenValidation != ctx.validation   // m3-rulings.md Ruling 10
+                                    || entry.seenCardSlot != ctx.cardSlot;      // m5-rulings.md Ruling 10
 
         if (built || contextChanged || ! reconcilerSameProps (props, entry.last))
         {
@@ -400,7 +406,7 @@ namespace openui::render
                 const auto sources = c->slotSourceIndex.find (prop);
                 mountValue (pass, c->getProperty (juce::Identifier (prop)), addr + "/" + prop, slotCtx, children,
                             sources != c->slotSourceIndex.end() ? &sources->second : nullptr,
-                            def != nullptr && def->slotValuesInProps);
+                            def != nullptr && def->slotValuesKeepPositions);
             }
 
             // `entry` stays valid: std::map never moves its nodes on insert.
@@ -417,9 +423,21 @@ namespace openui::render
     void Reconciler::mountValue (Pass& pass, const juce::var& value, const juce::String& base, const RenderContext& ctx,
                                  std::vector<juce::Component*>& out, const std::vector<int>* sourceIndexes, bool keepPositions)
     {
-        // keepPositions (ComponentDef::slotValuesInProps): one entry per component element at the top level of the list, in
+        // keepPositions (ComponentDef::slotValuesKeepPositions): one entry per component element at the top level of the list, in
         // written order, a null where visit refused it (a second reference to a named statement); nested lists are not
         // flattened and are no components. The owner can then line its k-th entry up with its k-th component element.
+        //
+        // One address for both branches: the written index (m3-rulings.md Ruling 9), then the two-unnamed-siblings rule.
+        const auto addressOf = [&] (const lang::ComponentValue* c, int index, int position)
+        {
+            auto address = base + "/" + juce::String (index);
+
+            if (c != nullptr && c->name.isEmpty() && pass.next.count (address) > 0)
+                address << "~" << position;   // two unnamed siblings at one index (`@Each([0, 0], "x", a[x])`): both render
+
+            return address;
+        };
+
         if (keepPositions)
         {
             if (const auto* items = value.getArray())
@@ -431,13 +449,7 @@ namespace openui::render
                     if (c == nullptr)
                         continue;
 
-                    // The address is the one the general path below gives (m3-rulings.md Ruling 9, then the two-unnamed-siblings rule).
-                    auto address = base + "/" + juce::String (c->sourceIndex >= 0 ? c->sourceIndex : i);
-
-                    if (c->name.isEmpty() && pass.next.count (address) > 0)
-                        address << "~" << i;
-
-                    out.push_back (visit (pass, items->getReference (i), address, ctx));
+                    out.push_back (visit (pass, items->getReference (i), addressOf (c, c->sourceIndex >= 0 ? c->sourceIndex : i, i), ctx));
                 }
             }
             else if (lang::asComponent (value) != nullptr)
@@ -458,11 +470,7 @@ namespace openui::render
                 // m3-rulings.md Ruling 9: the owner's record of the written index, else the item's own, else its position.
                 const auto index = sourceIndexes != nullptr && (size_t) i < sourceIndexes->size() ? (*sourceIndexes)[(size_t) i]
                                  : c != nullptr && c->sourceIndex >= 0 ? c->sourceIndex : i;
-                auto address = base + "/" + juce::String (index);
-
-                // Two unnamed siblings at one index (`@Each([0, 0], "x", a[x])`): both render.
-                if (c != nullptr && c->name.isEmpty() && pass.next.count (address) > 0)
-                    address << "~" << i;
+                const auto address = addressOf (c, index, i);
 
                 if (item.isArray())
                     mountValue (pass, item, address, ctx, out, nullptr);

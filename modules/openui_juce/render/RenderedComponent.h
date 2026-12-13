@@ -70,6 +70,20 @@ namespace openui::render
                                              // either member may become null at any time (R11 rule 5): check before use
     };
 
+    /** Runs `write` once, on the message thread, in the next turn of the message loop: after the reconcile pass that is
+        running now (or the update() that asked) has returned, never inside it. Skipped when `owner` has been destroyed by
+        then (a pass may delete it, or the host may delete the Panel). The one way a component writes state "after the pass"
+        (m5-rulings.md Ruling 11); `write` captures `this` freely, because the owner's death cancels it. Copy what the write
+        needs before calling anything that may delete the Panel: nothing of the owner is touched after such a call. */
+    inline void afterPass (juce::Component& owner, std::function<void()> write)
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<juce::Component> (&owner), job = std::move (write)]
+        {
+            if (safe != nullptr)
+                job();
+        });
+    }
+
     /** The one interface every native control implements (R11). The reconciler owns the instance
         for a statement's lifetime and calls `update` on every re-parse, so `update` must change
         properties in place and never rebuild children, move focus or reset typed text (R10). */
@@ -125,9 +139,20 @@ namespace openui::render
             lays out these children itself. */
         virtual void setSlotChildren (const juce::String& /*slot*/, const std::vector<juce::Component*>& children)
         {
+            remountSlot (*this, mounted, children);
+            resized();
+        }
+
+        /** The body of the default setSlotChildren, for a component that mounts a slot itself but follows the same rules:
+            a child in `mounted` that is not in `children` is removed from `parent` (not deleted: the reconciler owns it);
+            a child not yet in `parent` is added and shown, in order; null entries are skipped; `mounted` is left holding
+            exactly the non-null `children`. It does not lay anything out: the caller does. */
+        static void remountSlot (juce::Component& parent, std::vector<juce::Component::SafePointer<juce::Component>>& mounted,
+                                 const std::vector<juce::Component*>& children)
+        {
             for (auto& old : mounted)
                 if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                    removeChildComponent (old.getComponent());
+                    parent.removeChildComponent (old.getComponent());
 
             mounted.clear();
 
@@ -136,13 +161,11 @@ namespace openui::render
                 if (child == nullptr)
                     continue;
 
-                if (child->getParentComponent() != this)
-                    addAndMakeVisible (child);
+                if (child->getParentComponent() != &parent)
+                    parent.addAndMakeVisible (child);
 
                 mounted.emplace_back (child);
             }
-
-            resized();
         }
 
         /** The accessible title (design 6.14), set here and on every focusable widget inside that is not

@@ -214,16 +214,27 @@ namespace openui::render
                     armed = true;
                     startTimer (dismissMs);
                 }
-                else if (pending && ! statementOpen)
+                else if (pending && ! statementOpen && ! std::exchange (writeQueued, true))
                 {
-                    startTimer (1);   // the statement closed: the held dismissal is written from the timer, not from update()
+                    // the statement closed: the held dismissal is written after the pass, not from update()
+                    afterPass (*this, [this]
+                    {
+                        writeQueued = false;
+
+                        if (pending)   // countdown (false) may have cancelled it meanwhile
+                            dismiss();
+                    });
                 }
             }
 
             void timerCallback() override
             {
                 stopTimer();
+                dismiss();
+            }
 
+            void dismiss()
+            {
                 if (statementOpen)
                 {
                     pending = true;   // R11 rule 2: not under a half-written binding; update() will start the write on close
@@ -243,7 +254,7 @@ namespace openui::render
             lang::Runtime* runtime = nullptr;
             juce::String boundVar;
             int dismissMs = cdDefaultDismissMs;
-            bool shown = true, armed = false, pending = false, statementOpen = false;
+            bool shown = true, armed = false, pending = false, statementOpen = false, writeQueued = false;
         };
 
         class CdTextCallout final : public CdBanner

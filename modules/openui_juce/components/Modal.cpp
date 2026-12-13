@@ -274,11 +274,7 @@ namespace openui::render
                 if (std::exchange (writeQueued, true))
                     return;
 
-                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MdModal> (this)]
-                {
-                    if (safe != nullptr)
-                        safe->releaseHeldClose();
-                });
+                afterPass (*this, [this] { releaseHeldClose(); });
             }
 
             void releaseHeldClose()

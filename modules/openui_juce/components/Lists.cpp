@@ -12,7 +12,7 @@
 // settles all rows again. The indicator is 40 x 40 (small 36) with a subtitle anywhere in the block, else 24 x 24 (small 20).
 // The `number` variant writes index + 1 in it; the `image` variant leaves it empty: the picture itself needs the image
 // cache of the Image task, so until then the indicator box is what an image row shows (design 6.1: an item with no image
-// shows the box too). Only an item with an `action` is clickable: a click runs `runtime->trigger (title, "", action)`, the
+// shows the box too). Only an item with an `action` is clickable, and not while a reply streams (a Button is disabled then too): a click runs `runtime->trigger (title, "", action)`, the
 // path a Button takes, with the item's title as the label; the row then gets a chevron, the optional `actionLabel`, a
 // hover tint and a 1 px divider (not under the last row). Enter and Space also run the action: the reference has
 // `role=button` and `tabIndex 0` but no key handler, a gap this renderer does not copy (accessibility basics).
@@ -75,23 +75,7 @@ namespace openui::render
         public:
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : mounted)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
-
-                mounted.clear();
-
-                for (auto* child : children)
-                {
-                    if (child == nullptr)
-                        continue;
-
-                    if (child->getParentComponent() != this)
-                        addAndMakeVisible (child);
-
-                    mounted.emplace_back (child);
-                }
-
+                remountSlot (*this, mounted, children);
                 rowChanged();
             }
 
@@ -197,6 +181,7 @@ namespace openui::render
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
                 runtime = ctx.runtime;
+                streaming = ctx.streaming;   // as Button (applyContext): nothing runs while a reply streams, after end() it does
                 runs[0]->setText (lsText (p.props["title"]));
                 runs[1]->setText (lsText (p.props["subtitle"]));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -214,7 +199,7 @@ namespace openui::render
             void paint (juce::Graphics& g) override
             {
                 const auto size = (float) indicator();
-                const bool lit = hovered && clickable;
+                const bool lit = hovered && live();
                 auto box = juce::Rectangle<float> (0.0f, 0.0f, size, size);
 
                 if (lit)
@@ -265,13 +250,13 @@ namespace openui::render
 
             void mouseUp (const juce::MouseEvent& e) override
             {
-                if (clickable && ! e.mouseWasDraggedSinceMouseDown() && getLocalBounds().contains (e.getPosition()))
+                if (live() && ! e.mouseWasDraggedSinceMouseDown() && getLocalBounds().contains (e.getPosition()))
                     activate();
             }
 
             bool keyPressed (const juce::KeyPress& key) override
             {
-                if (clickable && (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey))
+                if (live() && (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey))
                 {
                     activate();
                     return true;
@@ -281,6 +266,10 @@ namespace openui::render
             }
 
         private:
+            /** Whether a click or Enter runs the action: it has one, and no reply is streaming. `clickable` alone still shapes the
+                row (chevron, padding, divider), so a row does not change size when the stream ends. */
+            bool live() const  { return clickable && ! streaming; }
+
             int indicator() const
             {
                 return (place.hasSubtitle ? lsBigIndicator : lsPlainIndicator)[place.small ? 1 : 0];
@@ -347,8 +336,8 @@ namespace openui::render
                     }
                 }
 
-                setMouseCursor (clickable ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
-                setWantsKeyboardFocus (clickable);
+                setMouseCursor (live() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+                setWantsKeyboardFocus (live());
                 repaint();
                 changed();
             }
@@ -371,7 +360,7 @@ namespace openui::render
             juce::var action;
             std::unique_ptr<juce::Drawable> chevron;
             juce::Colour chevronInk;   // what the chevron is tinted with now; the look's text colour, kept current
-            bool clickable = false, hovered = false;
+            bool clickable = false, hovered = false, streaming = false;
         };
 
         //======================================================================

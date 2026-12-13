@@ -73,7 +73,7 @@ namespace openui::render
 
     /** Display text for a value: the language's own ECMA ToString (null and void are empty). One helper for every
         label, title and field text, so 5 shows "5" (not juce's "5.0") and NaN, which juce::var::toString() would
-        cast to int (undefined, juce_String.cpp:2281), shows "NaN". m3-rulings.md Ruling 29. */
+        cast to int (undefined, juce_String.cpp:2281), shows "NaN". */
     inline juce::String fieldText (const juce::var& v)
     {
         return lang::toJsString (v);

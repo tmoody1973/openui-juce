@@ -127,7 +127,7 @@ namespace openui::render
                 if (wasOpen && ! statementOpen && saveHeld)
                 {
                     saveHeld = false;
-                    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EtTable> (this)] { if (safe != nullptr) safe->doSave(); });
+                    afterPass (*this, [this] { doSave(); });
                 }
             }
 

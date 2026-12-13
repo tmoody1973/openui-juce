@@ -108,6 +108,7 @@ target_sources(render_tests PRIVATE
     render_tests/DisclosureTests.cpp
     render_tests/CarouselTests.cpp
     render_tests/ModalTests.cpp
+    render_tests/CarryForwardM5Tests.cpp
     render_tests/ImageLoaderTests.cpp
     render_tests/ImageTests.cpp
     render_tests/ThemeTests.cpp

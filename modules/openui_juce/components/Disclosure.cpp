@@ -23,7 +23,7 @@
 // The active tab is local state (no `$variable`): the first tab by default. RULING (the reference wins over the brief):
 // WHILE A REPLY STREAMS and before the person has clicked or pressed a key on the strip, the active tab follows the tab
 // whose serialised content grew most recently. A TabItem measures its content as the JSON of lang::summarize (the
-// reconciler gives it the slot's value: ComponentDef::seesSlotValues); the first measure only records the size, so a
+// reconciler gives it the slot's value: ComponentDef::slotValuesForUpdates); the first measure only records the size, so a
 // full program, or every tab in one chunk, leaves the first tab active. Growth after the stream ends (a Query resolving,
 // an edit applied whole) never moves it. Which tab is active is held by identity, so a value still streaming in keeps it.
 //
@@ -188,23 +188,7 @@ namespace openui::render
 
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : items)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
-
-                items.clear();
-
-                for (auto* child : children)
-                {
-                    if (child == nullptr)
-                        continue;
-
-                    if (child->getParentComponent() != this)
-                        addChildComponent (child);   // hidden: settle() shows the active one
-
-                    items.emplace_back (child);
-                }
-
+                remountSlot (*this, items, children);   // shown on arrival; settle() hides all but the active one in this same call
                 settle();
             }
 
@@ -566,22 +550,7 @@ namespace openui::render
 
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : items)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
-
-                items.clear();
-
-                for (auto* child : children)
-                {
-                    if (child == nullptr)
-                        continue;
-
-                    if (child->getParentComponent() != this)
-                        addAndMakeVisible (child);
-
-                    items.emplace_back (child);
-                }
+                remountSlot (*this, items, children);
 
                 // The first item opens on mount; then the newest each time the count grows, until the person toggles one.
                 const auto list = shown();
@@ -698,7 +667,7 @@ namespace openui::render
     void registerDisclosureComponents (ComponentRegistry& registry)
     {
         auto tabItem = standardComponent ("TabItem", { "content" }, [] { return std::make_unique<DcTabItem>(); });
-        tabItem.seesSlotValues = true;   // it measures its content to follow the stream (see TABS above)
+        tabItem.slotValuesForUpdates = true;   // it measures its content to follow the stream (see TABS above)
 
         registry.add (standardComponent ("Tabs", { "items" }, [] { return std::make_unique<DcTabs>(); }));
         registry.add (std::move (tabItem));

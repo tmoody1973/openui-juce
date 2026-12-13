@@ -21,15 +21,18 @@ namespace openui::render
     struct OverlayHost::Scrim : juce::Component
     {
         std::function<void()> onDown;
-        void mouseDown (const juce::MouseEvent&) override  { if (onDown) onDown(); }
+        void mouseDown (const juce::MouseEvent&) override  { if (auto cb = onDown) cb(); }   // a copy: the callback destroys this
     };
 
-    OverlayHost::OverlayHost() : popoverScrim (std::make_unique<Scrim>())
+    OverlayHost::OverlayHost()
     {
-        popoverScrim->onDown = [this] { dismissPopover(); };
-        addChildComponent (*popoverScrim);
         setVisible (false);
         setFocusContainerType (FocusContainerType::keyboardFocusContainer);   // Tab stays inside (juce_Component.h:1411)
+    }
+
+    OverlayHost::~OverlayHost()
+    {
+        closePopover();   // stop listening: the anchor may outlive this host (the host dies before the Panel's components)
     }
 
     void OverlayHost::show (juce::Component& content, juce::Component* returnFocusTo, std::function<void()> onDismiss)
@@ -63,6 +66,7 @@ namespace openui::render
         toFront (false);   // above the viewport and the tooltip window, both siblings
 
         raisePopover();   // a popover stays above the new content
+        repaint();        // the dim appears even when the host was already up for a popover
 
         if (content.isShowing())   // grabKeyboardFocus does nothing off screen (juce_Component.cpp:3034)
             content.grabKeyboardFocus();
@@ -84,6 +88,7 @@ namespace openui::render
         onDismissCurrent = nullptr;
         removeChildComponent (&content);   // gives away the content's focus (juce_Component.cpp:1584-1595)
         setVisible (popover != nullptr);   // an open popover keeps the host (and its scrim) up
+        repaint();                         // removeChildComponent repaints only the child's area; the dim covers all
 
         if (back != nullptr && back->isShowing() && back->isEnabled() && back->getWantsKeyboardFocus())
             back->grabKeyboardFocus();
@@ -144,7 +149,9 @@ namespace openui::render
 
     void OverlayHost::resized()
     {
-        popoverScrim->setBounds (getLocalBounds());
+        if (popoverScrim != nullptr)
+            popoverScrim->setBounds (getLocalBounds());
+
         layoutPopover();
     }
 
@@ -188,7 +195,10 @@ namespace openui::render
         popoverAnchor = &anchor;
         anchor.addComponentListener (this);
         onDismissPopover = std::move (onDismiss);
-        popoverScrim->setVisible (true);
+        popoverScrim = std::make_unique<Scrim>();   // a child only while a popover is open: an idle host has no children
+        popoverScrim->onDown = [this] { dismissPopover(); };
+        popoverScrim->setBounds (getLocalBounds());
+        addAndMakeVisible (*popoverScrim);
         addAndMakeVisible (*popover);
         setVisible (true);
         toFront (false);
@@ -209,12 +219,12 @@ namespace openui::render
 
         popoverAnchor = nullptr;
         onDismissPopover = nullptr;
-        popoverScrim->setVisible (false);
 
         if (popover != nullptr)
             removeChildComponent (popover.get());
 
         popover.reset();
+        popoverScrim.reset();   // a Component's destructor removes it from the host
     }
 
     void OverlayHost::hidePopover()
@@ -244,5 +254,28 @@ namespace openui::render
     {
         if (&deleted == popoverAnchor.getComponent())
             dismissPopover();
+    }
+
+    void OverlayHost::componentMovedOrResized (juce::Component& moved, bool, bool)
+    {
+        if (&moved == popoverAnchor.getComponent())
+            layoutPopover();
+    }
+
+    void OverlayHost::componentVisibilityChanged (juce::Component& changed)
+    {
+        if (&changed == popoverAnchor.getComponent() && ! changed.isVisible())
+            dismissPopover();
+    }
+
+    void OverlayHost::componentParentHierarchyChanged (juce::Component& changed)
+    {
+        if (&changed != popoverAnchor.getComponent())
+            return;
+
+        if (changed.getParentComponent() == nullptr)
+            dismissPopover();   // taken out of the tree: nothing to hang from
+        else
+            layoutPopover();
     }
 }

@@ -158,6 +158,55 @@ struct PopoverTests : juce::UnitTest
             expectEquals (juce::Desktop::getInstance().getNumComponents(), before, "no OS window while open");
         }
 
+        beginTest ("panelDestroyedWithPopoverOpen: the anchor outliving the Panel is safe and calls nothing");
+        {
+            int dismissed = 0;
+            auto anchor = std::make_unique<juce::Component>();
+            anchor->setBounds (20, 20, 80, 24);
+            {
+                auto h = std::make_unique<FmHarness>();
+                auto content = std::make_unique<juce::Component>();
+                content->setSize (100, 80);
+                h->panel.overlay().showPopover (std::move (content), *anchor, [&dismissed] { ++dismissed; });
+            }
+            anchor.reset();   // use-after-free if the destroyed host still listened
+            expectEquals (dismissed, 0, "nothing called after the owner went");
+        }
+
+        beginTest ("popoverFollowsAnchor: a real move or resize repositions it; hiding the anchor dismisses it");
+        {
+            PopRig r;
+            auto* p = r.showPopover();
+            r.anchor->setBounds (40, 100, 80, 24);   // a real JUCE event, no manual resized()
+            expectEquals (p->getY(), 100 + 24 + 5, "followed the move");
+            expectEquals (p->getX(), 40, "and the x");
+            r.anchor->setSize (80, 40);
+            expectEquals (p->getY(), 100 + 40 + 5, "followed the resize");
+            r.anchor->setVisible (false);
+            expect (! r.h.panel.overlay().isPopoverShowing() && r.popDismissed == 1, "hidden anchor dismisses it");
+        }
+
+        beginTest ("dimFollowsModal: the host repaints when the Modal appears or goes while a popover stays");
+        {
+            PopRig r;
+            auto& host = r.h.panel.overlay();
+            host.setBufferedToImage (true);   // a stale picture then shows a missing repaint()
+            auto dimAt = [&host]
+            {
+                juce::Image img (juce::Image::ARGB, host.getWidth(), host.getHeight(), true);
+                juce::Graphics g (img);
+                host.paintEntireComponent (g, false);
+                return img.getPixelAt (host.getWidth() - 2, host.getHeight() - 2).getAlpha();
+            };
+            r.showPopover();
+            expectEquals ((int) dimAt(), 0, "popover alone does not dim");
+            r.showModal();
+            expect (dimAt() > 0, "a Modal shown under the popover dims");
+            host.hide (*r.modal);
+            expectEquals ((int) dimAt(), 0, "the dim is gone once the Modal is");
+            host.setBufferedToImage (false);
+        }
+
         beginTest ("themeSwitchKeepsPopoverAboveModal");
         {
             PopRig r;

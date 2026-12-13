@@ -18,7 +18,7 @@ namespace openui::render
     {
     public:
         OverlayHost();
-        ~OverlayHost() override = default;   // the content's owner holds this host by SafePointer
+        ~OverlayHost() override;   // the content's owner holds this host by SafePointer; ends any popover (it listens to its anchor)
 
         void show (juce::Component& content, juce::Component* returnFocusTo, std::function<void()> onDismiss);
         void hide (juce::Component& content);
@@ -52,6 +52,9 @@ namespace openui::render
     private:
         struct Scrim;
         void componentBeingDeleted (juce::Component&) override;
+        void componentMovedOrResized (juce::Component&, bool wasMoved, bool wasResized) override;
+        void componentVisibilityChanged (juce::Component&) override;
+        void componentParentHierarchyChanged (juce::Component&) override;
         void dismissPopover();
         void closePopover();
         void layoutPopover();

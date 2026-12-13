@@ -1,0 +1,13 @@
+#include "dsp_core.h"
+
+#include "params/Parameters.cpp"
+#include "pads/SampleStore.cpp"
+#include "pads/PadVoice.cpp"
+#include "pads/PadsDevice.cpp"
+#include "synth/SynthVoice.cpp"
+#include "synth/SynthDevice.cpp"
+#include "synth/SynthFilter.cpp"
+#include "fx/EqEngine.cpp"
+#include "fx/DelayEngine.cpp"
+#include "fx/DriveEngine.cpp"
+#include "fx/FxSlot.cpp"

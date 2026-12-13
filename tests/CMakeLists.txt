@@ -118,3 +118,54 @@ add_test(NAME render_tests COMMAND render_tests)
 
 # A JUCE assertion only logs in a test build; make any of them fail the test that logged it.
 set_tests_properties(lang_tests render_tests fixtures prefix_stream PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
+# dsp_core: the audio engine. Console app linking dsp_core only (no renderer, no GUI).
+juce_add_console_app(dsp_tests PRODUCT_NAME dsp_tests)
+target_compile_definitions(dsp_tests PRIVATE JUCE_STANDALONE_APPLICATION=1)
+target_sources(dsp_tests PRIVATE
+    dsp_tests/Main.cpp
+    dsp_tests/ParameterTests.cpp
+    dsp_tests/PadStoreTests.cpp
+    dsp_tests/PadVoiceTests.cpp
+    dsp_tests/LinearEnvelopeTests.cpp
+    dsp_tests/SynthTests.cpp
+    dsp_tests/FxSlotTests.cpp
+    dsp_tests/DriveLimiterTests.cpp)
+target_link_libraries(dsp_tests
+    PRIVATE
+        dsp_core
+        juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+add_test(NAME dsp_tests COMMAND dsp_tests)
+set_tests_properties(dsp_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
+# dsp_core/ is JUCE-GUI-free: no juce_gui*, juce_graphics or openui_juce include.
+add_test(NAME dsp_core_gui_free
+    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/dsp_core/cmake/CheckDspCoreGuiFree.cmake")
+set_tests_properties(dsp_core_gui_free PROPERTIES LABELS dsp_unit)
+
+# dsp_render: renders one scenario through one device for the Python measurements (tests/dsp).
+juce_add_console_app(dsp_render PRODUCT_NAME dsp_render)
+target_compile_definitions(dsp_render PRIVATE JUCE_STANDALONE_APPLICATION=1)
+target_sources(dsp_render PRIVATE dsp/render/RenderMain.cpp dsp/render/Scenario.cpp)
+target_include_directories(dsp_render PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(dsp_render
+    PRIVATE
+        dsp_core
+        juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+# Measurement tests. Each task appends its spec test IDs to DSP_MEASURE_IDS.
+# The venv is created once by hand (tests/dsp/README.md); without it a test is SKIPPED (77).
+set(DSP_PYTHON "${CMAKE_BINARY_DIR}/dsp-venv/bin/python" CACHE FILEPATH "Python with NumPy for the DSP measurements")
+set(DSP_MEASURE_IDS RUN0 RUN1 RUN_BLOCKED P10 P11 P12 P1 P2 P3 P4 P5 P6 P7 P8 P9 P13 S1 S2 S3 S4 S5 S6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 E14 E15 E16)
+foreach(id IN LISTS DSP_MEASURE_IDS)
+    add_test(NAME dsp_measure_${id}
+        COMMAND sh -c "test -x \"$0\" || exit 77; exec \"$0\" \"$@\"" "${DSP_PYTHON}"
+            "${CMAKE_SOURCE_DIR}/tests/dsp/run.py" ${id} --render $<TARGET_FILE:dsp_render>)
+    set_tests_properties(dsp_measure_${id} PROPERTIES LABELS dsp_measure SKIP_RETURN_CODE 77)
+endforeach()

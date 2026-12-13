@@ -1,0 +1,213 @@
+#include "Scenario.h"
+
+namespace dspcore
+{
+    namespace
+    {
+        /** Test device: leaves the buffer untouched. Proves the CLI plumbing is bit-exact. */
+        class ScenarioPassthrough final : public Device
+        {
+        public:
+            void prepare (double, int) override {}
+            void reset() noexcept override {}
+            void process (juce::AudioBuffer<float>&, const juce::MidiBuffer&) noexcept DSPCORE_NONBLOCKING override {}
+        };
+
+        /** Test device: writes the first note event's on/channel/velocity into the first samples
+            (on?1:0, channel/16, velocity/127) so a scenario's MIDI parsing can be measured. */
+        class ScenarioMidiProbe final : public Device
+        {
+        public:
+            void prepare (double, int) override {}
+            void reset() noexcept override {}
+            void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer& midi) noexcept DSPCORE_NONBLOCKING override
+            {
+                for (const auto meta : midi)
+                {
+                    const auto m = meta.getMessage();
+
+                    if (a.getNumChannels() > 0 && a.getNumSamples() >= 3 && m.isNoteOnOrOff())
+                    {
+                        a.setSample (0, 0, m.isNoteOn() ? 1.0f : 0.0f);
+                        a.setSample (0, 1, (float) m.getChannel() / 16.0f);
+                        a.setSample (0, 2, (float) m.getVelocity() / 127.0f);
+                        return;
+                    }
+                }
+            }
+        };
+
+        /** Test device: the 12-bit stage (spec 5 step 2) alone over the input. */
+        class ScenarioLofiQuantise final : public Device
+        {
+        public:
+            void prepare (double, int) override {}
+            void reset() noexcept override {}
+            void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer&) noexcept DSPCORE_NONBLOCKING override
+            {
+                for (int c = 0; c < a.getNumChannels(); ++c)
+                    for (int i = 0; i < a.getNumSamples(); ++i)
+                        a.setSample (c, i, quantise12 (a.getSample (c, i)));
+            }
+        };
+
+        /** Test device: the 26,040 Hz zero-order hold (spec 5 step 1) alone over the input. */
+        class ScenarioLofiRate final : public Device
+        {
+        public:
+            void prepare (double fs, int) override { for (auto& h : hold) h.prepare (fs); }
+            void reset() noexcept override { for (auto& h : hold) h.reset(); }
+            void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer&) noexcept DSPCORE_NONBLOCKING override
+            {
+                for (int c = 0; c < juce::jmin (2, a.getNumChannels()); ++c)
+                    for (int i = 0; i < a.getNumSamples(); ++i)
+                        a.setSample (c, i, hold[(size_t) c].process (a.getSample (c, i)));
+            }
+
+        private:
+            std::array<RateHold, 2> hold;
+        };
+
+        /** CLI kind "synth": the voices and the filter in series, as the graph chains them. */
+        class ScenarioSynthChain final : public Device
+        {
+        public:
+            explicit ScenarioSynthChain (const SynthRefs& r) : voices (r), filter (r) {}
+            void prepare (double fs, int block) override { voices.prepare (fs, block); filter.prepare (fs, block); }
+            void reset() noexcept override { voices.reset(); filter.reset(); }
+            void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer& midi) noexcept DSPCORE_NONBLOCKING override
+            {
+                voices.process (a, midi);
+                filter.process (a, midi);
+            }
+
+        private:
+            SynthDevice voices;
+            SynthFilter filter;
+        };
+
+        juce::var scenarioRead (const juce::File& file)
+        {
+            juce::var v;
+
+            if (! juce::JSON::parse (file.loadFileAsString(), v).wasOk() || ! v.isObject())
+                throw std::runtime_error ("cannot parse scenario " + file.getFullPathName().toStdString());
+
+            return v;
+        }
+
+        void scenarioReadObjectNumbers (const juce::var& v, std::vector<std::pair<juce::String, double>>& out)
+        {
+            if (auto* o = v.getDynamicObject())
+                for (auto& p : o->getProperties())
+                    out.emplace_back (p.name.toString(), (double) p.value);
+        }
+    }
+
+    Scenario parseScenario (const juce::File& file)
+    {
+        const auto v = scenarioRead (file);
+        Scenario s;
+
+        s.sampleRate = (double) v.getProperty ("sampleRate", s.sampleRate);
+        s.lengthSamples = (int) v.getProperty ("lengthSamples", 0);
+        s.device = v.getProperty ("device", {}).toString();
+        s.deviceIndex = (int) v.getProperty ("deviceIndex", 1);
+        s.input = v.getProperty ("input", {}).toString();
+        s.output = v.getProperty ("output", {}).toString();
+        s.report = v.getProperty ("report", {}).toString();
+
+        if (auto* sizes = v.getProperty ("blockSizes", {}).getArray())
+        {
+            s.blockSizes.clear();
+
+            for (auto& b : *sizes)
+                s.blockSizes.push_back (juce::jmax (1, (int) b));
+        }
+
+        scenarioReadObjectNumbers (v.getProperty ("params", {}), s.params);
+
+        if (auto* a = v.getProperty ("paramChanges", {}).getArray())
+            for (auto& c : *a)
+                s.paramChanges.push_back ({ (int) c["sample"], c["id"].toString(), (double) c["value"] });
+
+        if (auto* a = v.getProperty ("midi", {}).getArray())
+            for (auto& m : *a)
+            {
+                const MidiEvent d;
+                s.midi.push_back ({ (int) m.getProperty ("sample", d.sample), (int) m.getProperty ("channel", d.channel),
+                                    (int) m.getProperty ("note", d.note), (int) m.getProperty ("velocity", d.velocity),
+                                    (bool) m.getProperty ("on", d.on) });
+            }
+
+        if (auto* o = v.getProperty ("samples", {}).getDynamicObject())
+            for (auto& p : o->getProperties())
+                s.samples.emplace_back (p.name.toString(), p.value.toString());
+
+        if (auto* a = v.getProperty ("swaps", {}).getArray())
+            for (auto& w : *a)
+                s.swaps.push_back ({ (int) w.getProperty ("sample", 0), (int) w.getProperty ("pad", 1), w.getProperty ("path", {}).toString() });
+
+        if (auto* a = v.getProperty ("active", {}).getArray())
+            for (auto& n : *a)
+                s.active.add (n.toString());
+
+        const auto clock = v.getProperty ("hostClock", {});
+        s.hostBpm = (double) clock.getProperty ("bpm", s.hostBpm);
+        s.hostPpqStart = (double) clock.getProperty ("ppqStart", 0.0);
+        s.hostPlaying = (bool) clock.getProperty ("playing", false);
+        s.cap = (bool) v.getProperty ("cap", false);
+
+        if (s.output.isEmpty() || s.blockSizes.empty())
+            throw std::runtime_error ("scenario needs an output path and at least one block size");
+
+        return s;
+    }
+
+    std::unique_ptr<Device> makeDevice (const juce::String& kind, int index, const ParamRefs& refs, DeviceServices& services)
+    {
+        if (kind == "passthrough")
+            return std::make_unique<ScenarioPassthrough>();
+
+        if (kind == "midiprobe")
+            return std::make_unique<ScenarioMidiProbe>();
+
+        if (kind == "lofi_quantise")
+            return std::make_unique<ScenarioLofiQuantise>();
+
+        if (kind == "lofi_rate")
+            return std::make_unique<ScenarioLofiRate>();
+
+        if (kind == "pads" && services.samples != nullptr)
+            return std::make_unique<PadsDevice> (refs.pads, refs.pad, *services.samples);
+
+        if (kind == "fx")   // one effect slot (deviceIndex 1 to 8); engines come from the table of kinds
+        {
+            if (index < 1 || index > numFx)
+                throw std::runtime_error ("deviceIndex " + std::to_string (index) + " is out of range for \"fx\" (1 to " + std::to_string (numFx) + ")");
+
+            auto slot = std::make_unique<FxSlot> (refs.fx[(size_t) (index - 1)]);
+            slot->setBpm (services.bpm);
+            return slot;
+        }
+
+        const auto isSynthKind = kind == "synth" || kind == "synthvoices" || kind == "synthfilter";
+
+        if (isSynthKind && (index < 1 || index > numSynths))
+            throw std::runtime_error ("deviceIndex " + std::to_string (index) + " is out of range for \"" + kind.toStdString()
+                                      + "\" (1 to " + std::to_string (numSynths) + ")");
+
+        const auto synthIndex = index - 1;
+
+        if (kind == "synth")
+            return std::make_unique<ScenarioSynthChain> (refs.synth[(size_t) synthIndex]);
+
+        if (kind == "synthvoices")   // pre-filter output
+            return std::make_unique<SynthDevice> (refs.synth[(size_t) synthIndex]);
+
+        if (kind == "synthfilter")   // the filter alone over the scenario's input audio (S5)
+            return std::make_unique<SynthFilter> (refs.synth[(size_t) synthIndex]);
+
+        return nullptr;
+    }
+}

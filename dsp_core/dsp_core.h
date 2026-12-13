@@ -1,0 +1,55 @@
+/*******************************************************************************
+ The block below describes this module to JUCE's CMake API and the Projucer.
+
+ BEGIN_JUCE_MODULE_DECLARATION
+
+  ID:                 dsp_core
+  vendor:             openuijuce
+  version:            0.1.0
+  name:               Sixteen audio engine
+  description:        Pad voices, synths, effects, sequencer, master and analysis for Sixteen. No GUI code.
+  website:            https://github.com/thesysdev/openui
+  license:            AGPLv3
+  minimumCppStandard: 20
+
+  dependencies:       juce_dsp juce_audio_formats juce_audio_processors_headless
+
+ END_JUCE_MODULE_DECLARATION
+
+*******************************************************************************/
+
+#pragma once
+#define DSP_CORE_H_INCLUDED
+
+#include <juce_dsp/juce_dsp.h>
+#include <span>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+
+#include "Nonblocking.h"
+#include "Device.h"
+#include "common/LinearEnvelope.h"
+#include "params/ParamIds.h"
+#include "params/Parameters.h"
+#include "fx/FxEngine.h"
+#include "fx/FxMapping.h"
+#include "fx/EqEngine.h"
+#include "fx/CompressorEngine.h"
+#include "fx/DelayEngine.h"
+#include "fx/ReverbEngine.h"
+#include "fx/ChorusEngine.h"
+#include "fx/PhaserEngine.h"
+#include "fx/DriveEngine.h"
+#include "fx/LimiterEngine.h"
+#include "fx/FxKind.h"
+#include "fx/PassThrough.h"
+#include "fx/FxSlot.h"
+#include "pads/LoFi.h"
+#include "pads/SampleStore.h"
+#include "pads/PadVoice.h"
+#include "pads/PadsDevice.h"
+#include "synth/BlepOsc.h"
+#include "synth/SynthVoice.h"
+#include "synth/VoicePicker.h"
+#include "synth/SynthDevice.h"
+#include "synth/SynthFilter.h"

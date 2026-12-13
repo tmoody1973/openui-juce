@@ -1,8 +1,9 @@
 #pragma once
 
+#include <dsp_core/dsp_core.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-/** Sixteen's audio processor. Milestone 0: outputs silence and saves an empty state.
+/** Sixteen's audio processor. Declares every parameter (dsp_core) but still outputs silence.
     The same class is built as the instrument (JucePlugin_IsSynth == 1) and the effect. */
 class SixteenProcessor final : public juce::AudioProcessor
 {
@@ -36,8 +37,11 @@ public:
 
 private:
     static BusesProperties makeBuses();
+    static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);
 
     juce::ValueTree state { stateType };
+    dspcore::ParamRefs params {};   // declared before apvts: makeLayout fills it while apvts is built
+    juce::AudioProcessorValueTreeState apvts;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SixteenProcessor)
 };

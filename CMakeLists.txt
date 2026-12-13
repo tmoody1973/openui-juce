@@ -17,6 +17,7 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_module("${CMAKE_SOURCE_DIR}/modules/openui_juce")
+juce_add_module("${CMAKE_SOURCE_DIR}/dsp_core")
 
 add_subdirectory(apps/sixteen)
 add_subdirectory(apps/gallery)

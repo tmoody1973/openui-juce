@@ -30,6 +30,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
     target_link_libraries(${target}
         PRIVATE
             openui_juce
+            dsp_core
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags

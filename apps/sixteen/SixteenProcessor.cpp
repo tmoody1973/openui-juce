@@ -12,7 +12,18 @@ SixteenProcessor::BusesProperties SixteenProcessor::makeBuses()
     return buses;
 }
 
-SixteenProcessor::SixteenProcessor() : AudioProcessor (makeBuses()) {}
+juce::AudioProcessorValueTreeState::ParameterLayout SixteenProcessor::makeLayout (dspcore::ParamRefs& refsOut)
+{
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> all;
+    refsOut = dspcore::addParameters (all);
+    return { all.begin(), all.end() };
+}
+
+SixteenProcessor::SixteenProcessor()
+    : AudioProcessor (makeBuses()),
+      apvts (*this, nullptr, "Parameters", makeLayout (params))
+{
+}
 
 void SixteenProcessor::prepareToPlay (double, int) {}
 void SixteenProcessor::releaseResources() {}
@@ -42,16 +53,30 @@ juce::AudioProcessorEditor* SixteenProcessor::createEditor()
 
 void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    // Saved state is the existing tree with the parameters as a child. Task 12 owns the full format.
+    auto tree = state.createCopy();
+    tree.addChild (apvts.copyState(), -1, nullptr);
+
     juce::MemoryOutputStream stream (destData, false);
-    state.writeToStream (stream);
+    tree.writeToStream (stream);
 }
 
 void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     auto restored = juce::ValueTree::readFromData (data, (size_t) sizeInBytes);
 
-    if (restored.hasType (stateType))
-        state = restored;
+    if (! restored.hasType (stateType))
+        return;
+
+    auto parameters = restored.getChildWithName (apvts.state.getType());
+
+    if (parameters.isValid())
+    {
+        apvts.replaceState (parameters.createCopy());
+        restored.removeChild (parameters, nullptr);
+    }
+
+    state = restored;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

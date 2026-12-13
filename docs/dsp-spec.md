@@ -5,6 +5,56 @@ After sign-off this file is not edited to make a test pass.
 
 Signed off by: Tarik Moody  Date: 2026-12-11
 
+Amendment 1, 2026-12-13, Tarik's decision 016 (approved with `docs/plans/2026-12-13-m6-design.md`):
+`fx{n}_type` in 3.3 is a whole number from 0 to 63, so its stored position never shifts as kinds are added.
+E16's "every type" means every type with an engine built.
+
+Amendment 2, 2026-12-13, Tarik's decision (keep pad normalisation, decision 4): P13 in 7.2 swaps to the G7
+440 Hz sample instead of DC 0.25, because load normalisation makes DC 0.5 and DC 0.25 identical. The test
+now tells the voices apart by which sample they play, not by level.
+
+Amendment 3, 2026-12-13, Tarik's decision: the pad and synth envelopes are our own linear envelope, not
+`juce::ADSR`. `juce::ADSR` steps its level in single precision and drifts (a 500 ms decay at 192 kHz ends
+104 samples early), which cannot meet P5, P6 and S3's ±1 sample. The shape is unchanged: linear segments of
+exactly round(t × fs) samples; release runs from the current level to 0. No tolerance changed.
+
+Amendment 4, 2026-12-13, Tarik's decisions after the first synth measurements:
+- S2 (aliasing): saw and square use a longer band-limited step (a precomputed windowed-sinc BLEP table,
+  about 16 samples wide) instead of 2-sample PolyBLEP, which met −50 dBc only up to about note 63
+  (−39.7 dBc at note 84). The S2 pass mark (≤ −50 dBc, every note ≤ 84) is unchanged.
+- S5 (ladder): `dsp::LadderFilter` stays (decision 8). It has a 1.2 output gain and keeps a feedback of 0.1
+  at resonance 0, so the ideal-ladder numbers in S5 do not apply (measured −7.9 dB at fc, +0.27 dB at fc/8).
+  S5 now compares gain at fc/8, gain at fc and the 4fc → 8fc slope against an independent Python model of
+  that ladder, with S5's tolerances (±0.3 dB, ±1.5 dB, ±2 dB/oct). The model is written from the filter's
+  documented structure, not from our code: four matched-pole one-pole stages (pole a = e^(−2π fc / fs),
+  juce_LadderFilter.h:134) each with a two-tap numerator split 0.76923 / 0.23077 (juce_LadderFilter.cpp:136–137);
+  resonance 0 maps to 0.1 (h:135), multiplied by 4 in the global feedback loop (cpp:140), fed back from the
+  previous sample's output (one-sample delay); LPF24 input compensation 0.5 × that value (cpp:63); output gain
+  1.2; LPF24 tap.
+  Correction, 2026-12-13, approved by Tarik: the first version of this amendment described the stages as
+  "one-pole TPT" with undelayed feedback. That was the controller's error, not JUCE's design; it made the
+  model bend near Nyquist where the real filter does not. Tolerances unchanged.
+
+Amendment 5, 2026-12-13, Tarik's decision after the first effect measurements:
+- E3 (compressor curve): `dsp::Compressor` stays. Its peak detector (`dsp::BallisticsFilter`) settles below the
+  crest of a steady sine (about 0.28 dB for 1 kHz with attack 10 ms, release 1000 ms), so the output sits about
+  0.21 dB above the static curve. E3 now compares the output level per step against the static curve evaluated at
+  the level an independent Python model of that detector settles to (peak ballistics: one-pole attack/release on
+  |x|, coefficients exp(−2π·1000 / (t_ms · fs)), juce_BallisticsFilter.cpp:74 and :129; attack coefficient while |x| rises
+  above the held level, release otherwise, :105–109), written from that structure, not from
+  our code. Tolerance unchanged: ± 0.2 dB.
+
+Amendment 6, 2026-12-13, Tarik's decision: sine levels are peak, noise levels are RMS (stated at the start of section 7). This records what the generators and measurements already did; nothing changes.
+
+Amendment 7, 2026-12-13, Tarik's decisions after the first Drive measurements:
+- Drive runs at 8x (3 stages of `dsp::Oversampling`, same filter type, integer latency on) instead of 4x. At 4x
+  the 13th harmonic of a hard-driven 15 kHz tone (195 kHz) lies above the 96 kHz oversampled Nyquist and folds to
+  3 kHz inside the shaper (measured −54.2 dBFS; an independent model agrees). E14's pass mark (≤ −60 dBFS) is
+  unchanged. L_os at 8x is to be measured and recorded; it replaces the 4x value (6 samples).
+- G6 takes an optional top level: −60 to +18 dBFS by default (E3 unchanged), up to +24 dBFS for rows that say
+  "G6 up to +24" (E15, M1). The burst is built in the generator file, not in measurement code; the owner reviews
+  that diff before the fingerprints are refreshed.
+
 ## Decisions for the owner
 
 Each item is a judgement call made in this draft. Strike through or change any of them
@@ -35,12 +85,12 @@ before signing.
 9. **Synth parameter IDs are per oscillator** (`synth1_osc2_detune`). The brief's example
    `synth1_detune` changes to this. `synthN_level` is added because the rack mockup has
    it. Waveforms are saw, square and sine, as in the mockup. Triangle is dropped.
-10. **Synth oscillators are our own PolyBLEP code, not `dsp::Oscillator`.**
+10. **Synth oscillators are our own band-limited-step code (amendment 4), not `dsp::Oscillator`.**
     `dsp::Oscillator` reads a lookup table of a plain function, so its saw and square
     alias. Pass mark: aliasing ≤ −50 dBc.
 11. **MIDI routing uses channels.** With a single split, a bass synth could never play
     notes 36–51 (C2 to D#3), so the split applies to channel 1 only (see 2.2).
-12. **Drive uses 4x oversampling.** The plugin's reported latency changes when a slot
+12. **Drive uses 8x oversampling (amendment 7).** The plugin's reported latency changes when a slot
     becomes, or stops being, a drive. Pass mark for aliasing: −60 dBFS. Option: always
     report the latency, even when no drive is active.
 13. **Velocity curve.** Gain in dB = −36 × (1 − velocity/127).
@@ -190,8 +240,8 @@ sample read (4-point 3rd-order Hermite, rate = fileRate/fs × 2^(pitch/12))
   −6 dBFS at load. One sample may be at most 60 s long.
 - There are two voices per pad. A third hit steals that pad's oldest voice with a 3 ms
   linear fade.
-- The envelope is `juce::ADSR`, which has linear segments (juce_ADSR.h:181–213) and must
-  not change during playback (its own doc comment). Attack = `attack`, decay = `decay`,
+- The envelope is our own linear envelope (amendment 3): straight-line segments whose lengths
+  are exactly round(t × fs) samples, read at note-on, not changed during playback. Attack = `attack`, decay = `decay`,
   sustain = 0, release = 5 ms (used for choke and mute). When `decay` is at its maximum,
   sustain is 1 and the whole sample plays.
 - The filter is `dsp::StateVariableTPTFilter`, low-pass type. Its resonance is Q;
@@ -223,14 +273,14 @@ Velocity gain in dB = −36 × (1 − v/127). v = 127 gives 0 dB, v = 64 gives �
 Algorithm, per device:
 
 ```
-8 voices, each: osc1 + osc2 (PolyBLEP) × level ─► ×0.25 (−12 dB) ─► ADSR amp
+8 voices, each: osc1 + osc2 (BLEP) × level ─► ×0.25 (−12 dB) ─► ADSR amp
  Σ voices ─► [device "pre-filter" output] ─► dsp::LadderFilter (one stereo filter) ─► × synthN_level ─► out
 ```
 
-- Oscillators: sine is `std::sin` of phase. Saw and square use 2-sample PolyBLEP. Phase is
+- Oscillators: sine is `std::sin` of phase. Saw and square use a ~16-sample windowed-sinc BLEP table (amendment 4). Phase is
   kept in double. Frequency = 440 × 2^((note − 69)/12 + octave + detune/1200).
 - Waveform and octave are read at note-on. Detune is smoothed on held notes.
-- The amp envelope is `juce::ADSR`. Values are read at note-on (attack, decay, sustain)
+- The amp envelope is our own linear envelope (amendment 3), the same class the pads use. Values are read at note-on (attack, decay, sustain)
   and at note-off (release). A change while a note is held applies to the next note.
 - A ninth note steals the oldest voice with a 3 ms linear fade.
 - The filter is `dsp::LadderFilter`, enabled, drive 1.0, with modes LPF24, BPF24 and HPF24
@@ -267,7 +317,7 @@ Slot parameters:
 
 | ID | Name | Range | Unit | Default | Smoothing |
 | --- | --- | --- | --- | --- | --- |
-| `fx{n}_type` | Type | EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive, Limiter | – | EQ | 20 ms crossfade |
+| `fx{n}_type` | Type | integer 0 … 63; 0–7 = EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive, Limiter; 8–12 reserved for Ducker, Stutter, Tape stop, Bitcrusher, Auto-filter; 13–63 free. A value with no engine passes audio through. | – | 0 (EQ) | 20 ms crossfade |
 | `fx{n}_p1` … `fx{n}_p6` | (by type) | 0 … 1 (normalised) | shown in the type's unit | per type | 20 ms lin on the normalised value, then mapped |
 | `fx{n}_mix` | Mix | 0 … 100 | % | per type | `DryWetMixer::setRampLength` 20 ms (JUCE default is 50 ms, juce_DryWetMixer.h:134) |
 | `fx{n}_bypass` | Bypass | off/on | – | off | 10 ms crossfade |
@@ -371,7 +421,7 @@ Mix default: 50%.
 Mix default: 50%.
 
 #### 3.3.7 Drive
-y = tanh(g·x) × trim, run at 4x through `dsp::Oversampling` (2 stages,
+y = tanh(g·x) × trim, run at 8x through `dsp::Oversampling` (3 stages, amendment 7;
 `filterHalfBandPolyphaseIIR`, integer latency on; juce_Oversampling.h:66). After it comes an
 SVF low-pass for tone. L_os = `getLatencyInSamples()`, read at prepare. Its value is
 unconfirmed until measured. The slot reports L_os while its type is Drive, bypassed or not.
@@ -567,6 +617,8 @@ loader thread. Effect engines are prepared in `prepareToPlay`.
 
 ## 7. Reference signals and tolerances
 
+Levels: a sine's level in dBFS is its peak (a −6 dBFS sine peaks at 0.501; AES17 gives the same number). Noise levels are RMS and say so. Measured sine levels in section 7.2 are read the same way.
+
 ### 7.1 Generators
 
 The owner reviews this code once. It is then checked in with a SHA-256 of every output
@@ -580,7 +632,7 @@ NumPy and does not use JUCE.
 | G3 | Unit impulse: one sample of 1.0 (0 dBFS) at index 0, then silence |
 | G4 | White noise: PCG32 (seed 0x853c49e6748fea9b, stream 0xda3e39cb94b95bdb), uniform in [−1, 1), scaled to −18 dBFS RMS |
 | G5 | Pink noise: G4 through Paul Kellet's "refined" filter, scaled to −18 dBFS RMS |
-| G6 | 1 kHz sine bursts, −60 to +18 dBFS in 3 dB steps, 1 s each (500 ms settle, measure the last 500 ms) |
+| G6 | 1 kHz sine bursts, −60 to +18 dBFS in 3 dB steps (to +24 where a row says "up to +24", amendment 7), 1 s each (500 ms settle, measure the last 500 ms) |
 | G7 | Pad test samples (mono WAV, 48 kHz unless stated): DC 0.5 for 2 s; linear ramp −1 → +1 over 1 s; click (1.0 at index 0, 1 s long); 1 kHz sine at −6 dBFS for 5 s at 48 kHz and at 44.1 kHz; 440 Hz sine at −6 dBFS for 10 s |
 | G8 | EBU Tech 3341 sine cases, built from the document's definitions. The owner supplies the official EBU WAV set for the programme and true-peak cases. |
 | G9 | Silence, 10 s. Then G3 followed by 10 s of silence. |
@@ -604,7 +656,7 @@ Levels are dBFS. "±" is the pass tolerance. Rates: 44.1, 48, 96 and 192 kHz unl
 | P10 | Lo-fi quantiser (stage alone) | G7 ramp | output values | all multiples of 2⁻¹¹ exactly; none outside [−1, 2047/2048] |
 | P11 | Lo-fi rate (stage alone) | G7 ramp | run lengths of equal values | each run is floor or ceil of fs/26040 |
 | P12 | 26 s limit | load samples totalling 25.9 s, then a 0.2 s one | tool result; `$pads_seconds_left` | refused; 0.1 ± 0.05 s |
-| P13 | Sample swap while sounding | G7 DC 0.5 playing, swap to DC 0.25, hit again | voice outputs | old voice stays at 0.5 until it ends; new voice at 0.25; no step on the old voice |
+| P13 | Sample swap while sounding | G7 DC 0.5 playing, swap to G7 440 Hz, hit again | voice outputs | old voice stays at its constant level until it ends; new voice plays the 440 Hz sample; no step on the old voice |
 | S1 | Synth pitch | note 69 sine; octave −1; detune +7 | frequency | 440, 220, 440 × 2^(7/1200) ± 0.1 cent |
 | S2 | Synth aliasing (48 kHz) | saw and square at every note ≤ 84 | largest non-harmonic spur, 20 Hz–20 kHz | ≤ −50 dBc |
 | S3 | Synth envelope (unit) | ADSR 480/210/0.7/350 ms | samples per segment | each round(t × fs) ± 1; sustain 0.700 ± 0.001 |

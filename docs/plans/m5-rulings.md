@@ -251,3 +251,23 @@ recreates the caret on every look change (`TextEditor::lookAndFeelChanged`, juce
 pointer comparison passes there only because the allocator reuses the block. None of our components is rebuilt (`replaced` is 0;
 counts match). The test's claim is wider than the renderer can keep, which makes it a test defect; changing its expectation is
 the owner's call.
+
+## Ruling 14: the theme-switch identity check skips JUCE's recreated caret (Task 0.8 follow-up)
+
+**Decided.** In `Theme switch / setTheme1000TimesNoGrowth` (ThemeSwitchTests.cpp), every `juce::CaretComponent` is removed from both
+the before list and the after list before they are compared. A new check requires the number of carets removed before to equal the
+number removed after, so a caret that is lost or gained still fails. Every other check in the test is unchanged: `replaced`,
+`liveCount`, children, descendants, windows and the open Modal. No JUCE or renderer code changed.
+
+**Why.** `TextEditor::lookAndFeelChanged` does `caret.reset(); recreateCaret();` (juce_TextEditor.cpp:418-422), so the caret under
+each Input's `TextEditor` is a new object after any look change. That is JUCE's behaviour, not a rebuild by the renderer. Under the
+`asan` preset the new caret gets a different address and the "same object, same order" comparison failed on exactly that one entry;
+in the dev build the allocator handed the new caret the old address, so it passed by accident.
+
+**RED proof.** With a temporary line in `Panel::setTheme` that added one extra component on every second call (reverted, not
+committed), the dev build failed three checks in this test: "every component in the tree is the same object, in the same order",
+"the Panel has the same children" (expected 3, actual 503) and "and the same descendants" (expected 59, actual 559), while "no caret
+was lost or gained" still passed. So the check still catches a changed tree; it only ignores the JUCE caret.
+
+**Cost if wrong.** The test no longer watches JUCE-owned carets. If our code ever deleted or replaced a caret on purpose, only the
+count check would notice, and it would not notice a swap of one caret for another.

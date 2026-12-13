@@ -572,6 +572,17 @@ struct ThemeSwitchTests : juce::UnitTest
 
         std::vector<juce::Component*> everyComponent;   // all of them, not only the addressed ones: a child rebuilt on a look change shows here
         tsCollect<juce::Component> (&h.panel, everyComponent);
+        // JUCE deletes and recreates every TextEditor's caret on each look change (juce_TextEditor.cpp:418-422), so
+        // a CaretComponent is never the same object afterwards. Drop carets from both lists and compare their count.
+        const auto dropCarets = [] (std::vector<juce::Component*>& list)
+        {
+            const auto before = list.size();
+            list.erase (std::remove_if (list.begin(), list.end(),
+                                        [] (juce::Component* c) { return dynamic_cast<juce::CaretComponent*> (c) != nullptr; }),
+                        list.end());
+            return before - list.size();
+        };
+        const auto caretsBefore = dropCarets (everyComponent);
         const auto looks = theme::OpenUILookAndFeel::liveCount();
         const auto children = h.panel.getNumChildComponents();
         const auto descendants = tsCountDescendants (h.panel);
@@ -588,6 +599,7 @@ struct ThemeSwitchTests : juce::UnitTest
 
         std::vector<juce::Component*> after;
         tsCollect<juce::Component> (&h.panel, after);
+        expectEquals (dropCarets (after), caretsBefore, "no caret was lost or gained");
         expect (after == everyComponent, "every component in the tree is the same object, in the same order");
         expectEquals (theme::OpenUILookAndFeel::liveCount(), looks, "no look was made or lost");
         expectEquals (h.panel.getNumChildComponents(), children, "the Panel has the same children");

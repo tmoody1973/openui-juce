@@ -31,7 +31,10 @@ namespace dspcore
         juce::String input, output, report;
         juce::StringArray active;
         double hostBpm = 92.0, hostPpqStart = 0.0;
-        bool hostPlaying = false;
+        bool hostClock = false, hostPlaying = false;   // hostClock: the test host supplies ppq and BPM per block
+        std::vector<std::pair<int, std::vector<int>>> patterns;   // "patterns": {"<1-based pad>": [velocity per step]}
+        int outputFrom = 0;
+        int maxBlock = 0;     // prepare() block size; 0 = the largest of blockSizes (larger blocks test chunking)   // write the output WAV from this sample on (long renders, e.g. Q3)
         bool cap = false;   // the 26 s sample limit (spec 5); "samples" keys are 1-based pad numbers
     };
 

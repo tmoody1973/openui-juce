@@ -118,3 +118,6 @@ MEASUREMENTS.update(SYNTH_MEASUREMENTS)
 
 from lib.fx_measure import FX_MEASUREMENTS  # noqa: E402
 MEASUREMENTS.update(FX_MEASUREMENTS)
+
+from lib.seq_measure import SEQ_MEASUREMENTS  # noqa: E402
+MEASUREMENTS.update(SEQ_MEASUREMENTS)

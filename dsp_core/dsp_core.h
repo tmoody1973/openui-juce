@@ -23,6 +23,8 @@
 
 #include <juce_dsp/juce_dsp.h>
 #include <span>
+#include <optional>
+#include <atomic>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 
@@ -47,6 +49,9 @@
 #include "pads/LoFi.h"
 #include "pads/SampleStore.h"
 #include "pads/PadVoice.h"
+#include "seq/Swing.h"
+#include "seq/Clock.h"
+#include "seq/Sequencer.h"
 #include "pads/PadsDevice.h"
 #include "synth/BlepOsc.h"
 #include "synth/SynthVoice.h"

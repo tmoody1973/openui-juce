@@ -17,11 +17,12 @@ namespace dspcore
     };
 
     /** The 16 pads (spec 3.1): MIDI notes 36-51 on channels other than 2-4 play pads 1-16, one shot each.
+        The step sequencer and note repeat (spec 3.4) run inside it, sample-accurate with the MIDI.
         Audio-thread entry points are process() and trigger(). */
     class PadsDevice final : public Device
     {
     public:
-        PadsDevice (const PadsRefs& pads, const std::array<PadRefs, numPads>& pad, SampleStore& store);
+        PadsDevice (const PadsRefs& pads, const std::array<PadRefs, numPads>& pad, const SeqRefs& seqRefs, SampleStore& store);
 
         void prepare (double sampleRate, int maxBlock) override;
         void reset() noexcept override;
@@ -34,6 +35,10 @@ namespace dspcore
             All 0 in Milestone 6, so nothing is ever choked. */
         std::array<int, numPads> chokeGroup {};
 
+        /** Patterns (message thread: setPattern), the host clock (audio thread, before each process():
+            sequencer().clock().setHost) and currentBpm() (any thread). */
+        Sequencer& sequencer() noexcept { return seq; }
+
         // Inspection, for tests.
         int numActive (int pad) const noexcept;                     // voices still sounding, fading ones included
         bool anyReleasing (int pad) const noexcept;
@@ -41,6 +46,7 @@ namespace dspcore
 
     private:
         void processChunk (juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi, int offset, int count) noexcept DSPCORE_NONBLOCKING;
+        int renderUntil (juce::AudioBuffer<float>& audio, int from, int to, int offset) noexcept DSPCORE_NONBLOCKING;
         void renderRange (juce::AudioBuffer<float>& audio, int from, int to, int offset) noexcept DSPCORE_NONBLOCKING;
         void renderPad (int pad, juce::AudioBuffer<float>& audio, int from, int to, int offset) noexcept DSPCORE_NONBLOCKING;
         void handleMidi (const juce::MidiMessageMetadata& event) noexcept DSPCORE_NONBLOCKING;
@@ -54,6 +60,7 @@ namespace dspcore
         PadsRefs padsRefs;
         std::array<PadRefs, numPads> padRefs;
         SampleStore& store;
+        Sequencer seq;
         std::array<PadChannel, numPads> channels;
 
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> padsLevel;

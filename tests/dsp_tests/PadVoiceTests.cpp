@@ -44,7 +44,7 @@ namespace
         {
             refs = dspcore::addParameters (all);
             store.setAudioActive (true);
-            device = std::make_unique<PadsDevice> (refs.pads, refs.pad, store);
+            device = std::make_unique<PadsDevice> (refs.pads, refs.pad, refs.seq, store);
             device->prepare (padVoiceFs, 512);
             device->reset();
         }

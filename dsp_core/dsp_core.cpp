@@ -3,6 +3,8 @@
 #include "params/Parameters.cpp"
 #include "pads/SampleStore.cpp"
 #include "pads/PadVoice.cpp"
+#include "seq/Clock.cpp"
+#include "seq/Sequencer.cpp"
 #include "pads/PadsDevice.cpp"
 #include "synth/SynthVoice.cpp"
 #include "synth/SynthDevice.cpp"

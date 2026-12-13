@@ -15,4 +15,6 @@ One-time setup (needs the network once; tests never do):
 Without the venv the measurement tests report SKIPPED, not FAIL.
 
 Scenario keys: sampleRate, blockSizes (cycled), lengthSamples, device, deviceIndex, params (plain
-values), paramChanges, midi, samples, input, output, report, active, hostClock.
+values), paramChanges, midi, samples, input, output, report, active, hostClock ({bpm, ppqStart, playing}: the
+test host gives the pads sequencer ppq and BPM per block), patterns ({"<pad>": [velocity per step]}),
+outputFrom (write the WAV from this sample on), maxBlock (prepare's block size; default the largest block).

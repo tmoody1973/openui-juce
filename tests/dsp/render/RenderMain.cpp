@@ -45,7 +45,7 @@ namespace
         return mb;
     }
 
-    void renderWrite (const juce::File& out, const juce::AudioBuffer<float>& buf, double sampleRate)
+    void renderWrite (const juce::File& out, const juce::AudioBuffer<float>& buf, double sampleRate, int from)
     {
         out.deleteFile();
         juce::WavAudioFormat wav;
@@ -64,7 +64,8 @@ namespace
         if (w == nullptr)
             throw std::runtime_error ("cannot create WAV writer");
 
-        w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+        from = juce::jmin (from, buf.getNumSamples());
+        w->writeFromAudioSampleBuffer (buf, from, buf.getNumSamples() - from);
     }
 
     /** Loads the scenario's samples in file order ("samples": {"<1-based pad>": "<path>"}); one entry per load. */
@@ -101,6 +102,21 @@ namespace
         juce::File (s.report).replaceWithText (juce::JSON::toString (juce::var (o)));
     }
 
+    /** Gives the pads device its patterns ("patterns": 1-based pad -> velocities, missing steps 0). */
+    void renderSetPatterns (const Scenario& s, dspcore::PadsDevice& pads)
+    {
+        for (auto& [pad, steps] : s.patterns)
+        {
+            dspcore::Sequencer::Pattern p {};
+
+            for (size_t i = 0; i < juce::jmin (steps.size(), p.size()); ++i)
+                p[i] = (uint8_t) juce::jlimit (0, 127, steps[i]);
+
+            if (! pads.sequencer().setPattern (pad - 1, p))
+                throw std::runtime_error ("pattern for pad " + std::to_string (pad) + " refused");
+        }
+    }
+
     int renderRun (const juce::File& scenarioFile)
     {
         const auto s = dspcore::parseScenario (scenarioFile);
@@ -131,9 +147,14 @@ namespace
         if (s.device == "fx" && audio.getNumChannels() != 2)
             throw std::runtime_error ("the \"fx\" device needs stereo input; got " + std::to_string (audio.getNumChannels()) + " channel(s)");
 
-        const auto maxBlock = *std::max_element (s.blockSizes.begin(), s.blockSizes.end());
+        const auto maxBlock = s.maxBlock > 0 ? s.maxBlock : *std::max_element (s.blockSizes.begin(), s.blockSizes.end());
         device->prepare (s.sampleRate, maxBlock);
         device->reset();
+
+        auto* pads = dynamic_cast<dspcore::PadsDevice*> (device.get());
+
+        if (pads != nullptr)
+            renderSetPatterns (s, *pads);
 
         int pos = 0;
         size_t blockIndex = 0;
@@ -151,12 +172,16 @@ namespace
                 if (c.sample >= pos && c.sample < pos + len)
                     renderSetParam (all, c.id, c.value);
 
+            if (pads != nullptr && s.hostClock)   // the test host's playhead: ppq from the absolute sample position
+                pads->sequencer().clock().setHost (s.hostPpqStart + (double) pos * s.hostBpm / (60.0 * s.sampleRate),
+                                                   s.hostBpm, s.hostPlaying);
+
             juce::AudioBuffer<float> block (audio.getArrayOfWritePointers(), audio.getNumChannels(), pos, len);
             device->process (block, renderMidiFor (s, pos, len));
             pos += len;
         }
 
-        renderWrite (juce::File (s.output), audio, s.sampleRate);
+        renderWrite (juce::File (s.output), audio, s.sampleRate, s.outputFrom);
         renderWriteReport (s, device->latencySamples(), loads);
         return 0;
     }

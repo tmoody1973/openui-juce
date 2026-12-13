@@ -59,8 +59,8 @@ namespace dspcore
     }
 
     //==============================================================================
-    PadsDevice::PadsDevice (const PadsRefs& pads, const std::array<PadRefs, numPads>& pad, SampleStore& s)
-        : padsRefs (pads), padRefs (pad), store (s)
+    PadsDevice::PadsDevice (const PadsRefs& pads, const std::array<PadRefs, numPads>& pad, const SeqRefs& seqRefs, SampleStore& s)
+        : padsRefs (pads), padRefs (pad), store (s), seq (seqRefs)
     {
     }
 
@@ -90,12 +90,14 @@ namespace dspcore
                 ch.voices[v].prepare (sampleRate, maxBlock, store, v < 2 ? padsPlayReader (p, (int) v) : padsFadeReader (p));
         }
 
+        seq.prepare (sampleRate);
         store.setAudioActive (true);
         reset();
     }
 
     void PadsDevice::reset() noexcept
     {
+        seq.reset();
         padsLevel.setCurrentAndTargetValue (padsGain (padsRefs.level->get()));
         lofiMix.setCurrentAndTargetValue (padsRefs.lofi->get() ? 1.0f : 0.0f);
 
@@ -145,10 +147,12 @@ namespace dspcore
     void PadsDevice::process (juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi) noexcept DSPCORE_NONBLOCKING
     {
         audio.clear();
+        seq.beginBlock (audio.getNumSamples());
 
         for (int offset = 0; offset < audio.getNumSamples(); offset += blockCapacity)
             processChunk (audio, midi, offset, juce::jmin (blockCapacity, audio.getNumSamples() - offset));
 
+        seq.endBlock();
         store.audioBlockDone();
     }
 
@@ -176,12 +180,31 @@ namespace dspcore
             if (event.samplePosition >= offset + count)
                 break;
 
-            renderRange (audio, pos, event.samplePosition, offset);
+            pos = renderUntil (audio, pos, event.samplePosition, offset);
             handleMidi (event);
-            pos = event.samplePosition;
         }
 
-        renderRange (audio, pos, offset + count, offset);
+        renderUntil (audio, pos, offset + count, offset);
+    }
+
+    /** Renders [from, to), starting the sequencer's events in it at their samples. MIDI at `to` comes
+        before sequencer events at `to` (ruling 5): spec 2.2 "MIDI events are applied at their sample offset in
+        the block", and spec 3.4 note repeat fires "on every later grid line", so a press on a line's sample
+        does not also repeat there, and a release on it ends the hold before the line. */
+    int PadsDevice::renderUntil (juce::AudioBuffer<float>& audio, int from, int to, int offset) noexcept DSPCORE_NONBLOCKING
+    {
+        SeqEvent e;
+
+        while (seq.next (to, e))
+        {
+            const auto at = juce::jmax (from, e.sample);
+            renderRange (audio, from, at, offset);
+            trigger (e.pad, e.velocity);
+            from = at;
+        }
+
+        renderRange (audio, from, to, offset);
+        return to;
     }
 
     void PadsDevice::renderRange (juce::AudioBuffer<float>& audio, int from, int to, int offset) noexcept DSPCORE_NONBLOCKING
@@ -225,17 +248,25 @@ namespace dspcore
     //==============================================================================
     void PadsDevice::handleMidi (const juce::MidiMessageMetadata& event) noexcept DSPCORE_NONBLOCKING
     {
-        if (event.numBytes < 3 || (event.data[0] & 0xF0) != 0x90 || event.data[2] == 0)
+        const auto status = event.numBytes >= 3 ? event.data[0] & 0xF0 : 0;
+
+        if (status != 0x90 && status != 0x80)
             return;
 
         const auto channel = (event.data[0] & 0x0F) + 1;
         const auto pad = (int) event.data[1] - padsFirstNote;
 
-        if (channel >= 2 && channel <= 4)   // spec 2.2: channels 2-4 belong to synths 1-3
+        if ((channel >= 2 && channel <= 4) || pad < 0 || pad >= numPads)   // spec 2.2: channels 2-4 belong to synths 1-3
             return;
 
-        if (pad >= 0 && pad < numPads)
-            trigger (pad, event.data[2]);
+        if (status == 0x80 || event.data[2] == 0)   // note-off (or note-on at velocity 0) ends a hold
+        {
+            seq.release (pad);
+            return;
+        }
+
+        trigger (pad, event.data[2]);
+        seq.press (pad, event.data[2], event.samplePosition);   // spec 3.4 note repeat: the first hit plays at once
     }
 
     void PadsDevice::chokeOthers (int pad) noexcept DSPCORE_NONBLOCKING

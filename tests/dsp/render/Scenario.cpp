@@ -153,10 +153,25 @@ namespace dspcore
                 s.active.add (n.toString());
 
         const auto clock = v.getProperty ("hostClock", {});
+        s.hostClock = clock.isObject();
         s.hostBpm = (double) clock.getProperty ("bpm", s.hostBpm);
         s.hostPpqStart = (double) clock.getProperty ("ppqStart", 0.0);
         s.hostPlaying = (bool) clock.getProperty ("playing", false);
         s.cap = (bool) v.getProperty ("cap", false);
+        s.outputFrom = juce::jmax (0, (int) v.getProperty ("outputFrom", 0));
+        s.maxBlock = juce::jmax (0, (int) v.getProperty ("maxBlock", 0));
+
+        if (auto* o = v.getProperty ("patterns", {}).getDynamicObject())
+            for (auto& p : o->getProperties())
+            {
+                std::vector<int> steps;
+
+                if (auto* a = p.value.getArray())
+                    for (auto& x : *a)
+                        steps.push_back ((int) x);
+
+                s.patterns.emplace_back (p.name.toString().getIntValue(), std::move (steps));
+            }
 
         if (s.output.isEmpty() || s.blockSizes.empty())
             throw std::runtime_error ("scenario needs an output path and at least one block size");
@@ -179,7 +194,7 @@ namespace dspcore
             return std::make_unique<ScenarioLofiRate>();
 
         if (kind == "pads" && services.samples != nullptr)
-            return std::make_unique<PadsDevice> (refs.pads, refs.pad, *services.samples);
+            return std::make_unique<PadsDevice> (refs.pads, refs.pad, refs.seq, *services.samples);
 
         if (kind == "fx")   // one effect slot (deviceIndex 1 to 8); engines come from the table of kinds
         {

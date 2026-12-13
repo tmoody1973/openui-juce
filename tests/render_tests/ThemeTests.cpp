@@ -152,6 +152,15 @@ struct ThemeTests : juce::UnitTest
                 text.push_back ({ (juce::String (name) + " on code highlight"), colour, t.codeHighlight });   // and, selected, on the highlight (TextBlocks.cpp:205)
             }
 
+            // Design section 4: tone accents are "text and icons" (7:1), and the destructive button is onPrimary text on the
+            // danger fill.
+            for (const auto& [surface, ground] : thSurfaces (t))
+                for (const auto& [name, tone] : thTones (t))
+                    if (tone != &t.inverted)
+                        text.push_back ({ juce::String (name) + " accent on " + surface, tone->accent, ground });
+
+            text.push_back ({ "on-primary on danger fill", t.onPrimary, t.danger.accent });
+
             expectPairs (text, 7.0, "high contrast");
             expectPairs (outlines, 4.5, "high contrast");
             logMessage ("high contrast: " + juce::String ((int) text.size()) + " text pairs, " + juce::String ((int) outlines.size()) + " outline pairs");

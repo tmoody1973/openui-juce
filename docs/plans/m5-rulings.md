@@ -215,3 +215,39 @@ The brief's literal `Slider(label: 5)` form cannot reach the numeric-label branc
 **Why.** The reference has no streaming gate on ListItem at all (ListBlock passes onClick unconditionally). Dimming every row on each stream would flash whole lists, and `setEnabled(false)` would take focus from a focused row (R10).
 
 **Cost if wrong.** A user clicks a row that is still streaming and nothing happens, with no visual cue.
+
+## Ruling 13: the ASan use-after-free report is the M3 gate log; no new fix (Task 0.8)
+
+**Decided.** No code change. The heap-use-after-free in `Panel / nestedFlushIsOnePass` was recorded on Dec 12 at 11:04, about
+two hours before the Milestone 3 commit (7b1b471, 13:02), by a build whose line numbers match the pre-commit `Panel.cpp`
+(`flushForTesting` at line 135, the `reconcile` call at line 221). It is the bug that m3-rulings.md Ruling 29 fixed:
+`Panel::reconcileNow` (Panel.cpp:282-288) copies `root` and `entry` into a local `passTree`, so the pass holds its own reference
+to the tree. The in-pass writer is the test's `PanelProbe::update` hook calling `panel.setState ("$z", 1)` (PanelTests.cpp:322);
+`Runtime::setState` runs `refresh()` inline when no drain is running (Runtime.cpp:81-100, 215-225), which replaces
+`Runtime::evaluated`. A component writing a value back from `update()` is legitimate through the R11 API, so the pass, not each
+component, must survive it.
+
+Evidence:
+
+| Build | `--test "Panel"` under ASan, `halt_on_error=1` |
+| --- | --- |
+| HEAD 70a19da, as committed | 16 tests, 0 AddressSanitizer reports, 0 failures |
+| HEAD with the `passTree` copy removed (local experiment, reverted) | aborts: heap-use-after-free in `Reconciler::mountValue` (Reconciler.cpp:465) from `Panel::reconcileNow`, freed by `Runtime::refresh` from the `setState` lambda; same stack as the M3 log |
+| 2744e0b (Milestone 4) in a temporary worktree | 16 tests, 0 AddressSanitizer reports, 0 failures |
+
+So the existing test is the regression guard under the `asan` preset; it has no normal-build equivalent because freed memory
+still holds its old values there, and observing the free would need a hook into `lang::ComponentValue` that nothing else needs.
+
+**Why.** Fixing it again would add a second guard for one bug. Ruling 29's "kept alive for the whole pass" is the shape the code
+already has, and every caller (vblank, async update, `flushForTesting`) goes through `reconcileNow`.
+
+**Cost if wrong.** If a pass ever reads the tree through a path other than `passTree` (a new caller of `Reconciler::reconcile`
+that passes `runtime->current()` by reference), the free comes back. The `asan` preset over `Panel` shows it at once.
+
+**Open, for Tarik.** `Theme switch / setTheme1000TimesNoGrowth` fails under ASan only ("every component in the tree is the same
+object, in the same order"). The one changed entry is `juce::CaretComponent` inside the Input's `TextEditor`: JUCE deletes and
+recreates the caret on every look change (`TextEditor::lookAndFeelChanged`, juce_TextEditor.cpp:418-422). In the dev build a
+`SafePointer` taken before the switches is null afterwards while the new caret sits at the same address (0x910c81700), so the
+pointer comparison passes there only because the allocator reuses the block. None of our components is rebuilt (`replaced` is 0;
+counts match). The test's claim is wider than the renderer can keep, which makes it a test defect; changing its expectation is
+the owner's call.

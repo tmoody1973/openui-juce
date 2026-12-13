@@ -5,7 +5,7 @@ Add this file to the repo as `docs/mission-and-explain.md`.
 Part 1 is the product's statement of purpose. Use it for the README, the video, the
 public post and any copy. Part 2 is a feature plan for Claude Code, in the same style
 as the other plan files. Updated December 13, 2026 (Tarik's call): the entry builds X1 (pads, synths,
-effects), X2 by asking, X3, X5, X10, X11 and First sound F1 to F5 in Milestone 7; the rest of Part 2
+effects), X2 by asking, X3, X4, X5, X7, X10, X11 and First sound F1 to F5 in Milestone 7 (X4 and X7 added the same day); the rest of Part 2
 starts after every milestone in `CLAUDE.md` section 6 (0 to 10) is complete. See decision 015.
 
 ---

@@ -62,8 +62,11 @@ requirements X1 to X11 ("2.2 Explain this, principle 5"). In the entry:
 - **X11 Never interrupts:** explanations appear only in the sidebar; a test checks that opening or closing an
   explanation leaves the audio unchanged.
 
-After submission: X2's right-click menu (hosts use right-click on plugin controls for their own menus), X4
-highlight, X6 "why does it sound like that?", X7 compare and A/B, X8 show the code (Csound devices, decision
+Also in the entry (Tarik, December 13, 2026): X4 highlight (MOO-991) and X7 compare and A/B (MOO-990), the
+latter built on versions and undo from decision 016.
+
+After submission: X2's right-click menu (hosts use right-click on plugin controls for their own menus), X6
+"why does it sound like that?", X8 show the code (Csound devices, decision
 013), X9 plain and technical levels, and Csound devices in X1.
 
 This adds to the brief's list of nine requests in CLAUDE.md 4.4; CLAUDE.md itself is not edited. No DSP change,
@@ -92,7 +95,7 @@ section 2.4; `audition_control` above is renamed `sweep_control`.
   report); Try it (every control of every built-in device: value restored exactly, audio changes during the
   sweep); offline (X1, X2, X5 with no provider and no network); non-interference (open, use and close
   explanations during playback and recording: no dropouts, recording unaffected); renderer (explain panels
-  streamed one character at a time: no crash). After submission: code links (Csound), highlight state surviving
-  re-parse, the undo step. "F5" is requirement F5 in `mission-and-explain.md` section 2.1 (first sound): time from first launch to first sound, measured in a test, under 30 seconds on a clean machine. It belongs to "First sound" (F1 to F5), not to Explain. **First sound F1 to F5 is in the entry, Milestone 7 (Tarik, December 13, 2026).**
+  streamed one character at a time: no crash). Highlight state surviving re-parse is tested in the entry (MOO-991). After submission: code links (Csound),
+  the undo step. "F5" is requirement F5 in `mission-and-explain.md` section 2.1 (first sound): time from first launch to first sound, measured in a test, under 30 seconds on a clean machine. It belongs to "First sound" (F1 to F5), not to Explain. **First sound F1 to F5 is in the entry, Milestone 7 (Tarik, December 13, 2026).**
 
 Source: Tarik's `mission-and-explain.md` (read in full December 13, 2026). Its Part 2 says it starts after milestones 0 to 10; Tarik's in-session call the same day puts the entry items above into Milestone 7. Its 2.3 and 2.5 ask for a host gesture and one undo step on Try it; Tarik overruled that the same day (above).

@@ -135,14 +135,12 @@ mini-lesson. After December 20 it grows into a full beginner course:
 
 ## After submission: the rest of "Explain this"
 
-From Tarik's requirement set X1 to X11 (decision 015 lists what the entry builds). Left for later:
+From Tarik's requirement set X1 to X11 (decision 015 lists what the entry builds; X4 and X7 moved into the
+entry on December 13). Left for later:
 - **X2 right-click "What does this do?"** on any control; needs care because hosts put their own automation
   menu on right-click of plugin controls.
-- **X4 Highlight:** the explained control is outlined in the rack and lit in the flow strip, in the accent
-  colour, clearing when the explanation closes.
 - **X6 "Why does it sound like that?":** name the one to three controls or modulations most responsible and
   offer Try it on each; needs a defined neutral value per control and the modulation work (groups A and F).
-- **X7 Compare:** after an edit, list what changed with before and after values and an instant, lossless A/B.
 - **X8 Show the code:** for a Csound device, link each control to the code line that reads it.
 - **X9 Levels:** plain or technical explanations, plain by default.
 - **X1 for Csound devices.**

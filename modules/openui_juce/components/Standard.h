@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../render/ComponentRegistry.h"
+#include "../theme/Theme.h"
 #include <optional>
 
 namespace openui::render

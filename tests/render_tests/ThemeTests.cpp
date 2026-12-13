@@ -79,7 +79,7 @@ struct ThemeTests : juce::UnitTest
                 { "ground", { t.ground, 0xffe8e4dc } },       { "panel", { t.panel, 0xfff4f1eb } },
                 { "field", { t.field, 0xfffbfaf7 } },         { "hairline", { t.hairline, 0xffcbc5ba } },
                 { "ink", { t.ink, 0xff1d1e20 } },             { "muted", { t.muted, 0xff5a564f } },
-                { "hint", { t.hint, 0xff6e6a62 } },           { "key", { t.key, 0xff2c2e31 } },
+                { "hint", { t.hint, 0xff6a665e } },           { "key", { t.key, 0xff2c2e31 } },
                 { "keyInk", { t.keyInk, 0xfff3efe8 } },       { "keyMuted", { t.keyMuted, 0xffb8b2a8 } },
                 { "functionKey", { t.functionKey, 0xffd8d3c9 } }, { "display", { t.display, 0xff0f1011 } },
                 { "displayInk", { t.displayInk, 0xfff3efe8 } }, { "displayDim", { t.displayDim, 0xff9a958c } },
@@ -207,7 +207,7 @@ struct ThemeTests : juce::UnitTest
             }
         }
 
-        beginTest ("textRolesAre4point5to1: ink, muted, link and tone inks on their grounds, in every theme");
+        beginTest ("textRolesAre4point5to1: ink, muted, hint, secondaryInk, link and tone inks on their grounds, in every theme");
         {
             for (const auto th : thAllThemes)
             {
@@ -219,6 +219,8 @@ struct ThemeTests : juce::UnitTest
                     const juce::String s (surface);
                     pairs.push_back ({ ("ink on " + s), t.ink, ground });
                     pairs.push_back ({ ("muted on " + s), t.muted, ground });
+                    pairs.push_back ({ ("hint on " + s), t.hint, ground });
+                    pairs.push_back ({ ("secondaryInk on " + s), t.secondaryInk, ground });
                     pairs.push_back ({ ("link on " + s), t.link, ground });
                 }
 

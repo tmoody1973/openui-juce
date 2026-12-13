@@ -79,7 +79,6 @@ namespace openui::render
         constexpr int buttonGap = 12;      // space-m
         constexpr int iconPixels = 14;     // IconWrapper
         constexpr float buttonLetterSpacingEm = -0.01f;
-        constexpr juce::uint32 buttonDestructiveArgb = 0xffb71c1c;   // as the Form error red: readable on the light ground
 
         int buttonSizeIndex (const juce::String& name)
         {
@@ -199,7 +198,9 @@ namespace openui::render
                 light scheme's white on 0xff42a2c8 is 2.9:1) is darkened until it does: derived from the look, not a constant. */
             Colours colours (bool over, bool down) const
             {
-                const auto red = juce::Colour (buttonDestructiveArgb);
+                const auto& tokens = theme::themeOf (*this);
+                const auto red = tokens.danger.accent;       // the fill and the line of a destructive Button
+                const auto redInk = tokens.danger.ink;       // its text on the ground
                 const bool destructive = look.destructive;
                 juce::Colour fill, border, text;
 
@@ -208,19 +209,19 @@ namespace openui::render
                     case ButtonVariant::primary:
                         fill = destructive ? red : findColour (juce::TextButton::buttonOnColourId);
                         border = fill;
-                        text = destructive ? juce::Colours::white : findColour (juce::TextButton::textColourOnId);
+                        text = destructive ? tokens.onPrimary : findColour (juce::TextButton::textColourOnId);
                         break;
 
                     case ButtonVariant::secondary:
                         fill = destructive ? red.withAlpha (0.12f) : juce::Colours::transparentBlack;
-                        text = destructive ? red : findColour (juce::TextButton::textColourOffId);
+                        text = destructive ? redInk : findColour (juce::TextButton::textColourOffId);
                         border = destructive ? red : buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), text);
                         break;
 
                     case ButtonVariant::tertiary:
                         fill = juce::Colours::transparentBlack;
                         border = juce::Colours::transparentBlack;
-                        text = destructive ? red : findColour (juce::TextButton::textColourOffId);
+                        text = destructive ? redInk : findColour (juce::TextButton::textColourOffId);
                         break;
                 }
 
@@ -287,6 +288,13 @@ namespace openui::render
                     // start, after padding and the 1 px border, centred vertically.
                     g.drawText (getButtonText(), getLocalBounds().reduced (size.padX + 1, 0),
                                 juce::Justification::centredLeft, false);
+                }
+
+                if (hasKeyboardFocus (false))   // a ring in the theme's focus colour, the same 2 px in every theme (decision 008)
+                {
+                    const auto& tokens = theme::themeOf (*this);
+                    g.setColour (tokens.focus);
+                    g.drawRoundedRectangle (bounds.reduced (tokens.focusWidth * 0.5f), std::max (0.0f, radius - tokens.focusWidth * 0.5f), tokens.focusWidth);
                 }
             }
 

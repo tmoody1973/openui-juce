@@ -119,6 +119,6 @@ namespace openui::render
 
     void OverlayHost::paint (juce::Graphics& g)
     {
-        g.fillAll (juce::Colours::black.withAlpha (ohBackdropAlpha));
+        g.fillAll (theme::themeOf (*this).display.withAlpha (ohBackdropAlpha));   // the scrim: the near-black display surface
     }
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "../theme/Theme.h"
 #include <algorithm>
 
 // How a CheckBoxGroup, RadioGroup or SwitchGroup row is drawn (design 6.10: "Switch drawn as a switch by a
@@ -90,7 +91,7 @@ namespace openui::render
                 g.setColour (button.findColour (juce::ToggleButton::textColourId).withAlpha (0.4f));
                 g.drawRoundedRectangle (track.reduced (0.5f), track.getHeight() * 0.5f, 1.0f);
                 const auto thumbX = 3.0f + (on ? (float) choiceSwitchTravel : 0.0f);   // border 1 + padding 2
-                g.setColour (juce::Colours::white);
+                g.setColour (theme::themeOf (button).field);   // the thumb: the lightest surface
                 g.fillEllipse (thumbX, (float) choiceBoxTop + 3.0f, (float) choiceSwitchThumb, (float) choiceSwitchThumb);
             }
             else if (kind == "radio")
@@ -123,7 +124,7 @@ namespace openui::render
 
             if (descLines > 0)
             {
-                g.setColour (button.findColour (juce::ToggleButton::textColourId).withAlpha (enabled ? 0.65f : 0.35f));
+                g.setColour (enabled ? theme::secondaryInkOf (button) : button.findColour (juce::ToggleButton::textColourId).withAlpha (0.35f));   // the description: the theme's secondary ink
                 g.drawFittedText (button.getProperties()[descriptionProperty()].toString(), textX,
                                   choiceRowPad + labelLines * choiceLineHeight, textW, descLines * choiceLineHeight,
                                   juce::Justification::topLeft, descLines, 1.0f);

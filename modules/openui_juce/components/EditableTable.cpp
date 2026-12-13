@@ -340,7 +340,7 @@ namespace openui::render
             void applyColours()
             {
                 headerLook.text = findColour (juce::Label::textColourId);
-                headerLook.secondary = tblSecondaryOf (*this, headerLook.text);
+                headerLook.secondary = theme::secondaryInkOf (*this);
             }
 
             bool validCell (int row, int column) const
@@ -747,7 +747,7 @@ namespace openui::render
 
                 if (validCell (rowNumber, column))
                     etPaintCell (g, rows[(size_t) rowNumber], columns[(size_t) column], column, findColour (juce::Label::textColourId),
-                                 findColour (juce::TextEditor::focusedOutlineColourId), width, height, warns (rowNumber, column),
+                                 theme::secondaryInkOf (*this), findColour (juce::TextEditor::focusedOutlineColourId), width, height, warns (rowNumber, column),
                                  rowNumber == selRow && column == selColumn, findColour (juce::TextEditor::focusedOutlineColourId));
             }
 

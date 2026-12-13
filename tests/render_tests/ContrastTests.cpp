@@ -1,6 +1,8 @@
 #include "GalleryCatalog.h"
 #include "FormTestHarness.h"
+#include "ChoiceTestHelpers.h"
 #include <openui_juce/components/ToneLabel.h>
+#include <juce_gui_extra/juce_gui_extra.h>
 
 using namespace openui;
 using namespace openui::formtest;
@@ -11,14 +13,16 @@ using namespace openui::formtest;
 namespace
 {
     constexpr double ctBody = 4.5;
-    constexpr double ctFaded = 3.0;   // the reference fades these on purpose; see ctFloorFor
+    constexpr double ctHighContrast = 7.0;   // the high-contrast theme: body, secondary and faded text alike
+    constexpr double ctDisabled = 3.0;       // a disabled control: WCAG exempts it; the floor is the readable minimum (m5-rulings.md)
 
     struct CtText
     {
         juce::Component* owner = nullptr;
         juce::String text, kind;
         juce::Colour colour;
-        bool secondary = false;   // the reference fades it on purpose (ToneLabel::isSecondary, InkProbe::isSecondary), or it is disabled
+        bool secondary = false;   // the reference fades it on purpose (ToneLabel::isSecondary, InkProbe::isSecondary): a theme token now
+        bool disabled = false;
         bool ownGround = false;   // a control that paints its own fill under its text: the ground is read just inside its left edge
     };
 
@@ -50,7 +54,7 @@ namespace
                 const auto* button = dynamic_cast<juce::Button*> (c);
                 const auto* editor = dynamic_cast<juce::TextEditor*> (c);
                 out.push_back ({ c, button != nullptr ? button->getButtonText() : editor != nullptr ? editor->getTextToShowWhenEmpty() : juce::String(),
-                                 button != nullptr ? "Button" : "Placeholder", *ink, probe->isSecondary() || ! c->isEnabled(), true });
+                                 button != nullptr ? "Button" : "Placeholder", *ink, probe->isSecondary(), ! c->isEnabled(), true });
             }
         }
         else if (auto* label = dynamic_cast<juce::Label*> (c))
@@ -59,20 +63,20 @@ namespace
 
             if (label->getText().isNotEmpty() && label->getWidth() > 2 && label->getHeight() > 2)
                 out.push_back ({ label, label->getText(), "Label", label->findColour (juce::Label::textColourId),
-                                 (tone != nullptr && tone->isSecondary()) || ! label->isEnabled(), false });
+                                 tone != nullptr && tone->isSecondary(), ! label->isEnabled(), false });
         }
         else if (auto* button = dynamic_cast<juce::TextButton*> (c))
         {
             if (button->getButtonText().isNotEmpty())
                 out.push_back ({ button, button->getButtonText(), "TextButton",
                                  button->findColour (button->getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId),
-                                 ! button->isEnabled(), false });
+                                 false, ! button->isEnabled(), false });
         }
         else if (auto* toggle = dynamic_cast<juce::ToggleButton*> (c))
         {
             if (toggle->getButtonText().isNotEmpty())
                 out.push_back ({ toggle, toggle->getButtonText(), "ToggleButton", toggle->findColour (juce::ToggleButton::textColourId),
-                                 ! toggle->isEnabled(), false });
+                                 false, ! toggle->isEnabled(), false });
         }
 
         for (auto* child : c->getChildren())
@@ -94,9 +98,67 @@ namespace
         return true;
     }
 
-    /** 4.5:1 for body text; 3:1 only for text marked secondary by the component that paints it (the reference fades subtitles,
-        descriptions, hints and placeholders on purpose: ToneLabel::isSecondary, InkProbe::isSecondary) and for disabled controls. */
-    double ctFloorFor (const CtText& t)  { return t.secondary ? ctFaded : ctBody; }
+    /** Task 0.2: faded text is a theme token (`secondaryInk`, `hint`), not a 60% wash, so it meets the body floor in every theme:
+        4.5:1 in light and dark, 7:1 in high contrast. A disabled control keeps the readable minimum of 3:1 in every theme. */
+    double ctFloorFor (const CtText& t, theme::Theme th)
+    {
+        if (t.disabled)
+            return ctDisabled;
+
+        return th == theme::Theme::highContrast ? ctHighContrast : ctBody;
+    }
+
+    const char* ctThemeName (theme::Theme th)
+    {
+        return th == theme::Theme::light ? "light" : th == theme::Theme::dark ? "dark" : "highContrast";
+    }
+
+    constexpr std::array<theme::Theme, 3> ctThemes { theme::Theme::light, theme::Theme::dark, theme::Theme::highContrast };
+
+    /** `a` and `b` binarised at the midpoint between `ground` and `ink` luminance, inside `area`: the count of pixels on which
+        the two masks disagree. A pure colour change (blue to black, a tint) leaves both pixels on the same side: 0. */
+    int ctMaskDifference (const juce::Image& a, const juce::Image& b, juce::Rectangle<int> area, juce::Colour ground, juce::Colour ink)
+    {
+        const auto mid = (fmLuminance (ground) + fmLuminance (ink)) * 0.5;
+        const bool inkIsDark = fmLuminance (ink) < fmLuminance (ground);
+        const auto isInk = [&] (juce::Colour c) { return inkIsDark ? fmLuminance (c) < mid : fmLuminance (c) > mid; };
+        area = area.getIntersection (a.getBounds()).getIntersection (b.getBounds());
+        int different = 0;
+
+        for (int y = area.getY(); y < area.getBottom(); ++y)
+            for (int x = area.getX(); x < area.getRight(); ++x)
+                if (isInk (a.getPixelAt (x, y)) != isInk (b.getPixelAt (x, y)))
+                    ++different;
+
+        return different;
+    }
+
+    /** Every `T` under `c`, depth first, `c` included. */
+    template <typename T>
+    std::vector<T*> ctAll (juce::Component* c)
+    {
+        std::vector<T*> out;
+
+        if (c == nullptr)
+            return out;
+
+        if (auto* t = dynamic_cast<T*> (c))
+            out.push_back (t);
+
+        for (auto* child : c->getChildren())
+            for (auto* t : ctAll<T> (child))
+                out.push_back (t);
+
+        return out;
+    }
+
+    constexpr int ctShapeMinPixels = 12;   // a check, dot, underline or outline: a 2 px line at least 6 px long
+
+    juce::Image ctSnapshot (render::Panel& panel)
+    {
+        panel.flushForTesting();
+        return panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+    }
 }
 
 struct ContrastTests : juce::UnitTest
@@ -105,8 +167,9 @@ struct ContrastTests : juce::UnitTest
 
     void runTest() override
     {
-        beginTest ("everyBuiltSampleIsReadable");
+        for (const auto th : ctThemes)
         {
+            beginTest (juce::String ("everyBuiltSampleIsReadable: ") + ctThemeName (th));
             const auto built = gallery::m4ComponentsBuiltSoFar();
             int measured = 0, samplesChecked = 0;
 
@@ -119,6 +182,7 @@ struct ContrastTests : juce::UnitTest
                 FmTools tools;
                 render::Panel panel (registry, {}, tools);
                 panel.setImageFetcher (fmCannedImages());   // no network: a small PNG for every image URL
+                panel.setTheme (th);
                 panel.setSize (480, 3000);
                 panel.setVisible (true);
                 panel.push (sample.chunks.front());
@@ -150,21 +214,145 @@ struct ContrastTests : juce::UnitTest
 
                     ++counted;
                     const auto ratio = fmContrast (t.colour, ground);
-                    const auto floor = ctFloorFor (t);
+                    const auto floor = ctFloorFor (t, th);
                     lowest = std::min (lowest, ratio);
-                    expect (ratio >= floor, sample.title + ": " + t.kind + " \"" + t.text.substring (0, 30) + "\" is " + juce::String (ratio, 2)
+                    expect (ratio >= floor, juce::String (ctThemeName (th)) + " " + sample.title + ": " + t.kind + " \"" + t.text.substring (0, 30) + "\" is " + juce::String (ratio, 2)
                                              + ":1 (needs " + juce::String (floor, 1) + ") text " + t.colour.toDisplayString (true)
                                              + " on " + ground.toDisplayString (false));
                 }
 
                 measured += counted;
                 ++samplesChecked;
-                logMessage ("contrast " + sample.title + ": " + juce::String (counted) + " texts, lowest "
+                logMessage (juce::String ("contrast ") + ctThemeName (th) + " " + sample.title + ": " + juce::String (counted) + " texts, lowest "
                             + (counted > 0 ? juce::String (lowest, 2) + ":1" : juce::String ("n/a")));
             }
 
             expect (samplesChecked > 0 && measured > 0, "the sweep measured something");
-            logMessage ("contrast sweep: " + juce::String (samplesChecked) + " samples, " + juce::String (measured) + " texts");
+            logMessage (juce::String ("contrast sweep ") + ctThemeName (th) + ": " + juce::String (samplesChecked) + " samples, " + juce::String (measured) + " texts");
+        }
+
+        // Task 0.2 (carried item 4 and the controller's ruling): selection never rests on colour alone. In high contrast, each
+        // selectable component is drawn selected and unselected, both binarised at the midpoint between ground and ink, and the two
+        // masks must differ: a check, dot, underline, fill or outline. A component that fails gets a shape change in EVERY theme.
+        beginTest ("selectionHasAShapeChange: high contrast, Tabs, Chips, OptionCards, SwitchGroup, CheckBoxGroup, RadioGroup, CodeBlock");
+        {
+            struct SelCase
+            {
+                juce::String name, program, address;
+                int clickButton = -1;   // the button to click (a descendant of `address`), or -1 for the Tabs / CodeBlock special cases
+            };
+
+            const auto form = [] (const juce::String& field) { return "root = Form(\"f\", Buttons([]), [g])\ng = " + field + "\n"; };
+            const std::vector<SelCase> cases {
+                { "Tabs", "root = Stack([tabs])\ntabs = Tabs([a, b])\na = TabItem(\"a\", \"Alpha\", [ta])\nb = TabItem(\"b\", \"Beta\", [tb])\n"
+                          "ta = TextContent(\"Body\")\ntb = TextContent(\"Body\")\n", "tabs", -1 },
+                { "Chips", form ("Chips(\"g\", \"multiple\", [ChipItem(\"a\", \"Alpha\"), ChipItem(\"b\", \"Beta\")])"), "g", 0 },
+                { "OptionCards", form ("OptionCards(\"g\", \"multiple\", [OptionCard(\"a\", \"A\"), OptionCard(\"b\", \"B\")])"), "g", 0 },
+                { "SwitchGroup", form ("SwitchGroup(\"g\", [SwitchItem(\"Wifi\", \"\", \"wifi\"), SwitchItem(\"Bt\", \"\", \"bt\")])"), "g", 0 },
+                { "CheckBoxGroup", form ("CheckBoxGroup(\"g\", [CheckBoxItem(\"A\", \"\", \"a\"), CheckBoxItem(\"B\", \"\", \"b\")])"), "g", 0 },
+                { "RadioGroup", form ("RadioGroup(\"g\", [RadioItem(\"X\", \"\", \"x\"), RadioItem(\"Y\", \"\", \"y\")], \"x\")"), "g", 1 },
+            };
+            const auto& hc = theme::tokensFor (theme::Theme::highContrast);
+
+            for (const auto& c : cases)
+            {
+                FmHarness h;
+                h.panel.setTheme (theme::Theme::highContrast);
+                h.load (c.program);
+                const auto before = ctSnapshot (h.panel);
+
+                if (c.clickButton < 0)
+                {
+                    auto* tabs = dynamic_cast<render::DisclosureView*> (h.at (c.address));
+                    expect (tabs != nullptr, c.name + " is a DisclosureView");
+
+                    if (tabs != nullptr)
+                        tabs->clickTrigger (1);
+                }
+                else
+                {
+                    std::vector<juce::Button*> buttons;
+
+                    for (auto* b : ctAll<juce::Button> (h.at (c.address)))
+                        if (b->isVisible() && b->getWidth() > 4)
+                            buttons.push_back (b);
+
+                    expect ((int) buttons.size() > c.clickButton, c.name + " has the items to click: " + juce::String ((int) buttons.size()));
+
+                    if ((int) buttons.size() > c.clickButton)
+                        choicetest::chClick (h, buttons[(size_t) c.clickButton]);
+                }
+
+                const auto after = ctSnapshot (h.panel);
+                const auto different = ctMaskDifference (before, after, h.panel.getLocalBounds(), hc.panel, hc.ink);
+                logMessage ("selection shape " + c.name + ": " + juce::String (different) + " px differ in the high-contrast masks");
+                expect (different >= ctShapeMinPixels, c.name + ": selecting changes only colour in high contrast (" + juce::String (different) + " px differ)");
+            }
+
+            // CodeBlock: a selection is a 2 px outline as well as the fill (the fill is 1.38:1 against the display).
+            FmHarness code;
+            code.panel.setTheme (theme::Theme::highContrast);
+            code.load ("root = CodeBlock(\"cpp\", \"int x = 1;\\nreturn x;\")\n");
+            auto* editor = fmFind<juce::CodeEditorComponent> (code.at ("root"));
+            expect (editor != nullptr, "a CodeBlock has an editor");
+
+            if (editor != nullptr)
+            {
+                const auto before = ctSnapshot (code.panel);
+                editor->selectAll();
+                const auto after = ctSnapshot (code.panel);
+                const auto area = code.panel.getLocalArea (editor, editor->getLocalBounds());
+                const auto different = ctMaskDifference (before, after, area, hc.display, hc.codePlain);
+                logMessage ("selection shape CodeBlock: " + juce::String (different) + " px differ in the high-contrast masks");
+                expect (different >= ctShapeMinPixels, "CodeBlock: a selection changes only colour in high contrast (" + juce::String (different) + " px differ)");
+            }
+        }
+
+        // Task 0.2: a focused Input and a focused Button wear a ring of at least 2 px, 4.5:1 against the ground beside it, in every theme.
+        beginTest ("focusRingIs2pxAt4point5: a focused Input and Button, every theme");
+        {
+            for (const auto th : ctThemes)
+            {
+                FmHarness h (true);   // keyboard focus needs a window
+                h.panel.setTheme (th);
+                h.load ("root = Form(\"f\", Buttons([]), [e, b])\ne = Input(\"e\", \"Name\", \"text\")\nb = Button(\"Go\")\n");
+
+                struct Target { juce::String name; juce::Component* c; };
+                const std::vector<Target> targets { { "Input", fmFind<juce::TextEditor> (h.at ("e")) }, { "Button", fmFind<juce::TextButton> (h.at ("b")) } };
+
+                for (const auto& t : targets)
+                {
+                    const auto where = juce::String (ctThemeName (th)) + " " + t.name;
+                    expect (t.c != nullptr, where + " exists");
+
+                    if (t.c == nullptr)
+                        continue;
+
+                    juce::Component::unfocusAllComponents();
+                    fmPump();
+                    const auto plain = ctSnapshot (h.panel);
+                    t.c->grabKeyboardFocus();
+                    fmPump();
+                    expect (t.c->hasKeyboardFocus (false), where + " took the focus");
+                    const auto focused = ctSnapshot (h.panel);
+
+                    const auto box = h.panel.getLocalArea (t.c, t.c->getLocalBounds());
+                    const int y = box.getCentreY(), x0 = box.getX();
+                    const auto ring = focused.getPixelAt (x0, y);
+                    int run = 0;
+
+                    while (run < 8 && focused.getPixelAt (x0 + run, y) == ring)
+                        ++run;
+
+                    expect (plain.getPixelAt (x0, y) != ring, where + ": focusing changes the pixels at the edge");
+                    expect (run >= 2, where + ": the ring is " + juce::String (run) + " px wide (needs 2)");
+                    const auto ratio = fmContrast (ring, theme::tokensFor (th).panel);   // the panel's ground lies just outside the control
+                    logMessage ("focus ring " + where + ": " + juce::String (run) + " px, " + juce::String (ratio, 2) + ":1");
+                    expect (ratio >= 4.5, where + ": the ring is " + juce::String (ratio, 2) + ":1 against the ground (needs 4.5)");
+                }
+
+                juce::Component::unfocusAllComponents();
+            }
         }
 
         beginTest ("aHostLookOnThePanelReachesTheTableHeader");

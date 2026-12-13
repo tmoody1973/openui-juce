@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <optional>
+#include "../theme/Theme.h"
 
 namespace openui::render
 {
@@ -17,8 +18,34 @@ namespace openui::render
         /** The text in `fixed` when given, else the look's text colour with its alpha multiplied by `alpha`. */
         void setTone (std::optional<juce::Colour> fixed, float alpha = 1.0f)
         {
+            secondary = false;
+            role = nullptr;
             fixedColour = fixed;
             fade = alpha;
+            managed = true;
+            apply();
+        }
+
+        /** The look's secondary text colour (`theme::secondaryInkOf`: the `secondaryInk` token under the theme). Subtitles,
+            descriptions, hints. Kept right as the look changes, like any other tone. */
+        void setSecondary()
+        {
+            role = nullptr;
+            fixedColour.reset();
+            fade = 1.0f;
+            secondary = true;
+            managed = true;
+            apply();
+        }
+
+        /** The `ink` of one of the theme's role tones (`&theme::Tokens::danger`): error text, a falling metric. Under a host
+            look it reads the light tokens, as `themeOf` does. */
+        void setRole (const theme::Tone theme::Tokens::* tone)
+        {
+            role = tone;
+            secondary = false;
+            fixedColour.reset();
+            fade = 1.0f;
             managed = true;
             apply();
         }
@@ -27,6 +54,8 @@ namespace openui::render
         void clearTone()
         {
             managed = false;
+            secondary = false;
+            role = nullptr;
             removeColour (juce::Label::textColourId);
         }
 
@@ -43,7 +72,7 @@ namespace openui::render
         }
 
         /** True for text the reference fades on purpose (a subtitle, a description, a hint): the sweep holds it to 3:1, not 4.5:1. */
-        bool isSecondary() const  { return managed && ! fixedColour && fade < 1.0f; }
+        bool isSecondary() const  { return managed && (secondary || (! fixedColour && fade < 1.0f)); }
 
     private:
         /** Sets the colour only when it differs from what is set, so a repeated call repaints nothing. The base is the look's
@@ -53,8 +82,10 @@ namespace openui::render
             if (! managed)
                 return;
 
-            const auto target = fixedColour ? *fixedColour
-                                            : getLookAndFeel().findColour (juce::Label::textColourId).withMultipliedAlpha (fade);
+            const auto target = secondary    ? theme::secondaryInkOf (*this)
+                              : role         ? (theme::themeOf (*this).*role).ink
+                              : fixedColour  ? *fixedColour
+                                             : getLookAndFeel().findColour (juce::Label::textColourId).withMultipliedAlpha (fade);
 
             if (! isColourSpecified (juce::Label::textColourId) || findColour (juce::Label::textColourId) != target)
                 setColour (juce::Label::textColourId, target);
@@ -62,6 +93,7 @@ namespace openui::render
 
         std::optional<juce::Colour> fixedColour;
         float fade = 1.0f;
-        bool managed = false;
+        const theme::Tone theme::Tokens::* role = nullptr;
+        bool managed = false, secondary = false;
     };
 }

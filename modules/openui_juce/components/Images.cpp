@@ -91,13 +91,13 @@ namespace openui::render
                 }
                 else
                 {
-                    g.setColour (juce::Colour (cdSunkFill));
+                    g.setColour (theme::themeOf (*this).ground);   // the sunk fill
                     g.fillPath (shape);
                 }
 
                 if (border)
                 {
-                    g.setColour (juce::Colour (cdSunkBorder));
+                    g.setColour (theme::themeOf (*this).border);
                     g.strokePath (shape, juce::PathStrokeType (1.0f));
                 }
             }
@@ -213,7 +213,7 @@ namespace openui::render
                 const auto box = getLocalBounds().toFloat();
                 juce::Path outer;
                 outer.addRoundedRectangle (box, (float) imBlockRadius);
-                g.setColour (juce::Colour (cdSunkFill));
+                g.setColour (theme::themeOf (*this).ground);   // the sunk fill
                 g.fillPath (outer);
 
                 if (picture.state() != ImPicture::State::shown)
@@ -282,7 +282,7 @@ namespace openui::render
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
                 runs[1]->present = runs[1]->text.isNotEmpty();
-                runs[1]->label.setTone (std::nullopt, 0.6f);
+                runs[1]->label.setSecondary();
                 picture.show (textProp (p, "src"), ctx.services, imSrcSettled (ctx));
                 contentLeft = vertical ? 0 : box + imTextGap;
                 changed();
@@ -342,7 +342,7 @@ namespace openui::render
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
                 runs[1]->present = runs[1]->text.isNotEmpty();
-                runs[1]->label.setTone (std::nullopt, 0.6f);
+                runs[1]->label.setSecondary();
                 picture.show (textProp (p, "src"), ctx.services, imSrcSettled (ctx));
                 changed();
             }
@@ -380,7 +380,7 @@ namespace openui::render
             {
                 if (isOver())
                 {
-                    g.setColour (juce::Colours::black.withAlpha (0.08f));
+                    g.setColour (theme::themeOf (*this).ink.withAlpha (0.08f));   // darkens on a light ground, lightens on a dark one
                     g.fillRoundedRectangle (getLocalBounds().toFloat(), (float) imRadius);
                 }
 

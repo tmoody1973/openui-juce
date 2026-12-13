@@ -105,4 +105,11 @@ namespace openui::theme
 
     /** The tokens of the OpenUILookAndFeel in force for `c` (its own or its nearest ancestor's), else the light ones. */
     const Tokens& themeOf (const juce::Component& c);
+
+    /** Text one step below `ink` (a subtitle, a description, a table header): the `secondaryInk` token under an OpenUILookAndFeel,
+        and under a host look the look's own text colour at the reference's 60%, so a host look still decides the colour. */
+    juce::Colour secondaryInkOf (const juce::Component& c);
+
+    /** The faintest text (a placeholder): the `hint` token under an OpenUILookAndFeel, else the look's text colour at 50%. */
+    juce::Colour hintInkOf (const juce::Component& c);
 }

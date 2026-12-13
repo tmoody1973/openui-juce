@@ -95,7 +95,6 @@ namespace openui::render
                       sliderBoxRange = 64, sliderBoxRangeDiscrete = 80, sliderBoxGap = 6, sliderSeparator = 8,
                       sliderLabelInset = 4, sliderDotSize = 4, sliderErrorLine = 18, sliderErrorGap = 6;
 
-        const juce::Colour sliderErrorColour (0xffb71c1c);   // Milestone 5 replaces this with the theme's danger colour
 
         /** `String (v)` without a trailing ".0": 30 shows "30", 0.25 shows "0.25". */
         juce::String sliderText (double v)
@@ -204,7 +203,7 @@ namespace openui::render
                 error.setComponentID ("error");
                 error.setFont (choiceFont (14.0f));
                 error.setJustificationType (juce::Justification::topRight);
-                error.setColour (juce::Label::textColourId, sliderErrorColour);
+                error.setColour (juce::Label::textColourId, theme::themeOf (*this).danger.ink);
                 error.setInterceptsMouseClicks (false, false);
                 addChildComponent (error);
 
@@ -448,7 +447,7 @@ namespace openui::render
                         box.setText (sliderText (values[i]), juce::dontSendNotification);
 
                     const auto bad = (i == 0 ? errors.first : errors.second).isNotEmpty() && ! discrete && ! isStreaming();
-                    box.setColour (juce::Label::outlineColourId, bad ? sliderErrorColour : juce::Colours::transparentBlack);
+                    box.setColour (juce::Label::outlineColourId, bad ? theme::themeOf (*this).danger.accent : juce::Colours::transparentBlack);
 
                     if (discrete)
                         showOptions (i, values);

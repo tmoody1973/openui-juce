@@ -23,7 +23,7 @@ namespace openui::render
 {
     namespace
     {
-        constexpr juce::uint32 iconStandInArgb = 0xff010203;
+        constexpr juce::uint32 iconStandInArgb = 0xff010203;   // literal-ok: a marker the icon is tinted away from, never painted
 
         // Deleted at shutdown (the parsed Drawables must be gone before JUCE's leak check); a lookup after
         // that, which a host should not make, opens the zip again.

@@ -22,7 +22,9 @@
 //
 // TAG / TAGBLOCK: a pill. Heights sm 24, md 32, lg 36; horizontal padding 6, 8, 12; corner radius 6, 6, 8; text 12, 14,
 // 14 px; an optional 14 px icon with 4 px to its right. Variants neutral, info, success, warning, danger. TagBlock
-// wraps its tags (juce::FlexBox, gap 8) and treats a scalar as one tag. The colours are ours (design 6.1).
+// wraps its tags (juce::FlexBox, gap 8) and treats a scalar as one tag. The colours are the theme's role tones (design 6.1,
+// MOO-948): a pill, a banner or an icon box stores which tone it is (`CdKind`) and reads that tone from the tokens in
+// force when it paints, so a theme switch needs no rebuild.
 //
 // ICONTEXT: a 36 x 36 icon box (corner radius 8, glyph 16 px) with a title and optional subtitle; horizontal: the text
 // is to the right (gap 12), the box is 2 px down, the title is 14 px heavy; vertical: the text is under the box and the
@@ -36,52 +38,52 @@ namespace openui::render
     namespace
     {
         //======================================================================
-        struct CdTone
+        /** Which of the theme's role tones a banner, pill or icon box wears. `iconNeutral` is the icon box's own soft grey. */
+        enum class CdKind { neutral, info, success, warning, danger, inverted, iconNeutral };
+
+        /** The tone's three colours under `c`'s look: `accent` is a banner's border, `fill` a pill's or icon box's ground,
+            `ink` the text and glyph on that fill. */
+        theme::Tone cdTone (const juce::Component& c, CdKind kind)
         {
-            juce::uint32 accent, fill, ink;   // banner border; pill and icon-box fill; text and glyph on that fill
-        };
+            const auto& t = theme::themeOf (c);
 
-        constexpr CdTone cdNeutral { 0xff6b7280, 0xfff3f4f6, 0xff374151 };
-        constexpr CdTone cdInfo    { 0xff2563eb, 0xffdbeafe, 0xff1e40af };
-        constexpr CdTone cdSuccess { 0xff16a34a, 0xffdcfce7, 0xff166534 };
-        constexpr CdTone cdWarning { 0xffd97706, 0xfffef3c7, 0xff92400e };
-        constexpr CdTone cdDanger  { 0xffdc2626, 0xfffee2e2, 0xffb91c1c };
-        constexpr CdTone cdInverted { 0xff111827, 0xff111827, 0xffffffff };
+            switch (kind)
+            {
+                case CdKind::info:         return t.info;
+                case CdKind::success:      return t.success;
+                case CdKind::warning:      return t.warning;
+                case CdKind::danger:       return t.danger;
+                case CdKind::inverted:     return t.inverted;
+                case CdKind::iconNeutral:  return { t.neutral.accent, t.functionKey, t.ink };
+                case CdKind::neutral:      break;
+            }
 
-        const CdTone* cdToneNamed (const juce::String& name)
+            return t.neutral;
+        }
+
+        std::optional<CdKind> cdKindNamed (const juce::String& name)
         {
-            if (name == "neutral") return &cdNeutral;
-            if (name == "info")    return &cdInfo;
-            if (name == "success") return &cdSuccess;
-            if (name == "warning") return &cdWarning;
-            if (name == "danger")  return &cdDanger;
+            if (name == "neutral") return CdKind::neutral;
+            if (name == "info")    return CdKind::info;
+            if (name == "success") return CdKind::success;
+            if (name == "warning") return CdKind::warning;
+            if (name == "danger")  return CdKind::danger;
 
-            return nullptr;
+            return std::nullopt;
         }
 
         /** Callout: its own names; `error` is danger, an unknown name is info. */
-        const CdTone& cdCalloutTone (const juce::String& variant)
+        CdKind cdCalloutKind (const juce::String& variant)
         {
             if (variant == "error")
-                return cdDanger;
+                return CdKind::danger;
 
-            if (const auto* tone = cdToneNamed (variant))
-                return *tone;
-
-            return cdInfo;
+            return cdKindNamed (variant).value_or (CdKind::info);
         }
 
-        const CdTone& cdTextCalloutTone (const juce::String& variant)
-        {
-            const auto* tone = cdToneNamed (variant);
-            return tone != nullptr ? *tone : cdNeutral;
-        }
+        CdKind cdTextCalloutKind (const juce::String& variant)  { return cdKindNamed (variant).value_or (CdKind::neutral); }
 
-        const CdTone& cdTagTone (const juce::String& variant)
-        {
-            const auto* tone = cdToneNamed (variant);
-            return tone != nullptr ? *tone : cdNeutral;
-        }
+        CdKind cdTagKind (const juce::String& variant)  { return cdKindNamed (variant).value_or (CdKind::neutral); }
 
         int cdSizeIndex (const juce::String& size)
         {
@@ -99,7 +101,7 @@ namespace openui::render
         class CdBanner : public TextBlock, public AccentColoured
         {
         public:
-            juce::Colour accentColour() const override  { return juce::Colour ((tone != nullptr ? tone : &cdNeutral)->accent); }
+            juce::Colour accentColour() const override  { return cdTone (*this, kind).accent; }
 
             void paint (juce::Graphics& g) override
             {
@@ -123,20 +125,35 @@ namespace openui::render
                 runs[1]->present = runs[1]->text.isNotEmpty();
             }
 
-            void setTone (const CdTone& next, bool colourTitle)
+            void setKind (CdKind next, bool colourTitle)
             {
-                if (tone == &next)
+                const bool same = kindSet && kind == next && titleTinted == colourTitle;
+                kind = next;
+                kindSet = true;   // false until the first update, so that one sets the title's ink (ledger 43)
+                titleTinted = colourTitle;
+
+                if (same)
                     return;
 
-                tone = &next;
-
-                if (colourTitle)
-                    runs[0]->label.setColour (juce::Label::textColourId, juce::Colour (next.ink));
-
+                tintTitle();
                 repaint();
             }
 
-            const CdTone* tone = nullptr;   // none until the first update, so that one sets the title's ink (ledger 43)
+            /** The title's ink is the tone's. `update` runs before the banner has a parent, and JUCE sends no
+                lookAndFeelChanged for that, so it is derived again from both hooks. */
+            void lookAndFeelChanged() override      { tintTitle(); repaint(); }
+            void parentHierarchyChanged() override  { tintTitle(); repaint(); }
+
+            CdKind kind = CdKind::neutral;
+
+        private:
+            void tintTitle()
+            {
+                if (titleTinted)
+                    runs[0]->label.setColour (juce::Label::textColourId, cdTone (*this, kind).ink);
+            }
+
+            bool kindSet = false, titleTinted = false;
         };
 
         //======================================================================
@@ -165,7 +182,7 @@ namespace openui::render
                 const bool truthy = (value.isBool() && (bool) value) || (value.isString() && value.toString() == "true");
                 shown = boundVar.isEmpty() || truthy;
 
-                setTone (cdCalloutTone (textProp (p, "variant")), true);
+                setKind (cdCalloutKind (textProp (p, "variant")), true);
                 setTexts (p);
                 setVisible (shown);
                 countdown (shown && boundVar.isNotEmpty());
@@ -235,7 +252,7 @@ namespace openui::render
 
             void update (const ComponentProps& p, const RenderContext&) override
             {
-                setTone (cdTextCalloutTone (textProp (p, "variant")), false);
+                setKind (cdTextCalloutKind (textProp (p, "variant")), false);
                 setTexts (p);
                 changed();
             }
@@ -243,7 +260,6 @@ namespace openui::render
 
         //======================================================================
         constexpr int cdSunkPad = 18, cdClearPad = 18, cdSunkRadius = 16;
-        constexpr juce::uint32 cdSunkFill = 0xfff5f5f6, cdSunkBorder = 0xffe5e7eb;
 
         class CdCard final : public LayoutStackComponent
         {
@@ -270,9 +286,10 @@ namespace openui::render
                     return;
 
                 const auto area = getLocalBounds().toFloat().reduced (0.5f);
-                g.setColour (juce::Colour (cdSunkFill));
+                const auto& t = theme::themeOf (*this);
+                g.setColour (t.ground);   // the sunk fill
                 g.fillRoundedRectangle (area, (float) cdSunkRadius);
-                g.setColour (juce::Colour (cdSunkBorder));
+                g.setColour (t.border);
                 g.drawRoundedRectangle (area, (float) cdSunkRadius, 1.0f);
             }
 
@@ -317,15 +334,15 @@ namespace openui::render
         public:
             CdPill()  { setInterceptsMouseClicks (false, false); }
 
-            void set (const juce::String& newText, int newSize, const CdTone& newTone, const juce::String& iconName)
+            void set (const juce::String& newText, int newSize, CdKind newKind, const juce::String& iconName)
             {
-                if (iconName != shownIcon || &newTone != tone)
+                if (iconName != shownIcon || newKind != kind)
                 {
                     shownIcon = iconName;
+                    kind = newKind;
                     icon = IconSet::find (iconName);
-
-                    if (icon != nullptr)
-                        IconSet::tint (*icon, juce::Colour (newTone.ink));
+                    iconInk = IconSet::currentColourStandIn();
+                    retint();
                 }
 
                 if (newText != text || newSize != size)
@@ -335,9 +352,14 @@ namespace openui::render
                     font = textFontFor ({ cdTagTextPixels[(size_t) size], false, 1.0f });
                 }
 
-                tone = &newTone;
+                kind = newKind;
                 repaint();
             }
+
+            /** The glyph wears the tone's ink; derived again as the look changes or a parent appears (replaceColour from the
+                last ink, so idempotent). */
+            void lookAndFeelChanged() override      { retint(); repaint(); }
+            void parentHierarchyChanged() override  { retint(); repaint(); }
 
             int height() const  { return cdTagHeights[size]; }
 
@@ -347,7 +369,7 @@ namespace openui::render
                 return 2 * cdTagPadding[size] + textWidth + (icon != nullptr ? cdTagIconPixels + cdTagIconGap : 0) + 1;
             }
 
-            juce::Colour fill() const  { return juce::Colour (tone->fill); }
+            juce::Colour fill() const  { return cdTone (*this, kind).fill; }
 
             void paint (juce::Graphics& g) override
             {
@@ -362,17 +384,29 @@ namespace openui::render
                     area.removeFromLeft (cdTagIconGap);
                 }
 
-                g.setColour (juce::Colour (tone->ink));
+                g.setColour (cdTone (*this, kind).ink);
                 g.setFont (font);
                 g.drawText (text, area, juce::Justification::centredLeft, true);
             }
 
         private:
+            void retint()
+            {
+                const auto ink = cdTone (*this, kind).ink;
+
+                if (icon == nullptr || ink == iconInk)
+                    return;
+
+                icon->replaceColour (iconInk, ink);
+                iconInk = ink;
+            }
+
             juce::String text, shownIcon;
             int size = 1;
-            const CdTone* tone = &cdNeutral;
+            CdKind kind = CdKind::neutral;
             juce::Font font = textFontFor ({ cdTagTextPixels[1], false, 1.0f });
             std::unique_ptr<juce::Drawable> icon;
+            juce::Colour iconInk = IconSet::currentColourStandIn();
         };
 
         juce::String cdIconNameOf (const juce::var& iconProp)
@@ -388,9 +422,8 @@ namespace openui::render
 
             void update (const ComponentProps& p, const RenderContext&) override
             {
-                const auto& tone = cdTagTone (textProp (p, "variant"));
                 const auto size = cdSizeIndex (textProp (p, "size"));
-                pill.set (textProp (p, "text"), size, tone, cdIconNameOf (p.props["icon"]));
+                pill.set (textProp (p, "text"), size, cdTagKind (textProp (p, "variant")), cdIconNameOf (p.props["icon"]));
                 resized();
                 invalidatePreferredSize();
             }
@@ -436,7 +469,7 @@ namespace openui::render
                 const auto size = cdSizeIndex (textProp (p, "size"));
 
                 for (size_t i = 0; i < pills.size(); ++i)
-                    pills[i]->set (names[(int) i], size, cdNeutral, {});
+                    pills[i]->set (names[(int) i], size, CdKind::neutral, {});
 
                 resized();
                 invalidatePreferredSize();
@@ -512,17 +545,16 @@ namespace openui::render
         //======================================================================
         constexpr int cdIconBox = 36, cdIconGlyph = 16, cdIconTextGap = 12, cdIconBoxDrop = 2;
         constexpr float cdIconBoxRadius = 8.0f;
-        constexpr CdTone cdIconNeutral { 0xff6b7280, 0xffe9ebee, 0xff111827 };
 
-        const CdTone& cdIconTone (const juce::String& variant)
+        CdKind cdIconKind (const juce::String& variant)
         {
             if (variant == "inverted")
-                return cdInverted;
+                return CdKind::inverted;
 
             if (variant == "info" || variant == "success" || variant == "warning" || variant == "danger")
-                return *cdToneNamed (variant);
+                return *cdKindNamed (variant);
 
-            return cdIconNeutral;   // "neutral", "filled", "soft", unset or unknown
+            return CdKind::iconNeutral;   // "neutral", "filled", "soft", unset or unknown
         }
 
         class CdIconBox final : public juce::Component
@@ -530,24 +562,25 @@ namespace openui::render
         public:
             CdIconBox()  { setInterceptsMouseClicks (false, false); }
 
-            void set (const juce::String& iconName, const CdTone& newTone)
+            void set (const juce::String& iconName, CdKind newKind)
             {
-                if (iconName == shownIcon && &newTone == tone)
+                if (iconName == shownIcon && newKind == kind)
                     return;
 
                 shownIcon = iconName;
-                tone = &newTone;
+                kind = newKind;
                 icon = IconSet::find (iconName);
-
-                if (icon != nullptr)
-                    IconSet::tint (*icon, juce::Colour (newTone.ink));
-
+                iconInk = IconSet::currentColourStandIn();
+                retint();
                 repaint();
             }
 
+            void lookAndFeelChanged() override      { retint(); repaint(); }
+            void parentHierarchyChanged() override  { retint(); repaint(); }
+
             void paint (juce::Graphics& g) override
             {
-                g.setColour (juce::Colour (tone->fill));
+                g.setColour (cdTone (*this, kind).fill);
                 g.fillRoundedRectangle (getLocalBounds().toFloat(), cdIconBoxRadius);
 
                 if (icon != nullptr)
@@ -556,9 +589,21 @@ namespace openui::render
             }
 
         private:
+            void retint()
+            {
+                const auto ink = cdTone (*this, kind).ink;
+
+                if (icon == nullptr || ink == iconInk)
+                    return;
+
+                icon->replaceColour (iconInk, ink);
+                iconInk = ink;
+            }
+
             juce::String shownIcon;
-            const CdTone* tone = &cdIconNeutral;
+            CdKind kind = CdKind::iconNeutral;
             std::unique_ptr<juce::Drawable> icon;
+            juce::Colour iconInk = IconSet::currentColourStandIn();
         };
 
         class CdIconText final : public TextBlock
@@ -583,8 +628,8 @@ namespace openui::render
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
                 runs[1]->present = runs[1]->text.isNotEmpty();
-                runs[1]->label.setTone (std::nullopt, 0.6f);
-                box.set (cdIconNameOf (p.props["icon"]), cdIconTone (textProp (p, "iconVariant")));
+                runs[1]->label.setSecondary();
+                box.set (cdIconNameOf (p.props["icon"]), cdIconKind (textProp (p, "iconVariant")));
 
                 contentLeft = vertical ? 0 : cdIconBox + cdIconTextGap;
                 contentTop = vertical ? cdIconBox + cdIconTextGap : 0;

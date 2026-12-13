@@ -187,7 +187,7 @@ namespace openui::render
         /** The cell: a tint when changed, the text (or the Select placeholder), a link underline for a link. The URL warning
             mark is a component of its own (EtMark), so it can carry a tooltip. */
         void etPaintCell (juce::Graphics& g, const EtRow& row, const EtColumn& column, int columnIndex, juce::Colour ink,
-                          juce::Colour tint, int width, int height, bool warning, bool selected, juce::Colour outline)
+                          juce::Colour secondaryInk, juce::Colour tint, int width, int height, bool warning, bool selected, juce::Colour outline)
         {
             if (etChanged (row, columnIndex))
             {
@@ -199,7 +199,7 @@ namespace openui::render
             const auto placeholder = text.isEmpty() && column.type == "select";
             const auto room = std::max (0, width - 2 * tblCellPad - (warning ? etMarkSize + 8 : 0));
             g.setFont (textFontFor (textBodySm));
-            g.setColour (placeholder ? ink.withMultipliedAlpha (tblSecondaryAlpha) : ink);
+            g.setColour (placeholder ? secondaryInk : ink);
             g.drawText (placeholder ? juce::String ("Select an option") : text, tblCellPad, 0, room, height - 1, juce::Justification::centredLeft, true);
 
             if (column.type == "url" && etIsWebUrl (text))
@@ -236,9 +236,10 @@ namespace openui::render
                 const auto r = getLocalBounds().toFloat();
                 juce::Path triangle;
                 triangle.addTriangle (r.getCentreX(), r.getY(), r.getRight(), r.getBottom(), r.getX(), r.getBottom());
-                g.setColour (juce::Colour (0xffb45309));
+                const auto& t = theme::themeOf (*this);
+                g.setColour (t.warning.accent);
                 g.fillPath (triangle);
-                g.setColour (juce::Colours::white);
+                g.setColour (t.panel);   // the "!" is cut out of the triangle in the ground's colour
                 g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
                 g.drawText ("!", getLocalBounds().translated (0, 2), juce::Justification::centred, false);
             }

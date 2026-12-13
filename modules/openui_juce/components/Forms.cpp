@@ -26,8 +26,8 @@
 //   hint line box           .openui-hint font: text-body-sm 14/1.5         21 per line
 //   hint icon, gap          AlertCircle size={14}; .openui-hint gap xs     14, 6
 //
-// COLOURS are Milestone 5: the default LookAndFeel's Label text colour; the error text and icon in the same fixed
-// red the Buttons use for `destructive` (0xffd32f2f). The hint's secondary colour is the text colour at 60 %.
+// COLOURS come from the theme (MOO-948): the look's Label text colour; the error text and icon in the theme's `danger`
+// (ink for the text, accent for the icon, re-derived as the look changes); the hint in its secondary ink.
 
 namespace openui::render
 {
@@ -39,7 +39,6 @@ namespace openui::render
         constexpr int formHintLineBox = 21;
         constexpr int formAsteriskMargin = 2;
         constexpr int formHintIcon = 14, formHintIconGap = 6;
-        constexpr juce::uint32 formErrorArgb = 0xffb71c1c;   // 5.4:1 or better on the light look's window and on a 12 % tint of itself
 
         juce::Font formFont (float pixels)
         {
@@ -183,9 +182,13 @@ namespace openui::render
                 label.setVisible (true);
                 errorIcon = IconSet::find ("circle-alert");
 
-                if (errorIcon != nullptr)
-                    errorIcon->replaceColour (IconSet::currentColourStandIn(), juce::Colour (formErrorArgb));
+                retintErrorIcon();
             }
+
+            /** The error icon is the theme's danger accent. The ctor runs before a parent exists and JUCE sends no
+                lookAndFeelChanged for that, so it is re-tinted from both hooks (replaceColour from the last colour, so idempotent). */
+            void lookAndFeelChanged() override      { retintErrorIcon(); }
+            void parentHierarchyChanged() override  { retintErrorIcon(); }
 
             void update (const ComponentProps& p, const RenderContext&) override
             {
@@ -302,8 +305,8 @@ namespace openui::render
                 const auto text = shownHint();
                 label.setText (labelText, juce::dontSendNotification);
                 hint.setText (text, juce::dontSendNotification);
-                if (error.isNotEmpty())   hint.setTone (juce::Colour (formErrorArgb));
-                else                      hint.setTone (std::nullopt, 0.6f);
+                if (error.isNotEmpty())   hint.setRole (&theme::Tokens::danger);
+                else                      hint.setSecondary();
 
                 hint.setVisible (text.isNotEmpty());
 
@@ -322,6 +325,19 @@ namespace openui::render
             ToneLabel hint;
             juce::Font labelFont = formFont (16.0f), hintFont = formFont (14.0f);
             std::unique_ptr<juce::Drawable> errorIcon;
+            juce::Colour errorIconInk = IconSet::currentColourStandIn();
+
+            void retintErrorIcon()
+            {
+                const auto ink = theme::themeOf (*this).danger.accent;
+
+                if (errorIcon == nullptr || ink == errorIconInk)
+                    return;
+
+                errorIcon->replaceColour (errorIconInk, ink);
+                errorIconInk = ink;
+                repaint();
+            }
             juce::Component::SafePointer<juce::Component> input;
             juce::String labelText, hintText, error;
             bool required = false;

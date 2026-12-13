@@ -51,7 +51,7 @@ namespace openui::theme
             // docs/mockups/light/*.html :root
             t.ground = thc (0xffe8e4dc);  t.panel = thc (0xfff4f1eb);  t.field = thc (0xfffbfaf7);
             t.hairline = thc (0xffcbc5ba);  t.dashedOutline = thc (0xffa8a196);
-            t.ink = thc (0xff1d1e20);  t.muted = thc (0xff5a564f);  t.hint = thc (0xff6e6a62);
+            t.ink = thc (0xff1d1e20);  t.muted = thc (0xff5a564f);  t.hint = thc (0xff6a665e);
             t.key = thc (0xff2c2e31);  t.keyInk = thc (0xfff3efe8);  t.keyMuted = thc (0xffb8b2a8);  t.functionKey = thc (0xffd8d3c9);
             t.display = thc (0xff0f1011);  t.displayInk = thc (0xfff3efe8);  t.displayDim = thc (0xff9a958c);  t.segOff = thc (0xff232528);
             t.accent = thc (0xffff7a45);  t.meter = thc (0xff3ed6b5);
@@ -216,5 +216,21 @@ namespace openui::theme
             return look->tokens();
 
         return tokensFor (Theme::light);
+    }
+
+    juce::Colour secondaryInkOf (const juce::Component& c)
+    {
+        if (const auto* look = dynamic_cast<const OpenUILookAndFeel*> (&c.getLookAndFeel()))
+            return look->tokens().secondaryInk;
+
+        return c.getLookAndFeel().findColour (juce::Label::textColourId).withMultipliedAlpha (0.6f);
+    }
+
+    juce::Colour hintInkOf (const juce::Component& c)
+    {
+        if (const auto* look = dynamic_cast<const OpenUILookAndFeel*> (&c.getLookAndFeel()))
+            return look->tokens().hint;
+
+        return c.getLookAndFeel().findColour (juce::TextEditor::textColourId).withAlpha (0.5f);
     }
 }

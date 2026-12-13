@@ -128,7 +128,7 @@ namespace openui::render
         private:
             void applyPlaceholder()
             {
-                placeholderInk = findColour (juce::TextEditor::textColourId).withAlpha (0.5f);
+                placeholderInk = theme::hintInkOf (*this);
                 setTextToShowWhenEmpty (placeholder, placeholderInk);
             }
 

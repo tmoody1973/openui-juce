@@ -212,8 +212,13 @@ namespace openui::render
                     g.setColour (on ? findColour (juce::TextEditor::backgroundColourId) : juce::Colours::transparentBlack);
                     g.fillRoundedRectangle (r, 14.0f);
                     g.setColour ((on ? accent : over && isEnabled() ? line.brighter() : line));
-                    g.drawRoundedRectangle (r, 14.0f, 1.0f);
-                    paintCard (g, ink);
+
+                    if (on)   // a chosen card has a 2 px border, not only another colour: selection is a shape in every theme
+                        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 14.0f, 2.0f);
+                    else
+                        g.drawRoundedRectangle (r, 14.0f, 1.0f);
+
+                    paintCard (g, ink, theme::secondaryInkOf (*this));
                     return;
                 }
 
@@ -244,7 +249,7 @@ namespace openui::render
                 icon->drawWithin (g, area, juce::RectanglePlacement::centred, 1.0f);
             }
 
-            void paintCard (juce::Graphics& g, juce::Colour ink)
+            void paintCard (juce::Graphics& g, juce::Colour ink, juce::Colour secondary)
             {
                 int y = 1 + choiceCardPad;
                 const auto x = 1 + choiceCardPad;
@@ -270,7 +275,7 @@ namespace openui::render
 
                 if (subLines > 0)
                 {
-                    g.setColour (ink.withMultipliedAlpha (0.65f));
+                    g.setColour (isEnabled() ? secondary : ink.withMultipliedAlpha (0.65f));   // the subtitle: the theme's secondary ink
                     g.setFont (choiceFont (14.0f));
                     g.drawFittedText (item.subtitle, x, y + choiceCardTextGap, textWidth, subLines * choiceCardSubLine,
                                       juce::Justification::topLeft, subLines, 1.0f);

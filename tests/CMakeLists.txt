@@ -12,6 +12,10 @@ add_test(NAME vendor_integrity
 add_test(NAME lang_gui_free
     COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/cmake/CheckLangGuiFree.cmake")
 
+# components/ and render/ read colours from theme tokens, never from literals (MOO-948).
+add_test(NAME theme_colour_literals
+    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/cmake/CheckNoColourLiterals.cmake")
+
 set(fixture_support_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/fixture_runner/Compare.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/fixture_runner/FixtureCase.cpp")

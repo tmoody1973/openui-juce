@@ -90,3 +90,77 @@ stricter about which colour that is.
 
 **Cost if wrong.** Task 0.2 moves every secondary text to tokens anyway; if it chooses another role for table headers, it
 changes `tblSecondaryOf` in one place. The `metricTone` change is one assertion.
+
+**Update (Task 0.2, MOO-948).** `tblSecondaryOf` is gone: every secondary text now goes through `theme::secondaryInkOf` (and
+every placeholder through `theme::hintInkOf`), defined once in `theme/Theme.cpp`. Under an `OpenUILookAndFeel` they return
+the `secondaryInk` and `hint` tokens; under a host look they keep the host's colour at the reference's 60% (labels) or 50%
+(placeholders), so the host-look tests are unchanged. `ToneLabel::setSecondary()` replaces `setTone (nullopt, 0.6f)`. The
+`TextBlockTests` `metricTone` assertion now compares an unsigned subtext with `tokensFor (light).secondaryInk` instead of
+60% of the value's ink.
+
+## Ruling 5: what each non-theme literal became (Task 0.2)
+
+**Decided.** The sunk fill of a Card icon box, a list indicator and an unloaded Image is `ground`; its border is `border`;
+a hovered list indicator is `functionKey`; a list or step divider is `hairline`; a step badge is `field` with a `border`
+ring; the Switch thumb is `field`; the unchecked-cell warning mark is `warning.accent` with its "!" in `panel`; the
+Overlay scrim is `display` at the existing alpha; the Image hover dim is `ink` at 8%. Destructive Buttons and Form, Slider
+and metric errors use `danger` (fill `danger.accent`, text on the ground `danger.ink`, text on the fill `onPrimary`). The
+Card, Callout and Tag tones are the role tones (`CdKind`, resolved at paint). Code colours: Comment `codeComment`, Keyword
+and Preprocessor `codeKeyword`, String `codeString`, Integer and Float `codeNumber`, everything else `codePlain`.
+`IconSet`'s stand-in `0xff010203` is a marker the icon is tinted away from, never painted: it is exempt (`literal-ok`).
+
+**Why.** Each is the nearest role the tokens already carry; none needed a new token. The check
+`theme_colour_literals` (`cmake/CheckNoColourLiterals.cmake`) keeps it so: no hex colour, `Colours::` name (other than the
+two transparent ones) or `Colour::from...` call under `components/` or `render/`, comments and `literal-ok` lines excepted.
+
+**Cost if wrong.** A mapping that reads wrongly in one theme is a one-line change to the token it names. Adding a literal
+fails the build's test run, which is the point.
+
+## Ruling 6: selection and focus are shapes, in every theme (Task 0.2)
+
+**Decided.** A chosen OptionCard has a 2 px border (a thin one-colour border before). A focused Button has a 2 px ring in
+the `focus` token. Selected code is outlined 2 px in the text colour (`TbEditor` in `components/TextBlocks.cpp`), over the
+`codeHighlight` fill. All three apply in light, dark and high contrast, never only in high contrast. Tabs (underline and
+heavy label), Chips (border), SwitchGroup (thumb position), CheckBoxGroup (check) and RadioGroup (dot) already differed in
+shape. `selectionHasAShapeChange` (high contrast) and `focusRingIs2pxAt4point5` (every theme) hold this.
+Not covered: Carousel has no dots (it pages with two buttons) and ListItem has no selected state, so neither has a
+selection to test.
+
+**Why.** The high-contrast `codeHighlight` fill is #0D2740 on the black `display`, 1.38:1: the fill alone is not a visible
+selection. JUCE gives no way to restyle the highlight rectangle (`CodeEditorComponent::paint` fills it privately,
+`juce_CodeEditorComponent.cpp:599`), so `TbEditor` strokes the selected character rectangles after the base paint.
+
+**Cost if wrong.** The selection outline is drawn from `getCharacterBounds`, so a selection wider than the visible lines
+outlines only the lines on screen; a wrapped line would outline per physical line. The editor does not wrap.
+
+## Ruling 7: disabled text keeps a 3:1 floor in every theme (Task 0.2)
+
+**Decided.** `everyBuiltSampleIsReadable` runs in all three themes. Enabled text, faded text included, must reach 4.5:1 in
+light and dark and 7:1 in high contrast. A disabled control keeps 3:1 in every theme.
+
+**Why.** WCAG exempts disabled controls; 3:1 is the readable minimum the suite already used. Faded text is no longer a 60%
+wash of ink: it is `secondaryInk` or `hint`, which `ThemeTests::textRolesAre4point5to1` holds at 4.5:1 on every surface.
+
+**Cost if wrong.** Raising the disabled floor is one constant (`ctDisabled`) and may need a disabled token.
+
+## Ruling 8: left as it was (Task 0.2)
+
+**Decided.** The Image keyboard-focus ring (1.5 px, text colour) and the Table border and stripe washes (a fraction of the
+ink) are not changed. Slider separator bar (ink at 65%) and the disabled alphas (50%, 35%) stay as alpha of the text colour.
+
+**Why.** None is text read at a body size, and each is a wash of the theme's own ink, so it follows the theme. The
+2 px focus ring on the Image is below the 2 px the new test asks of an Input and a Button; the Image was not in the brief.
+
+**Cost if wrong.** A follow-up task moves the Image ring to `focus` at `focusWidth`.
+
+## Ruling 9: the light `hint` token and the callout tone test (Task 0.2, decided by Tarik, Dec 13)
+
+**Decided.** (1) The light `hint` is #6A665E, was #6E6A62 (Ruling 1); the `ThemeTests` pin follows. (2)
+`CardTests::calloutTitleTakesTheToneInk` compares the title with `tokensFor (light).neutral.ink` and `.info.ink`, not the
+reference's #374151 and #1E40AF.
+
+**Why.** (1) Adding `hint` to the `ground` pairs of `textRolesAre4point5to1` showed 4.25:1 there. #6A665E measures 4.51:1 on
+`ground`, 5.07:1 on `panel`, 5.47:1 on `field`, and is still lighter than `secondaryInk`. It departs from the light mockup's
+ink by about 2% to meet the 4.5:1 floor. (2) Same intent (the title takes its tone's ink); a banner's ink is now a token.
+
+**Cost if wrong.** (1) Placeholders are one step darker in light; one value and one pin. (2) None.

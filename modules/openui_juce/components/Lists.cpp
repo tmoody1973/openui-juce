@@ -59,13 +59,11 @@ namespace openui::render
             return v.isVoid() ? juce::String() : lang::toJsString (v);
         }
 
-        constexpr float lsSecondaryAlpha = 0.6f;
-        constexpr juce::uint32 lsSunk = 0xfff5f5f6, lsSunkHover = 0xffe5e7eb, lsDivider = 0xffe5e7eb, lsBadgeBorder = 0xffd1d5db;
 
         /** Idempotent: the colour is rebuilt from the look and feel's, not from what an earlier call set. */
         void lsFade (ToneLabel& label, bool faded)
         {
-            if (faded)   label.setTone (std::nullopt, lsSecondaryAlpha);
+            if (faded)   label.setSecondary();
             else         label.clearTone();
         }
 
@@ -221,7 +219,8 @@ namespace openui::render
                 if (lit)
                     box = box.withSizeKeepingCentre (size * lsHoverScale, size * lsHoverScale);
 
-                g.setColour (juce::Colour (lit ? lsSunkHover : lsSunk));
+                const auto& t = theme::themeOf (*this);   // the sunk indicator: `ground`, and `functionKey` (a step darker) under the pointer
+                g.setColour (lit ? t.functionKey : t.ground);
                 g.fillRoundedRectangle (box, place.hasSubtitle ? lsBigRadius : lsPlainRadius);
 
                 if (! place.imageVariant)
@@ -250,7 +249,7 @@ namespace openui::render
 
                 if (! place.last)
                 {
-                    g.setColour (juce::Colour (lsDivider));
+                    g.setColour (theme::themeOf (*this).hairline);
                     g.fillRect (0, getHeight() - 1, getWidth(), 1);
                 }
             }
@@ -439,9 +438,9 @@ namespace openui::render
             void paint (juce::Graphics& g) override
             {
                 const auto badge = juce::Rectangle<float> (0.0f, 0.0f, (float) lsBadge, (float) lsBadge);
-                g.setColour (juce::Colours::white);
+                g.setColour (theme::themeOf (*this).field);
                 g.fillEllipse (badge.reduced (0.5f));
-                g.setColour (juce::Colour (lsBadgeBorder));
+                g.setColour (theme::themeOf (*this).border);
                 g.drawEllipse (badge.reduced (0.5f), 1.0f);
                 g.setColour (runs[1]->label.findColour (juce::Label::textColourId));
                 g.setFont (textFontFor ({ 12.0f, false, 1.0f }));
@@ -449,7 +448,7 @@ namespace openui::render
 
                 if (! place.last)
                 {
-                    g.setColour (juce::Colour (lsDivider));
+                    g.setColour (theme::themeOf (*this).hairline);
                     g.fillRect (lsBadge / 2, lsBadge, 1, std::max (0, getHeight() - lsBadge));
                 }
             }
@@ -550,7 +549,7 @@ namespace openui::render
 
             void paint (juce::Graphics& g) override
             {
-                g.setColour (juce::Colour (lsDivider));
+                g.setColour (theme::themeOf (*this).hairline);
 
                 for (const auto y : dividers)
                     g.fillRect (0, y, getWidth(), 1);

@@ -103,7 +103,10 @@ namespace openui::theme
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OpenUILookAndFeel)
     };
 
-    /** The tokens of the OpenUILookAndFeel in force for `c` (its own or its nearest ancestor's), else the light ones. */
+    /** The tokens of the OpenUILookAndFeel in force for `c` (its own or its nearest ancestor's), else the light ones.
+        A child that holds a private look (the choice groups' toggle buttons) gets its tokens from its nearest themed ancestor,
+        so it may call this and the two helpers below from its look's paint code. Never cache what they return: call them in
+        paint(), so a Panel::setTheme reaches every component without one being rebuilt. */
     const Tokens& themeOf (const juce::Component& c);
 
     /** Text one step below `ink` (a subtitle, a description, a table header): the `secondaryInk` token under an OpenUILookAndFeel,

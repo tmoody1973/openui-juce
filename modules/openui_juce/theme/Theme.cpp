@@ -210,9 +210,23 @@ namespace openui::theme
         return juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label).withParentComponent (box.getTopLevelComponent());
     }
 
+    namespace
+    {
+        /** The OpenUILookAndFeel in force for `c`: its own, else its nearest ancestor's. A child that holds a private look (a
+            choice group's toggle buttons) has none of its own, and still belongs to the theme of the Panel it sits in. */
+        const OpenUILookAndFeel* themedLookOf (const juce::Component& c)
+        {
+            for (const auto* p = &c; p != nullptr; p = p->getParentComponent())
+                if (const auto* look = dynamic_cast<const OpenUILookAndFeel*> (&p->getLookAndFeel()))
+                    return look;
+
+            return nullptr;
+        }
+    }
+
     const Tokens& themeOf (const juce::Component& c)
     {
-        if (const auto* look = dynamic_cast<const OpenUILookAndFeel*> (&c.getLookAndFeel()))
+        if (const auto* look = themedLookOf (c))
             return look->tokens();
 
         return tokensFor (Theme::light);
@@ -220,7 +234,7 @@ namespace openui::theme
 
     juce::Colour secondaryInkOf (const juce::Component& c)
     {
-        if (const auto* look = dynamic_cast<const OpenUILookAndFeel*> (&c.getLookAndFeel()))
+        if (const auto* look = themedLookOf (c))
             return look->tokens().secondaryInk;
 
         return c.getLookAndFeel().findColour (juce::Label::textColourId).withMultipliedAlpha (0.6f);
@@ -228,7 +242,7 @@ namespace openui::theme
 
     juce::Colour hintInkOf (const juce::Component& c)
     {
-        if (const auto* look = dynamic_cast<const OpenUILookAndFeel*> (&c.getLookAndFeel()))
+        if (const auto* look = themedLookOf (c))
             return look->tokens().hint;
 
         return c.getLookAndFeel().findColour (juce::TextEditor::textColourId).withAlpha (0.5f);

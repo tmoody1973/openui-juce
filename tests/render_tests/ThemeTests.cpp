@@ -1,4 +1,7 @@
 #include "FormTestHarness.h"
+#include "SnapshotCompare.h"
+
+#include <tuple>
 
 using namespace openui;
 using namespace openui::formtest;
@@ -328,6 +331,101 @@ struct ThemeTests : juce::UnitTest
             expect (counter.changes == before + 1, "a real switch sends exactly one: " + juce::String (counter.changes - before));
             h.panel.removeChildComponent (&counter);
         }
+
+        privateLookPixels();
+    }
+
+    /** The largest per-channel gap between two opaque colours. */
+    static int gap (juce::Colour a, juce::Colour b)
+    {
+        return std::max ({ std::abs ((int) a.getRed() - (int) b.getRed()), std::abs ((int) a.getGreen() - (int) b.getGreen()),
+                           std::abs ((int) a.getBlue() - (int) b.getBlue()) });
+    }
+
+    /** One snapshot at 4x, so a glyph stem is wide enough to hold a pixel of full coverage. */
+    juce::Image paintedAt4x (const juce::String& program, Theme target, bool switchedLive)
+    {
+        FmHarness h;
+
+        if (! switchedLive)
+            h.panel.setTheme (target);
+
+        h.load (program);
+
+        if (switchedLive)
+            h.panel.setTheme (target);
+
+        fmPump (60);
+        h.panel.flushForTesting();
+        tests::renderAt (h.panel, 420);
+        return h.panel.createComponentSnapshot (h.panel.getLocalBounds(), true, 4.0f);
+    }
+
+    /** I-2 (MOO-948): reads PAINTED pixels. A child that holds a private LookAndFeel (the choice groups' toggle buttons) must
+        still paint its description in the theme's secondaryInk and its switch thumb in the theme's `field`, whether the Panel
+        was loaded in that theme or switched to it afterwards. The description is found by painting the same group twice with
+        different description text of one line each: the pixels that differ are the description's glyphs, and the one furthest
+        from the background is a full-coverage pixel, which must be the token. The thumb is a run of `field` pixels in the
+        left 60 px (240 at 4x), where only the switch draws. */
+    void privateLookPixels()
+    {
+        const auto switches = [] (const juce::String& d1, const juce::String& d2)
+        {
+            return "root = SwitchGroup(\"prefs\", [a, b], \"clear\")\n"
+                   "a = SwitchItem(\"Email\", \"" + d1 + "\", \"email\", true)\n"
+                   "b = SwitchItem(\"Text\", \"" + d2 + "\", \"sms\", false)\n";
+        };
+        const auto boxes = [] (const juce::String& d1, const juce::String& d2)
+        {
+            return "root = Stack([g, r])\n"
+                   "g = CheckBoxGroup(\"topics\", [a, b])\n"
+                   "a = CheckBoxItem(\"News\", \"" + d1 + "\", \"news\")\n"
+                   "b = CheckBoxItem(\"Tips\", \"" + d2 + "\", \"tips\")\n"
+                   "r = RadioGroup(\"plan\", [c, d], \"free\")\n"
+                   "c = RadioItem(\"Free\", \"" + d1 + "\", \"free\")\n"
+                   "d = RadioItem(\"Pro\", \"" + d2 + "\", \"pro\")\n";
+        };
+
+        for (const bool isSwitch : { true, false })
+            for (const auto target : thAllThemes)
+                for (const bool switchedLive : { false, true })
+                {
+                    const juce::String group = isSwitch ? "SwitchGroup" : "CheckBoxGroup and RadioGroup";
+                    beginTest ("privateLookChildrenPaintThemeTokens: " + group + " in " + thName (target)
+                               + (switchedLive ? ", switched live" : ", loaded there"));
+                    const auto& t = theme::tokensFor (target);
+                    const auto program = [&] (const juce::String& a, const juce::String& b) { return isSwitch ? switches (a, b) : boxes (a, b); };
+                    const auto one = paintedAt4x (program ("Order updates by email", "Delivery alerts by text"), target, switchedLive);
+                    const auto two = paintedAt4x (program ("Notes on the weekly email", "Reminders sent by texts"), target, switchedLive);
+                    expect (one.getBounds() == two.getBounds(), group + " in " + thName (target) + ": the two renders differ in size");
+
+                    const auto background = one.getPixelAt (2, 2);
+                    int furthest = -1, thumbPixels = 0;
+                    juce::Colour furthestColour = background;
+
+                    for (int y = 0; y < std::min (one.getHeight(), two.getHeight()); ++y)
+                        for (int x = 0; x < std::min (one.getWidth(), two.getWidth()); ++x)
+                        {
+                            const auto p = one.getPixelAt (x, y);
+
+                            if (gap (p, two.getPixelAt (x, y)) > 8 && gap (p, background) > furthest)
+                            {
+                                furthest = gap (p, background);
+                                furthestColour = p;
+                            }
+
+                            if (x < 240 && gap (p, t.field) <= 2)
+                                ++thumbPixels;
+                        }
+
+                    expect (furthest > 0, group + " in " + thName (target) + ": the descriptions painted nothing");
+                    expect (gap (furthestColour, t.secondaryInk) <= 8, group + " in " + thName (target) + ": the description ink is "
+                                + furthestColour.toDisplayString (false) + ", not the secondary ink " + t.secondaryInk.toDisplayString (false));
+
+                    if (isSwitch && gap (t.field, background) > 2)
+                        expect (thumbPixels >= 400, group + " in " + thName (target) + ": " + juce::String (thumbPixels)
+                                                    + " thumb pixels in the field colour " + t.field.toDisplayString (false));
+                }
     }
 };
 

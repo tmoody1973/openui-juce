@@ -47,7 +47,14 @@ namespace
         if (! ctShownInside (c, root))
             return;
 
-        if (auto* probe = dynamic_cast<openui::render::InkProbe*> (c))
+        // Button and Input paint their own text, so the probe is the only way to read it. A text block or a CodeBlock is also a probe
+        // (Task 0.3) but its text is in child Labels or an editor, which this sweep reads the way it always has.
+        auto* probe = dynamic_cast<openui::render::InkProbe*> (c);
+
+        if (probe != nullptr && dynamic_cast<juce::Button*> (c) == nullptr && dynamic_cast<juce::TextEditor*> (c) == nullptr)
+            probe = nullptr;
+
+        if (probe != nullptr)
         {
             if (const auto ink = probe->paintedInk())
             {

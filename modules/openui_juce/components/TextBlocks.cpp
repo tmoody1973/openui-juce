@@ -164,7 +164,7 @@ namespace openui::render
         constexpr int tbCopyButtonSize = 28, tbCopyButtonInset = 8, tbCopiedMs = 1000;   // 0.5rem
         constexpr float tbCodeFontPixels = 14.0f;                                        // --openui-text-code-default
 
-        class TbCodeBlock final : public RenderedComponent, private juce::Timer
+        class TbCodeBlock final : public RenderedComponent, public InkProbe, private juce::Timer
         {
         public:
             TbCodeBlock()  : copyButton ("copy", juce::DrawableButton::ImageFitted)
@@ -221,6 +221,15 @@ namespace openui::render
             }
 
             int getPreferredWidth (int maxWidth) override  { return maxWidth; }
+
+            /** The colour the editor draws plain code in now: what `applyColours` last gave it, so a stale one is seen as stale. */
+            std::optional<juce::Colour> paintedInk() const override
+            {
+                if (editor == nullptr)
+                    return std::nullopt;
+
+                return editor->findColour (juce::CodeEditorComponent::defaultTextColourId);
+            }
 
         private:
             static constexpr int scrollbarHeight = 16;   // juce::CodeEditorComponent's default scrollbar thickness

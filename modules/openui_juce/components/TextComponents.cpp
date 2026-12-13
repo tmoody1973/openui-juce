@@ -187,7 +187,7 @@ namespace openui::render
         };
 
         /** A column of one to two runs with a gap between them and a margin below: all four text components. */
-        class TextBlock : public RenderedComponent
+        class TextBlock : public RenderedComponent, public InkProbe
         {
         public:
             TextBlock (std::initializer_list<TextStyle> styles, int gapBetween, int marginBelow)
@@ -234,6 +234,25 @@ namespace openui::render
                     }
 
                 return shown == 0 ? 0 : total + bottomMargin + contentTop;
+            }
+
+            /** The colour the first shown run's text is painted in now (a Label reads its colour at paint time). */
+            std::optional<juce::Colour> paintedInk() const override
+            {
+                for (const auto& run : runs)
+                    if (run->present)
+                        return run->label.findColour (juce::Label::textColourId);
+
+                return std::nullopt;
+            }
+
+            bool isSecondary() const override
+            {
+                for (const auto& run : runs)
+                    if (run->present)
+                        return run->label.isSecondary();
+
+                return false;
             }
 
             int getPreferredWidth (int maxWidth) override

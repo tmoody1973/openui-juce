@@ -30,7 +30,8 @@ and 8.3; the high-contrast set is design 8 item 0) and lives in `modules/openui_
   selection and primary #000000, on-primary #FFFFFF. Tones: neutral #3D3D3D, #F0F0F0, #000000; info #003A8C, #E8F0FD,
   #002D6E; success #005A1E, #E6F4EA, #004717; warning #6B4100, #FFF4DB, #5A3700; danger #9E0000, #FDECEC, #8A0000; inverted
   #FFFFFF, #000000, #FFFFFF. Code on black: plain #FFFFFF, keyword #7CC4FF, string #FFB38A, comment #8FC27A, number
-  #C8E6B0. Chart: #1F4A73, #0F5F55, #5E2A70, #8A3220, #4A5512, #3A434C, #85284F, #6E4C00, #3A3E8C, #1F5F2A, #5E3518.
+  #C8E6B0; code highlight #0D2740, a dark navy on which every code colour still reads at 7:1 when selected (comment, the
+  lowest, 7.36:1). Chart: #1F4A73, #0F5F55, #5E2A70, #8A3220, #4A5512, #3A434C, #85284F, #6E4C00, #3A3E8C, #1F5F2A, #5E3518.
   Device kinds: #1F4A73, #5E2A70, #0F5F55, #000000.
 - Series marks: light and dark draw solid lines with round dots. High contrast gives series `i` marker `i % 6` (circle,
   square, triangle, diamond, cross, plus) and dash `i % 4` (solid, 6-3, 2-2, 8-3-2-3), distinct for the first 12 series.

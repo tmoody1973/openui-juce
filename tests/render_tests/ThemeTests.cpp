@@ -144,7 +144,10 @@ struct ThemeTests : juce::UnitTest
             for (const auto& [name, colour] : std::initializer_list<ThNamed> { { "code plain", t.codePlain }, { "code keyword", t.codeKeyword },
                                                 { "code string", t.codeString }, { "code comment", t.codeComment },
                                                 { "code number", t.codeNumber } })
+            {
                 text.push_back ({ (juce::String (name) + " on display"), colour, t.display });   // code sits on `display`
+                text.push_back ({ (juce::String (name) + " on code highlight"), colour, t.codeHighlight });   // and, selected, on the highlight (TextBlocks.cpp:205)
+            }
 
             expectPairs (text, 7.0, "high contrast");
             expectPairs (outlines, 4.5, "high contrast");

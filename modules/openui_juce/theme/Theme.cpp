@@ -127,7 +127,8 @@ namespace openui::theme
             t.primary = thc (0xff000000);  t.onPrimary = thc (0xffffffff);
 
             t.codePlain = thc (0xffffffff);  t.codeKeyword = thc (0xff7cc4ff);  t.codeString = thc (0xffffb38a);
-            t.codeComment = thc (0xff8fc27a);  t.codeNumber = thc (0xffc8e6b0);  t.codeHighlight = thc (0xff264f78);
+            t.codeComment = thc (0xff8fc27a);  t.codeNumber = thc (0xffc8e6b0);
+            t.codeHighlight = thc (0xff0d2740);   // selected code is drawn on it: every code colour at least 7:1 (worst, comment, 7.36:1)
 
             t.chart = { thc (0xff1f4a73), thc (0xff0f5f55), thc (0xff5e2a70), thc (0xff8a3220), thc (0xff4a5512), thc (0xff3a434c),
                         thc (0xff85284f), thc (0xff6e4c00), thc (0xff3a3e8c), thc (0xff1f5f2a), thc (0xff5e3518) };

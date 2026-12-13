@@ -17,8 +17,17 @@ namespace openui::render
         }
     }
 
-    OverlayHost::OverlayHost()
+    /** Transparent, over the whole host while a popover is open: a mouse-down anywhere outside the popover lands here. */
+    struct OverlayHost::Scrim : juce::Component
     {
+        std::function<void()> onDown;
+        void mouseDown (const juce::MouseEvent&) override  { if (onDown) onDown(); }
+    };
+
+    OverlayHost::OverlayHost() : popoverScrim (std::make_unique<Scrim>())
+    {
+        popoverScrim->onDown = [this] { dismissPopover(); };
+        addChildComponent (*popoverScrim);
         setVisible (false);
         setFocusContainerType (FocusContainerType::keyboardFocusContainer);   // Tab stays inside (juce_Component.h:1411)
     }
@@ -53,6 +62,8 @@ namespace openui::render
         setVisible (true);
         toFront (false);   // above the viewport and the tooltip window, both siblings
 
+        raisePopover();   // a popover stays above the new content
+
         if (content.isShowing())   // grabKeyboardFocus does nothing off screen (juce_Component.cpp:3034)
             content.grabKeyboardFocus();
 
@@ -72,7 +83,7 @@ namespace openui::render
         returnFocus = nullptr;
         onDismissCurrent = nullptr;
         removeChildComponent (&content);   // gives away the content's focus (juce_Component.cpp:1584-1595)
-        setVisible (false);
+        setVisible (popover != nullptr);   // an open popover keeps the host (and its scrim) up
 
         if (back != nullptr && back->isShowing() && back->isEnabled() && back->getWantsKeyboardFocus())
             back->grabKeyboardFocus();
@@ -105,6 +116,12 @@ namespace openui::render
         if (ohDismissMenus())
             return true;
 
+        if (popover != nullptr)
+        {
+            dismissPopover();   // first: the Modal under it stays open
+            return true;
+        }
+
         if (current == nullptr)
             return false;
 
@@ -119,6 +136,113 @@ namespace openui::render
 
     void OverlayHost::paint (juce::Graphics& g)
     {
+        if (current == nullptr)
+            return;   // a popover alone does not dim the Panel
+
         g.fillAll (theme::themeOf (*this).display.withAlpha (ohBackdropAlpha));   // the scrim: the near-black display surface
+    }
+
+    void OverlayHost::resized()
+    {
+        popoverScrim->setBounds (getLocalBounds());
+        layoutPopover();
+    }
+
+    void OverlayHost::raisePopover()
+    {
+        if (popover == nullptr)
+            return;
+
+        popoverScrim->toFront (false);
+        popover->toFront (false);
+    }
+
+    void OverlayHost::layoutPopover()
+    {
+        if (popover == nullptr || popoverAnchor == nullptr)
+            return;
+
+        constexpr int gap = 5;   // between the anchor and the popover
+        const auto area = getLocalBounds();
+        const auto anchor = getLocalArea (popoverAnchor.getComponent(), popoverAnchor->getLocalBounds());
+        const int w = juce::jmin (popover->getWidth(), area.getWidth());
+        const int h = juce::jmin (popover->getHeight(), area.getHeight());
+        int y = anchor.getBottom() + gap;
+
+        if (y + h > area.getBottom() && anchor.getY() - gap - h >= area.getY())
+            y = anchor.getY() - gap - h;   // no room below, room above
+
+        const int x = juce::jlimit (area.getX(), juce::jmax (area.getX(), area.getRight() - w), anchor.getX());
+        popover->setBounds (x, juce::jlimit (area.getY(), juce::jmax (area.getY(), area.getBottom() - h), y), w, h);
+    }
+
+    void OverlayHost::showPopover (std::unique_ptr<juce::Component> content, juce::Component& anchor, std::function<void()> onDismiss)
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+        jassert (content != nullptr);
+
+        auto replaced = std::move (onDismissPopover);
+        closePopover();
+
+        popover = std::move (content);
+        popoverAnchor = &anchor;
+        anchor.addComponentListener (this);
+        onDismissPopover = std::move (onDismiss);
+        popoverScrim->setVisible (true);
+        addAndMakeVisible (*popover);
+        setVisible (true);
+        toFront (false);
+        layoutPopover();
+        raisePopover();
+
+        if (popover->isShowing() && popover->getWantsKeyboardFocus())
+            popover->grabKeyboardFocus();
+
+        if (replaced)
+            replaced();   // last: the old owner may write state
+    }
+
+    void OverlayHost::closePopover()
+    {
+        if (popoverAnchor != nullptr)
+            popoverAnchor->removeComponentListener (this);
+
+        popoverAnchor = nullptr;
+        onDismissPopover = nullptr;
+        popoverScrim->setVisible (false);
+
+        if (popover != nullptr)
+            removeChildComponent (popover.get());
+
+        popover.reset();
+    }
+
+    void OverlayHost::hidePopover()
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+
+        if (popover == nullptr)
+            return;
+
+        closePopover();
+        setVisible (current != nullptr);
+    }
+
+    void OverlayHost::dismissPopover()
+    {
+        if (popover == nullptr)
+            return;
+
+        auto callback = std::move (onDismissPopover);
+        hidePopover();
+
+        if (callback)
+            callback();   // last, as dismiss(): it may write state
+    }
+
+    void OverlayHost::componentBeingDeleted (juce::Component& deleted)
+    {
+        if (&deleted == popoverAnchor.getComponent())
+            dismissPopover();
     }
 }

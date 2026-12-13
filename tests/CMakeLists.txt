@@ -115,6 +115,7 @@ target_sources(render_tests PRIVATE
     render_tests/ThemeSwitchTests.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryWindow.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryCatalog.cpp
+    ${CMAKE_SOURCE_DIR}/apps/gallery/SwatchSheet.cpp
     fixture_runner/FixtureCase.cpp)
 # Milestone 5 tracks add their tests under these folders without touching this file; CONFIGURE_DEPENDS re-globs on every build.
 file(GLOB openui_m5_render_tests CONFIGURE_DEPENDS render_tests/charts/*.cpp render_tests/markdown/*.cpp render_tests/cards/*.cpp)

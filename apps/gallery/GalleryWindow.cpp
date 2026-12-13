@@ -8,6 +8,14 @@ namespace openui::gallery
         constexpr int galleryBarHeight = 40, galleryLogHeight = 150, galleryGap = 8, galleryListWidth = 230, galleryRowHeight = 22;
     }
 
+    namespace
+    {
+        juce::String themeButtonText (theme::Theme t)
+        {
+            return t == theme::Theme::light ? "Theme: Light" : t == theme::Theme::dark ? "Theme: Dark" : "Theme: High contrast";
+        }
+    }
+
     void GalleryWindow::NoTools::call (const juce::String& tool, const juce::var&, std::function<void (lang::ToolResult)> done)
     {
         // The Runtime checks toolNames() first, so this is only a backstop with the same code.
@@ -31,6 +39,10 @@ namespace openui::gallery
         speed.setValue (charsPerSecond, juce::dontSendNotification);
         speed.onValueChange = [this] { charsPerSecond = (int) speed.getValue(); };
 
+        themeButton.onClick = [this] { cycleTheme(); };
+        themeButton.setButtonText (themeButtonText (currentTheme));
+        swatchView.setViewedComponent (&sheet, false);
+        swatchView.setScrollBarsShown (true, true);
         restartButton.onClick = [this] { restart(); };
         openButton.onClick = [this] { chooseFile(); };
 
@@ -42,8 +54,11 @@ namespace openui::gallery
         list.setRowHeight (galleryRowHeight);
 
         for (juce::Component* c : { (juce::Component*) &list, (juce::Component*) &speedLabel, (juce::Component*) &speed,
-                                    (juce::Component*) &restartButton, (juce::Component*) &openButton, (juce::Component*) &log })
+                                    (juce::Component*) &restartButton, (juce::Component*) &openButton, (juce::Component*) &themeButton,
+                                    (juce::Component*) &log, (juce::Component*) &swatchView })
             addAndMakeVisible (*c);
+
+        swatchView.setVisible (false);   // the Panel is what shows until "Theme swatches" is chosen
 
         setSize (1140, 700);
         restart();
@@ -66,6 +81,8 @@ namespace openui::gallery
         auto bar = r.removeFromTop (galleryBarHeight);
         openButton.setBounds (bar.removeFromRight (110));
         bar.removeFromRight (galleryGap);
+        themeButton.setBounds (bar.removeFromRight (150));
+        bar.removeFromRight (galleryGap);
         restartButton.setBounds (bar.removeFromRight (80));
         bar.removeFromRight (galleryGap);
         speedLabel.setBounds (bar.removeFromLeft (150));
@@ -73,6 +90,8 @@ namespace openui::gallery
 
         log.setBounds (r.removeFromBottom (galleryLogHeight));
         r.removeFromBottom (galleryGap);
+        swatchView.setBounds (r);
+
         if (panel != nullptr)   // setSize() in the constructor lays out before the first Panel exists
             panel->setBounds (r);
     }
@@ -98,6 +117,8 @@ namespace openui::gallery
             addLog ("event " + e.type + (e.humanFriendlyMessage.isEmpty() ? juce::String() : ": " + e.humanFriendlyMessage));
         };
 
+        panel->setTheme (currentTheme);   // the theme belongs to the window: a new Panel (Ruling 26) opens on it
+        swatchView.setVisible (false);
         addAndMakeVisible (*panel);
         resized();
     }
@@ -148,18 +169,46 @@ namespace openui::gallery
         addLog ((entry.isFixture ? "fixture " : "sample ") + entry.title);
     }
 
-    int GalleryWindow::getNumRows()  { return getNumEntries(); }
+    void GalleryWindow::cycleTheme()
+    {
+        currentTheme = currentTheme == theme::Theme::light ? theme::Theme::dark
+                     : currentTheme == theme::Theme::dark  ? theme::Theme::highContrast : theme::Theme::light;
+        themeButton.setButtonText (themeButtonText (currentTheme));
+        panel->setTheme (currentTheme);   // no rebuild: the stream, the controls and their state carry on
+        addLog ("theme " + theme::folderName (currentTheme));
+    }
+
+    void GalleryWindow::showSwatches()
+    {
+        stopTimer();
+        finished = true;   // nothing is streaming under the sheet
+        panel->setVisible (false);
+        swatchView.setVisible (true);
+        addLog ("theme swatches: " + juce::String (sheet.swatchCount()) + " swatches in three sets");
+    }
+
+    // Row 0 is "Theme swatches"; row r + 1 is entry r. The swatch sheet is a native view, so it is not a catalogue entry.
+    int GalleryWindow::getNumRows()  { return getNumEntries() + 1; }
 
     void GalleryWindow::paintListBoxItem (int row, juce::Graphics& g, int width, int height, bool selected)
     {
-        if (row < 0 || row >= getNumEntries())
+        if (row < 0 || row > getNumEntries())
             return;
 
-        const auto& entry = entries[(size_t) row];
         const auto& laf = getLookAndFeel();
 
         if (selected)
             g.fillAll (laf.findColour (juce::TextEditor::highlightColourId));
+
+        if (row == 0)
+        {
+            g.setColour (laf.findColour (juce::Label::textColourId));
+            g.setFont (juce::FontOptions (13.0f));
+            g.drawText ("Theme swatches", 6, 0, width - 12, height, juce::Justification::centredLeft, true);
+            return;
+        }
+
+        const auto& entry = entries[(size_t) (row - 1)];
 
         g.setColour (laf.findColour (juce::Label::textColourId).withMultipliedAlpha (entry.isFixture ? 0.75f : 1.0f));
         g.setFont (juce::FontOptions (13.0f));
@@ -168,7 +217,10 @@ namespace openui::gallery
 
     void GalleryWindow::selectedRowsChanged (int lastRowSelected)
     {
-        showEntry (lastRowSelected);   // -1 when the selection was cleared: nothing to show
+        if (lastRowSelected == 0)
+            showSwatches();
+        else
+            showEntry (lastRowSelected - 1);   // -1 when the selection was cleared: nothing to show
     }
 
     void GalleryWindow::chooseFile()

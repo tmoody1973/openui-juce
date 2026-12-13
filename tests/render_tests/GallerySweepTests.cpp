@@ -7,7 +7,7 @@ using namespace openui;
 using namespace openui::formtest;
 
 // Design 6.6 and 6.7: the gallery sweep finds every component of the vendored library that has a real factory
-// (the same names the factory count counts), checks that a sample in apps/gallery/samples uses it, and streams
+// (the same names the factory count counts), checks that a sample in apps/gallery/samples builds it (the name is in the evaluated tree), and streams
 // each sample into a Panel one character at a time, expecting a clean result. There is no hand-kept list of
 // components or samples: a new factory without a sample, or a sample that streams badly, turns this red.
 // A task that adds factories raises gsFactoriesExpected, the one constant to change.
@@ -82,18 +82,6 @@ namespace
 
         return result;
     }
-
-    /** True when `program` calls `component` (a call, so "Text(" is not found inside "BoldText("). */
-    bool gsUses (const juce::String& program, const juce::String& component)
-    {
-        const auto call = component + "(";
-
-        for (int at = program.indexOf (call); at >= 0; at = program.indexOf (at + 1, call))
-            if (at == 0 || ! juce::CharacterFunctions::isLetterOrDigit (program[at - 1]))
-                return true;
-
-        return false;
-    }
 }
 
 struct GallerySweepTests : juce::UnitTest
@@ -114,33 +102,38 @@ struct GallerySweepTests : juce::UnitTest
                         built.add (p.name.toString());
 
             const auto samples = gallery::componentSamples();
-            std::map<juce::String, GsResult> streamed;   // a sample is streamed once, however many components it uses
+            std::map<juce::String, GsResult> streamed;   // every sample, streamed once, up front
             juce::StringArray uncovered;
             int clean = 0;
 
+            for (const auto& sample : samples)
+                if (! sample.chunks.empty())
+                    streamed[sample.title] = gsStream (sample.chunks.front());
+
+            for (const auto& sample : samples)
+            {
+                if (sample.chunks.empty())
+                    continue;
+
+                const auto& r = streamed[sample.title];
+                expectEquals (r.diagnostics, 0, sample.title + ": no diagnostics");
+                expect (r.preferredHeight > 0, sample.title + ": the root has a height");
+                expect (r.fallbacks.isEmpty(), sample.title + ": fallback for " + r.fallbacks.joinIntoString (", "));
+            }
+
             for (const auto& name : built)
             {
-                int samplesUsing = 0;
+                // Credit only a component the evaluated tree contains: a name in a string, a comment or a
+                // statement root never reaches does not count.
+                bool built_ = false;
 
-                for (const auto& sample : samples)
-                {
-                    if (sample.chunks.empty() || ! gsUses (sample.chunks.front(), name))
-                        continue;
+                for (const auto& kv : streamed)
+                    built_ = built_ || kv.second.names.contains (name);
 
-                    ++samplesUsing;
-                    if (streamed.find (sample.title) == streamed.end())
-                        streamed[sample.title] = gsStream (sample.chunks.front());
-
-                    const auto& r = streamed[sample.title];
-                    expectEquals (r.diagnostics, 0, name + " in " + sample.title + ": no diagnostics");
-                    expect (r.preferredHeight > 0, name + " in " + sample.title + ": the root has a height");
-                    expect (r.fallbacks.isEmpty(), name + " in " + sample.title + ": fallback for " + r.fallbacks.joinIntoString (", "));
-                }
-
-                if (samplesUsing == 0)
+                if (! built_)
                     uncovered.add (name);
 
-                clean += samplesUsing > 0 ? 1 : 0;
+                clean += built_ ? 1 : 0;
             }
 
             expect (uncovered.isEmpty(), "components with no gallery sample: " + uncovered.joinIntoString (", "));

@@ -52,6 +52,7 @@ public:
         testRelativeGate();
         testTapLoudness();
         testResetCapture();
+        testResetCaptureClearsBlockTruePeak();
         testSuggestedGain();
         testLoudestMoments();
         testTruePeak();
@@ -176,6 +177,19 @@ private:
 
         for (const auto& peak : r.loudest)
             expectLessOrEqual (peak.lufs, -40.0 + 1e-9);
+    }
+
+    void testResetCaptureClearsBlockTruePeak()
+    {
+        beginTest ("resetCapture also clears the latest block's true peak (parked item 2f)");
+
+        LoudnessMeter meter;
+        meter.prepare();
+        meter.addBlock (analysisTestPower (-10.0), 0.9f);
+        expectWithinAbsoluteError (meter.blockTruePeakDb(), 20.0 * std::log10 (0.9), 1e-6);
+
+        meter.resetCapture();
+        expect (std::isinf (meter.blockTruePeakDb()) && meter.blockTruePeakDb() < 0.0, "-inf after reset");
     }
 
     void testSuggestedGain()

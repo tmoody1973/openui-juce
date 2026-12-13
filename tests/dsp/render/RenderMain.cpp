@@ -165,6 +165,8 @@ namespace
         dspcore::DeviceServices services;
         services.bpm = s.hostBpm;
         services.samples = &store;
+        services.padFiles = s.samples;
+        services.active = s.active;
         auto device = dspcore::makeDevice (s.device, s.deviceIndex, refs, services);
 
         if (device == nullptr)
@@ -193,6 +195,8 @@ namespace
         auto* meterSource = dynamic_cast<dspcore::ScenarioMeterSource*> (device.get());
         renderWrite (juce::File (s.output), audio, s.sampleRate, s.outputFrom);
         renderWriteReport (s, device->latencySamples(), loads, meterSource != nullptr ? meterSource->meters() : juce::var());
+        device.reset();
+        juce::MessageManager::deleteInstance();   // the engine's graph created it (juce_AudioProcessorGraph.cpp:1965)
         return 0;
     }
 }

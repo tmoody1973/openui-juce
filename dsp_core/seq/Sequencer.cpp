@@ -62,29 +62,32 @@ namespace dspcore
 
     bool Sequencer::setPattern (int pad, const Pattern& velocities)
     {
-        if (pad < 0 || pad >= numPads || fifo.getFreeSpace() < 1)
+        if (pad < 0 || pad >= numPads)
             return false;
 
-        Message m { pad, {} };
+        auto& slot = slots[(size_t) pad];
+        auto& steps = slot.buffers[(size_t) slot.back];
 
         for (size_t i = 0; i < velocities.size(); ++i)
-            m.steps[i] = (uint8_t) juce::jmin<int> (velocities[i], 127);
+            steps[i] = (uint8_t) juce::jmin<int> (velocities[i], 127);
 
-        fifo.write (1).forEach ([&] (int index) { messages[(size_t) index] = m; });
-        stored[(size_t) pad] = m.steps;
+        stored[(size_t) pad] = steps;
+        slot.back = slot.middle.exchange (slot.back | PatternSlot::fresh, std::memory_order_acq_rel) & 3;
         return true;
     }
 
     void Sequencer::drainPatterns() noexcept DSPCORE_NONBLOCKING
     {
-        const auto ready = fifo.getNumReady();
+        for (size_t pad = 0; pad < slots.size(); ++pad)
+        {
+            auto& slot = slots[pad];
 
-        if (ready > 0)
-            fifo.read (ready).forEach ([this] (int index)
-            {
-                const auto& m = messages[(size_t) index];
-                patterns[(size_t) m.pad] = m.steps;
-            });
+            if ((slot.middle.load (std::memory_order_acquire) & PatternSlot::fresh) == 0)
+                continue;
+
+            slot.front = slot.middle.exchange (slot.front, std::memory_order_acq_rel) & 3;
+            patterns[pad] = slot.buffers[(size_t) slot.front];
+        }
     }
 
     //==============================================================================

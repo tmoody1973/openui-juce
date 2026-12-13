@@ -55,6 +55,23 @@ Amendment 7, 2026-12-13, Tarik's decisions after the first Drive measurements:
   "G6 up to +24" (E15, M1). The burst is built in the generator file, not in measurement code; the owner reviews
   that diff before the fingerprints are refreshed.
 
+Amendment 8, 2026-12-13, Tarik's decision 017: the build applies a one-line patch to JUCE 9.0.7
+(`patches/juce/0001-graph-reuse-output-buffer.patch`) so `AudioProcessorGraph` reuses its output buffer
+(`juce_AudioProcessorGraph.cpp:558`) instead of allocating on a block-size change or after a rebuild. The
+zero-allocation rule in section 6 is unchanged; this is how the graph meets it. Decision 16's lock exception
+is unaffected.
+
+Amendment 9, 2026-12-13, Tarik's decision after reading EBU Tech 3341 (November 2023, V4), Table 1, pp. 8–9:
+- A4's five sine cases are confirmed exactly as listed in 7.2, with expected values I (and M, S for cases 1–2)
+  = −23.0 LUFS, except case 2 = −33.0 LUFS; tolerance ± 0.1 LU confirmed. Tone levels are per-channel peak
+  (consistent with Amendment 6). A4 synthesizes its signals from these definitions.
+- A5's true-peak tolerance is confirmed: +0.2 / −0.4 dB (cases 15–23). A5 runs Table 1 cases 1–5 and 7–23
+  from the EBU loudness test set v05 (48 kHz). Case 6 (5.0 surround) is excluded: Sixteen's meter is stereo
+  (3.6, channel weights L = R = 1.0). The meter is reset before each case, as Tech 3341 requires.
+- The EBU files are used for technical testing only and are never committed. A5 reads them from a folder
+  named by an environment setting (owner's copy: `~/Documents/ebu-loudness/testset/`); with the setting
+  unset or a file missing, A5 reports BLOCKED, never PASS.
+
 ## Decisions for the owner
 
 Each item is a judgement call made in this draft. Strike through or change any of them

@@ -275,6 +275,9 @@ namespace dspcore
         if (mixer == nullptr)
             return;
 
+        if (tempoSource != nullptr)
+            tempo = tempoSource->currentBpm();   // ruling 2c: synced engines follow the sequencer clock
+
         const auto total = audio.getNumSamples();
 
         for (int offset = 0; offset < total;)

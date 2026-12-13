@@ -9,6 +9,8 @@ namespace dspcore
     {
         class SampleStore* samples = nullptr;
         double bpm = 92.0;
+        std::vector<std::pair<juce::String, juce::String>> padFiles;   // "engine": loaded into the engine's own store
+        juce::StringArray active;                                      // "engine": the active devices, when given
     };
 
     struct ParamChange { int sample = 0; juce::String id; double value = 0.0; };

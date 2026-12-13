@@ -121,7 +121,7 @@ set_tests_properties(lang_tests render_tests fixtures prefix_stream PROPERTIES F
 
 # dsp_core: the audio engine. Console app linking dsp_core only (no renderer, no GUI).
 juce_add_console_app(dsp_tests PRODUCT_NAME dsp_tests)
-target_compile_definitions(dsp_tests PRIVATE JUCE_STANDALONE_APPLICATION=1)
+target_compile_definitions(dsp_tests PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)   # runDispatchLoopUntil: message-thread time in tests
 target_sources(dsp_tests PRIVATE
     dsp_tests/Main.cpp
     dsp_tests/ParameterTests.cpp
@@ -133,7 +133,11 @@ target_sources(dsp_tests PRIVATE
     dsp_tests/DriveLimiterTests.cpp
     dsp_tests/SequencerTests.cpp
     dsp_tests/MasterTests.cpp
-    dsp_tests/AnalysisTests.cpp)
+    dsp_tests/AnalysisTests.cpp
+    dsp_tests/FxTypeDefaultsTests.cpp
+    dsp_tests/FxTempoTests.cpp
+    dsp_tests/MidiRouterTests.cpp
+    dsp_tests/EngineTests.cpp)
 target_link_libraries(dsp_tests
     PRIVATE
         dsp_core
@@ -143,6 +147,25 @@ target_link_libraries(dsp_tests
         juce::juce_recommended_warning_flags)
 add_test(NAME dsp_tests COMMAND dsp_tests)
 set_tests_properties(dsp_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
+# dsp_alloc: heap events on the processing thread (spec 6). The counter is macOS-only; elsewhere the test reports
+# Skipped (exit 77), never a pass. Linux/Windows counters: Milestone 8.
+juce_add_console_app(dsp_alloc PRODUCT_NAME dsp_alloc)
+target_compile_definitions(dsp_alloc PRIVATE JUCE_STANDALONE_APPLICATION=1)
+if(APPLE)
+    target_sources(dsp_alloc PRIVATE dsp_tests/Main.cpp dsp_tests/AllocCounter.cpp dsp_tests/EngineAllocTests.cpp)
+else()
+    target_sources(dsp_alloc PRIVATE dsp_tests/AllocSkipMain.cpp)
+endif()
+target_link_libraries(dsp_alloc
+    PRIVATE
+        dsp_core
+        juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+add_test(NAME dsp_alloc COMMAND dsp_alloc)
+set_tests_properties(dsp_alloc PROPERTIES LABELS dsp_rt SKIP_RETURN_CODE 77 FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
 # dsp_core/ is JUCE-GUI-free: no juce_gui*, juce_graphics or openui_juce include.
 add_test(NAME dsp_core_gui_free

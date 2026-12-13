@@ -11,12 +11,11 @@ namespace dspcore
     };
 
     /** The step sequencer and note repeat of the pads device (spec 3.4). Patterns arrive from the message
-        thread through a lock-free FIFO; parameters are read through atomics once per block. */
+        thread through one latest-wins slot per pad; parameters are read through atomics once per block. */
     class Sequencer
     {
     public:
         static constexpr int maxSteps = 64;
-        static constexpr int fifoCapacity = 64;   // pattern messages in flight; setPattern refuses when full
         using Pattern = std::array<uint8_t, maxSteps>;
 
         explicit Sequencer (const SeqRefs& refs);
@@ -24,8 +23,9 @@ namespace dspcore
         void prepare (double sampleRate);
         void reset() noexcept;
 
-        /** Message thread (one writer). Velocities 0-127, 0 = off. Returns false if the FIFO is full
-            (fifoCapacity - 1 messages not yet taken by the audio thread); the caller retries later. */
+        /** Message thread (one writer). Velocities 0-127, 0 = off. Never refused and never lost, whether or not
+            audio runs: the audio thread takes the latest pattern per pad at its next block. False only for a
+            pad outside 0-15. */
         bool setPattern (int pad, const Pattern& velocities);
 
         /** Message thread: the last pattern given to setPattern, for saved state. */
@@ -44,7 +44,15 @@ namespace dspcore
         void release (int pad) noexcept DSPCORE_NONBLOCKING;
 
     private:
-        struct Message { int pad = 0; Pattern steps {}; };
+        /** One pad's pattern handoff: a triple buffer. Latest write wins, nothing is refused, no retry timer is
+            needed and it works while the audio thread is stopped (ruling 2e). */
+        struct PatternSlot
+        {
+            static constexpr int fresh = 4;   // flag on `middle`: a pattern the reader has not taken
+            std::array<Pattern, 3> buffers {};
+            std::atomic<int> middle { 1 };    // index of the hand-over buffer, | fresh
+            int back = 0, front = 2;          // writer's and reader's own buffers
+        };
 
         /** A value that changes only at multiples of `period` 16ths (swing: a pair, length: a bar). */
         struct Latched
@@ -68,8 +76,7 @@ namespace dspcore
         SeqRefs refs;
         Clock clk;
 
-        juce::AbstractFifo fifo { fifoCapacity };
-        std::array<Message, fifoCapacity> messages;
+        std::array<PatternSlot, numPads> slots;
         std::array<Pattern, numPads> patterns {}, stored {};   // audio thread's copy; message thread's copy
 
         Latched swing, length;

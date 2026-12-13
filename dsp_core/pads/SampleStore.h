@@ -52,6 +52,9 @@ namespace dspcore
         LoadResult load (int pad, const juce::File& file);
         LoadResult loadFromMemory (int pad, const void* data, size_t numBytes, const juce::String& name);
 
+        /** Empties a pad (its buffer is retired as a replaced one is). Serialised with the loads. */
+        void unload (int pad);
+
         /** Audio thread. Null when the pad has no sample. */
         const SampleBuffer* current (int pad) const noexcept DSPCORE_NONBLOCKING;
 

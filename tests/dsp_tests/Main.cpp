@@ -1,4 +1,5 @@
 #include <juce_core/juce_core.h>
+#include <juce_events/juce_events.h>
 
 // Runs every registered juce::UnitTest, or only those named by `--test "<name>"`.
 // Exits non-zero if any expectation failed or if a named test does not exist.
@@ -38,6 +39,10 @@ int main (int argc, char** argv)
 
     for (int i = 0; i < runner.getNumResults(); ++i)
         failures += runner.getResult (i)->failures;
+
+    // The engine's AudioProcessorGraph creates the MessageManager on this thread (juce_AudioProcessorGraph.cpp:1965);
+    // delete it so the leak detector stays quiet.
+    juce::MessageManager::deleteInstance();
 
     return failures == 0 ? 0 : 1;
 }

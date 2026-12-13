@@ -3,12 +3,14 @@
 #include <dsp_core/dsp_core.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-/** Sixteen's audio processor. Declares every parameter (dsp_core) but still outputs silence.
+/** Sixteen's audio processor: owns the dsp_core engine and plays it from MIDI with no generated UI.
     The same class is built as the instrument (JucePlugin_IsSynth == 1) and the effect. */
-class SixteenProcessor final : public juce::AudioProcessor
+class SixteenProcessor final : public juce::AudioProcessor,
+                               private juce::Timer
 {
 public:
     SixteenProcessor();
+    ~SixteenProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -33,15 +35,18 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    static inline const juce::Identifier stateType { "Sixteen" };
-
 private:
     static BusesProperties makeBuses();
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);
 
-    juce::ValueTree state { stateType };
+    void timerCallback() override;
+    void loadKitReferences();
+    void loadPadsInBackground();
+
     dspcore::ParamRefs params {};   // declared before apvts: makeLayout fills it while apvts is built
     juce::AudioProcessorValueTreeState apvts;
+    dspcore::Engine engine;
+    juce::ThreadPool loader { juce::ThreadPoolOptions{}.withThreadName ("Sixteen loader").withNumberOfThreads (1) };   // after engine: destroyed first
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SixteenProcessor)
 };

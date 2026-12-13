@@ -74,6 +74,15 @@ namespace dspcore
         return loadFromReader (pad, std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (std::move (stream))), name);
     }
 
+    void SampleStore::unload (int pad)
+    {
+        if (pad < 0 || pad >= numPads)
+            return;
+
+        const juce::ScopedLock lock (loadLock);
+        publish (pad, nullptr, 0.0);
+    }
+
     LoadResult SampleStore::refuse (const juce::String& reason, double needed, double remaining) const
     {
         return { false, reason, needed, remaining };

@@ -13,8 +13,15 @@ include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
     GIT_TAG        9.0.7
-    GIT_SHALLOW    TRUE)
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  openui-populate-only)   # no CMakeLists there: MakeAvailable fetches but does not add JUCE
 FetchContent_MakeAvailable(JUCE)
+
+# The build uses a patched copy (patches/juce/, cmake/PatchedJuce.cmake), never the shared tree itself.
+include(cmake/PatchedJuce.cmake)
+openui_patched_juce_dir("${juce_SOURCE_DIR}" juce_patched_dir)
+message(STATUS "JUCE: building the patched copy at ${juce_patched_dir}")
+add_subdirectory("${juce_patched_dir}" "${CMAKE_BINARY_DIR}/_deps/juce-patched-build")
 
 juce_add_module("${CMAKE_SOURCE_DIR}/modules/openui_juce")
 juce_add_module("${CMAKE_SOURCE_DIR}/dsp_core")

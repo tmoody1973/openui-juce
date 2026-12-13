@@ -1,6 +1,13 @@
 # Sixteen: the example instrument. One codebase, two plugin targets, because hosts list
 # instruments and effects separately. JucePlugin_IsSynth tells the code which one it is.
 
+# The factory kit, embedded read-only (never copied into the repo or the bundle as files).
+file(GLOB sixteen_kit_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/samples/factory/kit/*.wav")
+juce_add_binary_data(SixteenKit
+    SOURCES ${sixteen_kit_files} "${PROJECT_SOURCE_DIR}/samples/factory/manifest.json"
+    NAMESPACE SixteenKitData
+    HEADER_NAME SixteenKitData.h)
+
 function(sixteen_add_plugin target product_name plugin_code is_synth)
     juce_add_plugin(${target}
         PRODUCT_NAME "${product_name}"
@@ -31,6 +38,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         PRIVATE
             openui_juce
             dsp_core
+            SixteenKit
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags

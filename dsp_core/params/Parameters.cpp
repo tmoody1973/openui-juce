@@ -143,15 +143,13 @@ namespace
     {
         const juce::String prefix = "Fx " + juce::String (n) + " ";
         // The EQ row's defaults, normalised: 0 dB, 120 Hz, 0 dB, 1 kHz, 0 dB, 8 kHz (spec 3.3.1).
-        const float pDefaults[numFxParams] = { 0.5f, (float) (std::log (6.0) / std::log (25.0)), 0.5f,
-                                               (float) (std::log (5.0) / std::log (40.0)), 0.5f,
-                                               (float) (std::log (4.0) / std::log (9.0)) };
+        const auto pDefaults = fxDefaultsFor (0)->p;
         FxRefs r {};
         r.type = paramInt (out, ids::fx (n, "type"), prefix + "Type", 0, 63, 0, {}, paramFxTypeText);
 
         for (int p = 0; p < numFxParams; ++p)
             r.p[(size_t) p] = paramFloat (out, ids::fx (n, ("p" + juce::String (p + 1)).toRawUTF8()),
-                                          prefix + "P" + juce::String (p + 1), paramRange (0.0f, 1.0f), pDefaults[p], {});
+                                          prefix + "P" + juce::String (p + 1), paramRange (0.0f, 1.0f), pDefaults[(size_t) p], {});
 
         r.mix    = paramFloat (out, ids::fx (n, "mix"), prefix + "Mix", paramRange (0.0f, 100.0f), 100.0f, "%");
         r.bypass = paramBool (out, ids::fx (n, "bypass"), prefix + "Bypass", false);

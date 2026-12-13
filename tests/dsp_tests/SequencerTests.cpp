@@ -270,6 +270,42 @@ public:
             // 1/16 for contrast: swung, step 2 at round(7826.09 + 3913.04) = 11739.
             expect (SeqRig().repeats (4, 16000) == std::vector<int64_t> { 11739, 15652 }, "1/16 swung");
         }
+
+        testLatestPatternWins();
+    }
+
+    /** Parked item 2e: patterns set while no audio runs are never lost; the last write per pad wins. */
+    void testLatestPatternWins()
+    {
+        beginTest ("100 setPattern calls for one pad before prepare: after prepare and one block, the last one plays");
+        std::vector<std::unique_ptr<juce::RangedAudioParameter>> all;
+        const auto refs = dspcore::addParameters (all);
+        Sequencer seq (refs.seq);
+
+        for (int k = 0; k < 100; ++k)
+        {
+            Sequencer::Pattern p {};
+            p[(size_t) (k % 16)] = (uint8_t) (k + 1);   // call k: one step, velocity k + 1
+            expect (seq.setPattern (0, p), "call " + juce::String (k) + " accepted");
+        }
+
+        seq.prepare (seqTestFs);
+        refs.seq.play->setValueNotifyingHost (1.0f);
+        std::vector<SeqEvent> events;
+
+        for (int pos = 0; pos < 125216; pos += 512)   // one bar at 92 BPM: 16 x 7826.09
+        {
+            seq.beginBlock (512);
+            SeqEvent e;
+
+            while (seq.next (512, e))
+                events.push_back (e);
+
+            seq.endBlock();
+        }
+
+        expectEquals ((int) events.size(), 1);
+        expect (! events.empty() && events[0].step == 99 % 16 && events[0].velocity == 100, "the 100th pattern plays");
     }
 };
 

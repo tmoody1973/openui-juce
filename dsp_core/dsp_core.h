@@ -12,7 +12,7 @@
   license:            AGPLv3
   minimumCppStandard: 20
 
-  dependencies:       juce_dsp juce_audio_formats juce_audio_processors_headless
+  dependencies:       juce_dsp juce_audio_formats juce_audio_processors_headless juce_data_structures
 
  END_JUCE_MODULE_DECLARATION
 
@@ -28,6 +28,7 @@
 #include <numeric>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+#include <juce_data_structures/juce_data_structures.h>
 
 #include "Nonblocking.h"
 #include "Device.h"
@@ -47,6 +48,7 @@
 #include "fx/FxKind.h"
 #include "fx/PassThrough.h"
 #include "fx/FxSlot.h"
+#include "fx/FxTypeDefaults.h"
 #include "pads/LoFi.h"
 #include "pads/SampleStore.h"
 #include "pads/PadVoice.h"
@@ -68,3 +70,9 @@
 #include "analysis/Loudness.h"
 #include "analysis/Spectrum.h"
 #include "analysis/AnalysisTap.h"
+#include "engine/DeviceId.h"
+#include "midi/MidiRouter.h"
+#include "midi/NoteStage.h"
+#include "engine/DeviceNode.h"
+#include "engine/SavedState.h"
+#include "engine/Engine.h"

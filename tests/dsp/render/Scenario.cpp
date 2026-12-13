@@ -159,6 +159,37 @@ namespace dspcore
                 for (auto& p : o->getProperties())
                     out.emplace_back (p.name.toString(), (double) p.value);
         }
+
+        /** CLI kind "engine" (deviceIndex 1: instrument, 2: effect target): the whole engine, graph and MIDI
+            router included, with its own sample store. No playhead: the sequencer runs on its internal clock. */
+        class ScenarioEngine final : public Device
+        {
+        public:
+            ScenarioEngine (const ParamRefs& refs, bool effectTarget, const DeviceServices& services) : engine (refs, effectTarget)
+            {
+                for (auto& [pad, path] : services.padFiles)
+                    if (const auto r = engine.loadFile (pad.getIntValue() - 1, juce::File (path)); ! r.ok)
+                        throw std::runtime_error ("engine pad " + pad.toStdString() + ": " + r.reason.toStdString());
+
+                if (! services.active.isEmpty())
+                    for (int i = 0; i < numDeviceIds; ++i)
+                        engine.setActive ((DeviceId) i, services.active.contains (deviceName ((DeviceId) i)));
+            }
+
+            void prepare (double fs, int block) override { engine.prepare (fs, block); }
+            void reset() noexcept override {}
+            int latencySamples() const noexcept override { return engine.latencySamples(); }
+
+            void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer& m) noexcept DSPCORE_NONBLOCKING override
+            {
+                midi = m;   // CLI only: the engine takes the host's mutable buffer
+                engine.process (a, midi, nullptr);
+            }
+
+        private:
+            Engine engine;
+            juce::MidiBuffer midi;
+        };
     }
 
     Scenario parseScenario (const juce::File& file)
@@ -255,6 +286,9 @@ namespace dspcore
 
         if (kind == "master")
             return std::make_unique<MasterDevice> (refs.master);
+
+        if (kind == "engine")
+            return std::make_unique<ScenarioEngine> (refs, index == 2, services);
 
         if (kind == "analysis")
             return std::make_unique<ScenarioAnalysis>();

@@ -1,0 +1,54 @@
+From 468d2a043614c65183a279188968ca7ce4720aeb Mon Sep 17 00:00:00 2001
+From: openui-juce <openui-juce@users.noreply.invalid>
+Date: Sun, 13 Dec 2026 12:40:23 -0600
+Subject: [PATCH] AudioProcessorGraph: reuse the output buffer on the audio
+ thread
+
+Applies to JUCE 9.0.7 (tag 9.0.7), modules/juce_audio_processors_headless/
+processors/juce_AudioProcessorGraph.cpp, RenderSequence::perform().
+
+Upstream line 558:
+    currentAudioOutputBuffer.setSize (jmax (1, buffer.getNumChannels()), numSamples);
+
+AudioBuffer::setSize defaults to avoidReallocating = false, so every call whose
+channel count or sample count differs from the previous one frees and
+reallocates the buffer (juce_AudioSampleBuffer.h:381-460). That happens on the
+first block after every render-sequence rebuild (prepareBuffers sizes it
+numBuffersNeeded + 1 channels) and whenever the host's block size changes,
+which breaks openui-juce's rule of no allocation on the audio thread
+(docs/dsp-spec.md section 6). Measured before this patch: 1 allocation and
+1 free per size change (tests/dsp_tests/EngineAllocTests.cpp).
+
+With avoidReallocating = true, setSize reuses the memory prepareBuffers()
+reserved (numBuffersNeeded + 1 channels x blockSize) whenever it is large
+enough. The sample count always is: perform() splits blocks larger than
+blockSize before reaching this line. Content is cleared on the next line, so
+keepExistingContent stays false.
+
+One residual: a host buffer with more channels than the graph reserved
+(numBuffersNeeded + 1) still reallocates, as upstream does. openui-juce's
+Engine passes the graph at most 2 channels (dsp_core/engine/Engine.cpp:178),
+so it cannot happen here (measured: 0 allocations).
+
+Applied by cmake/PatchedJuce.cmake to a copy of the JUCE tree in the build
+directory; the shared download is never modified.
+---
+ .../processors/juce_AudioProcessorGraph.cpp                     | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp b/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp
+index 854fc9f..da50f01 100644
+--- a/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp
++++ b/modules/juce_audio_processors_headless/processors/juce_AudioProcessorGraph.cpp
+@@ -555,7 +555,7 @@ struct GraphRenderSequence
+             return;
+         }
+ 
+-        currentAudioOutputBuffer.setSize (jmax (1, buffer.getNumChannels()), numSamples);
++        currentAudioOutputBuffer.setSize (jmax (1, buffer.getNumChannels()), numSamples, false, false, true);
+         currentAudioOutputBuffer.clear();
+         currentMidiOutputBuffer.clear();
+ 
+-- 
+2.50.1 (Apple Git-155)
+

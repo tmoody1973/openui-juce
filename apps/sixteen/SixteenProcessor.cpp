@@ -1,5 +1,6 @@
 #include "SixteenProcessor.h"
 #include "SixteenEditor.h"
+#include <SixteenKitData.h>
 
 SixteenProcessor::BusesProperties SixteenProcessor::makeBuses()
 {
@@ -19,14 +20,75 @@ juce::AudioProcessorValueTreeState::ParameterLayout SixteenProcessor::makeLayout
     return { all.begin(), all.end() };
 }
 
-SixteenProcessor::SixteenProcessor()
-    : AudioProcessor (makeBuses()),
-      apvts (*this, nullptr, "Parameters", makeLayout (params))
+namespace
 {
+    /** A factory sound by manifest name, from the embedded kit ("kick_deep" is resource "kick_deep_wav"). */
+    dspcore::Engine::FactorySound sixteenKitSound (const juce::String& name)
+    {
+        int size = 0;
+        const auto* data = SixteenKitData::getNamedResource ((name + "_wav").toRawUTF8(), size);
+        return { data, (size_t) juce::jmax (0, size) };
+    }
 }
 
-void SixteenProcessor::prepareToPlay (double, int) {}
-void SixteenProcessor::releaseResources() {}
+SixteenProcessor::SixteenProcessor()
+    : AudioProcessor (makeBuses()),
+      apvts (*this, nullptr, dspcore::savedstate::params, makeLayout (params)),
+      engine (params, JucePlugin_IsSynth == 0, sixteenKitSound)
+{
+    loadKitReferences();
+    loadPadsInBackground();
+    startTimerHz (30);
+}
+
+SixteenProcessor::~SixteenProcessor()
+{
+    stopTimer();
+    loader.removeAllJobs (false, 5000);   // a running load finishes; nothing new starts
+}
+
+/** Each kit sound goes to its manifest pad (0-based); loops have no pad. */
+void SixteenProcessor::loadKitReferences()
+{
+    int size = 0;
+    const auto* json = SixteenKitData::getNamedResource ("manifest_json", size);
+    const auto manifest = juce::JSON::parse (juce::String::fromUTF8 (json, size));
+
+    if (const auto* files = manifest["files"].getArray())
+        for (const auto& file : *files)
+            if (! file["pad"].isVoid())
+                engine.setPadSampleRef ((int) file["pad"], { dspcore::PadSampleRef::Kind::factory, file["name"].toString() });
+
+    jassert (engine.padSampleRef (0).kind == dspcore::PadSampleRef::Kind::factory);   // the manifest was read
+}
+
+/** Decoding runs on the loader thread; the sample store swaps each pad in lock-free. Serial, so a restore
+    queued after the kit load wins. */
+void SixteenProcessor::loadPadsInBackground()
+{
+    loader.addJob ([this]
+    {
+        for (const auto& failure : engine.loadPadSampleRefs())
+            DBG ("Sixteen: " << failure);
+    });
+}
+
+/** Message thread: frees retired sample buffers. */
+void SixteenProcessor::timerCallback()
+{
+    engine.samples().collectGarbage();
+}
+
+void SixteenProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    engine.prepare (sampleRate, samplesPerBlock);
+    setLatencySamples (engine.latencySamples());
+}
+
+void SixteenProcessor::releaseResources()
+{
+    engine.releaseResources();
+}
 
 bool SixteenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -40,10 +102,10 @@ bool SixteenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
    #endif
 }
 
-void SixteenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void SixteenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    buffer.clear();
+    engine.process (buffer, midi, getPlayHead());   // splits big blocks, returns at once on 0 samples
 }
 
 juce::AudioProcessorEditor* SixteenProcessor::createEditor()
@@ -51,10 +113,10 @@ juce::AudioProcessorEditor* SixteenProcessor::createEditor()
     return new SixteenEditor (*this);
 }
 
+/** Saved state: the engine's Sixteen tree (Rack, Pads, Patterns, Panel, Connections) plus Params. */
 void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    // Saved state is the existing tree with the parameters as a child. Task 12 owns the full format.
-    auto tree = state.createCopy();
+    auto tree = engine.saveState();
     tree.addChild (apvts.copyState(), -1, nullptr);
 
     juce::MemoryOutputStream stream (destData, false);
@@ -63,20 +125,16 @@ void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
 void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
-    auto restored = juce::ValueTree::readFromData (data, (size_t) sizeInBytes);
+    const auto restored = juce::ValueTree::readFromData (data, (size_t) sizeInBytes);
 
-    if (! restored.hasType (stateType))
+    if (! restored.hasType (dspcore::savedstate::root))
         return;
 
-    auto parameters = restored.getChildWithName (apvts.state.getType());
+    if (const auto parameters = restored.getChildWithName (apvts.state.getType()); parameters.isValid())
+        apvts.replaceState (parameters.createCopy());   // fx types keep their saved p-values: only setEffectType writes defaults
 
-    if (parameters.isValid())
-    {
-        apvts.replaceState (parameters.createCopy());
-        restored.removeChild (parameters, nullptr);
-    }
-
-    state = restored;
+    engine.restoreState (restored);
+    loadPadsInBackground();
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

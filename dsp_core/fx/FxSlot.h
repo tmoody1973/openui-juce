@@ -2,6 +2,8 @@
 
 namespace dspcore
 {
+    class Clock;
+
     /** One effect slot (spec 2.1, 3.3, 4): engine of the current type -> dry/wet mix -> bypass crossfade.
 
         Every engine with a `make` in the table is created and prepared in prepare() (message thread);
@@ -24,6 +26,10 @@ namespace dspcore
 
         /** Host tempo for engines that sync to it. Audio thread, before process(). */
         void setBpm (double bpm) noexcept DSPCORE_NONBLOCKING { tempo = bpm; }
+
+        /** Message thread, before prepare: read the tempo from this clock at every process() instead
+            (the pads' sequencer clock, so synced engines follow the host or seq_tempo). Null stops it. */
+        void followTempo (const Clock* clock) noexcept { tempoSource = clock; }
 
     private:
         /** A linear ramp of exactly `length` samples: sample k (0-based) is from + (to - from)(k + 1)/length,
@@ -57,6 +63,7 @@ namespace dspcore
         PassThrough passThrough;
         FxEngine* current = &passThrough;
         FxEngine* previous = nullptr;   // the engine fading out during a type change
+        const Clock* tempoSource = nullptr;
 
         std::unique_ptr<juce::dsp::DryWetMixer<float>> mixer;   // wet latency 0: it gets the already-delayed dry
         std::unique_ptr<juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None>> dryDelay;

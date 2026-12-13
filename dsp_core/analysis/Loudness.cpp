@@ -52,7 +52,6 @@ namespace dspcore
     {
         history.assign ((size_t) historyLength, loudSilence);
         gating.reserve ((size_t) historyLength);
-        lastTruePeak = 0.0f;
         resetCapture();
     }
 
@@ -64,6 +63,7 @@ namespace dspcore
         gating.clear();
         integratedLufs = maxMomentaryLufs = maxShortTermLufs = loudSilence;
         maxTruePeak = 0.0f;
+        lastTruePeak = 0.0f;   // $true_peak restarts with the capture too (ruling 2f)
     }
 
     double LoudnessMeter::windowMean (int blocks) const noexcept

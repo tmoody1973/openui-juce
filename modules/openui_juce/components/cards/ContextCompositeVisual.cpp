@@ -129,6 +129,7 @@ namespace openui::render::cards
         ContextCardItem()
         {
             addAndMakeVisible (titleRun.label);
+            bodyRun.useMarkdown (markdown::MdProfile::inlineOnly);   // the body is inline Markdown; the title stays plain (before any setText)
             addAndMakeVisible (bodyRun.label);
             picture.onStateChanged = [this] { applyInk(); repaint(); };
         }
@@ -136,6 +137,7 @@ namespace openui::render::cards
         void update (const ComponentProps& p, const RenderContext& ctx) override
         {
             takeContext (ctx);
+            bodyRun.setLinkTarget (ctx);
             idVar = p.props["id"].isString() ? p.props["id"] : juce::var();
             const auto& title = p.props["title"];
             titleVar = title.isString() ? cvStr (title) : cvStr (cardStringProp (title, "text"));

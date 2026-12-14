@@ -1,11 +1,13 @@
 #include "../FormTestHarness.h"
 #include <openui_juce/components/cards/CardBlockLayout.h>
 #include <openui_juce/components/cards/Calendar.h>
+#include <openui_juce/components/markdown/MdView.h>
 
 using namespace openui;
 using namespace openui::formtest;
 using openui::render::cards::CardBlockView;
 using openui::render::cards::CardItemView;
+using openui::render::markdown::MdTextView;
 
 // ContextCardBlock, CompositeCardBlock and VisualCardBlock (Task 3.6, research sections 22 and 23), the Task 3.5 review's carried checks for the
 // Composite Button path, and the Review Focus 4 and 5 checks, the Ruling 11 look values and the keyed footer path. All offscreen: no test opens a desktop window; clicks go straight to the component.
@@ -173,6 +175,73 @@ struct CardFamilyTests : juce::UnitTest
 
             if (auto* block = dynamic_cast<CardBlockView*> (h.at ("root")))
                 expect (block->carouselMode() == false, "grid layout");
+        }
+
+        // Merge 2: the body of a ContextCard is inline Markdown (Task 2.4's InlineMarkdown profile); the title stays plain.
+        beginTest ("contextCardBodyIsInlineMarkdown");
+        {
+            FmHarness h;
+            h.load ("root = ContextCardBlock([c0], \"grid\", true, @ToAssistant(\"pick\"))\n"
+                    "c0 = ContextCardItem(\"id0\", \"T **x**\", \"a **b** [go](https://x.test/a) c\")\n");
+            auto* card = h.at ("c0");
+            auto* md = fmFind<MdTextView> (card);
+            expect (card != nullptr && md != nullptr, "the body holds a markdown view");
+
+            if (card != nullptr && md != nullptr)
+            {
+                card->setSize (320, card->getPreferredHeight (320));
+                card->resized();
+                expectEquals (md->plainText(), juce::String ("a b go c"), "the markup is consumed: bold and a link, no asterisks or brackets");
+                expectEquals (md->linkCount(), 1, "one link");
+
+                bool titleIsPlain = false;
+
+                for (auto* child : card->getChildren())
+                    if (auto* label = dynamic_cast<juce::Label*> (child))
+                        if (label->getText() == "T **x**")
+                            titleIsPlain = fmFind<MdTextView> (label) == nullptr;
+
+                expect (titleIsPlain, "the title is the plain text it was written as");
+
+                // A click on plain body text reaches the card (the view takes a click only over a link) and runs its action once.
+                const auto plain = card->getLocalPoint (md, juce::Point<int> (2, 2));
+                expect (card->getComponentAt (plain) == card, "a click on plain body text lands on the card");
+                cfMouseUp (*card, *card);
+                fmPump (50);
+                expectEquals ((int) h.events.size(), 1, "the card's action ran once");
+
+                if (h.events.size() == 1)
+                    expectEquals (h.events[0].humanFriendlyMessage, juce::String ("pick"));
+
+                // A click on the link lands on the view, and the card's action does not run for it.
+                h.events.clear();
+                const auto onLink = card->getLocalPoint (md, md->linkBounds (0).getCentre().toInt());
+                expect (card->getComponentAt (onLink) == md, "a click on the link lands on the markdown view, not the card");
+                expect (md->clickLink (0), "the link click ran");
+                fmPump (50);
+                expectEquals ((int) h.events.size(), 1, "one event");
+
+                if (h.events.size() == 1)
+                    expectEquals (h.events[0].type, juce::String ("open_url"), "the link's own action, not the card's");
+            }
+        }
+
+        beginTest ("contextCardBodyViewSurvivesReparse");
+        {
+            FmHarness h;
+            h.load ("root = ContextCardBlock([c0], \"grid\", true, @ToAssistant(\"pick\"))\n"
+                    "c0 = ContextCardItem(\"id0\", \"T\", \"one **b**\")\n");
+            auto* before = fmFind<MdTextView> (h.at ("c0"));
+            expect (before != nullptr);
+            h.patch ("c0 = ContextCardItem(\"id0\", \"T\", \"two *i* [go](https://x.test/b)\")\n");
+            auto* after = fmFind<MdTextView> (h.at ("c0"));
+            expect (after == before, "the same markdown view after a re-parse");
+
+            if (after != nullptr)
+            {
+                expectEquals (after->plainText(), juce::String ("two i go"), "with the new text");
+                expectEquals (after->linkCount(), 1);
+            }
         }
 
         beginTest ("contextActionRuns");

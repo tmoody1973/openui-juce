@@ -482,6 +482,13 @@ namespace openui::render
         {
             out.push_back (child);   // a single-component slot: no index segment
         }
+        else if (auto* object = value.getDynamicObject(); object != nullptr && lang::asComponent (value) == nullptr)
+        {
+            // An object literal slot value (CompositeCardItem's footer: {price, button}): its components mount in written order,
+            // each at the object's address plus its key (m5-rulings-cards.md Ruling 10).
+            for (const auto& property : object->getProperties())
+                mountValue (pass, property.value, base + "/" + property.name.toString(), ctx, out, nullptr);
+        }
     }
 
     void Reconciler::destroy (std::vector<Entry> dead)

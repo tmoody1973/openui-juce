@@ -25,6 +25,7 @@ namespace openui::render::cards
 
     /** Registers the four card block components (called by registerDateMetricsCards). */
     void registerCardBlocks (ComponentRegistry&);
+    void registerContextCompositeVisual (ComponentRegistry&);   // ContextCardItem/Block, CompositeCardItem/Block, VisualCardItem/Block
 
     /** What distinguishes one block from another. */
     struct CardBlockConfig
@@ -128,6 +129,14 @@ namespace openui::render::cards
 
         /** Where the chevron sits, in the card's own coordinates (only asked when clickable). */
         virtual juce::Rectangle<int> chevronBox() const = 0;
+
+        /** The card's fill and border (below its children). The default is the Snippet and Overview look. */
+        virtual void paintBackground (juce::Graphics&, const theme::Tokens&);
+
+        /** The chevron's ink; the default is the theme's secondary ink. */
+        virtual juce::Colour chevronColour() const;
+
+        bool isHovered() const  { return hovered; }
 
     private:
         CardBlockClick click;

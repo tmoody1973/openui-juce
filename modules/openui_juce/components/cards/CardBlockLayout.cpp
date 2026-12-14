@@ -241,9 +241,8 @@ namespace openui::render::cards
                 child->setInterceptsMouseClicks (false, true);   // a click on the text is the card's; a Button inside keeps its own
     }
 
-    void CardItemBase::paint (juce::Graphics& g)
+    void CardItemBase::paintBackground (juce::Graphics& g, const theme::Tokens& t)
     {
-        const auto& t = theme::themeOf (*this);
         const bool live = clickable();
         auto box = getLocalBounds().toFloat().reduced (0.5f);
 
@@ -251,6 +250,13 @@ namespace openui::render::cards
         g.fillRoundedRectangle (box, t.radiusLarge);
         g.setColour (live && hovered ? theme::secondaryInkOf (*this) : t.border);
         g.drawRoundedRectangle (box, t.radiusLarge, 1.0f);
+    }
+
+    juce::Colour CardItemBase::chevronColour() const  { return theme::secondaryInkOf (*this); }
+
+    void CardItemBase::paint (juce::Graphics& g)
+    {
+        paintBackground (g, theme::themeOf (*this));
 
         if (! chevronShown())
             return;
@@ -263,7 +269,7 @@ namespace openui::render::cards
 
         if (chevron != nullptr)
         {
-            const auto ink = theme::secondaryInkOf (*this);
+            const auto ink = chevronColour();
 
             if (ink != chevronInk)
             {

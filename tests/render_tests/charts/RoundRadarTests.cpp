@@ -1,4 +1,5 @@
 #include "RoundChartSupport.h"
+#include <openui_juce/components/charts/ChartFrameParts.h>
 
 // Radar tests (task 1.5, MOO-949), split from the original RoundChartTests.cpp to stay under 800 lines.
 class RoundRadarTests final : public juce::UnitTest
@@ -12,6 +13,7 @@ public:
         radarLabels();
         radarSeries();
         radarTheme();
+        wrapCut();
     }
 
 private:
@@ -391,6 +393,31 @@ private:
 
     }
 
+    //==================================================================================================================
+    void wrapCut()
+    {
+        beginTest ("rndWrap: an over-long word is cut at the longest prefix that fits, never less than one character (labelWrap.ts wrapLabelLines)");
+        const auto font = chartLabelFont();
+        const auto width = [&] (const juce::String& t) { return frameparts::frameTextWidth (font, t); };
+        const auto text = [] (const juce::StringArray& lines)
+        {
+            juce::StringArray quoted;
+
+            for (const auto& l : lines)
+                quoted.add ("[" + l + "]");
+
+            return quoted.joinIntoString (" ");
+        };
+
+        const juce::String word = "wwwwwww";
+        const auto exact = width ("wwww");
+        expectEquals (text (rndWrap (word, exact, 4, font)), juce::String ("[wwww] [www]"), "room for exactly four characters: the cut is after the fourth");
+        expectEquals (text (rndWrap (word, exact - 0.01f, 4, font)), juce::String ("[www] [www] [w]"), "a hair under four: after the third");
+        expectEquals (text (rndWrap (word, width (word), 4, font)), juce::String ("[wwwwwww]"), "a word that fits is not cut");
+        expectEquals (text (rndWrap (juce::String ("abc"), 0.1f, 4, font)), juce::String ("[a] [b] [c]"), "narrower than one character: one character a line, so the loop ends");
+        expectEquals (rndWrap ({}, 100.0f, 3, font).size(), 0, "empty input gives no lines");
+        expectEquals (rndWrap ("   ", 100.0f, 3, font).size(), 0, "only spaces gives no lines");
+    }
 };
 
 static RoundRadarTests roundRadarTests;

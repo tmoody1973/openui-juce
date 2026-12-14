@@ -1,4 +1,5 @@
 #include "ChartTestSupport.h"
+#include <openui_juce/components/charts/Scatter.h>
 #include "../FormTestHarness.h"
 #include "../SnapshotCompare.h"
 #include "GalleryCatalog.h"
@@ -70,8 +71,8 @@ private:
             formtest::FmHarness streamed, oneShot;
             streamed.panel.setSize (480, 1200);
             streamed.panel.setVisible (true);
-            ChartFrame* first = nullptr;
-            bool lost = false, several = false;
+            juce::Component::SafePointer<ChartFrame> first;   // a freed chart whose address is reused cannot pass for the old one
+            bool lost = false, several = false, seen = false;
 
             for (int i = 0; i < program.length(); ++i)
             {
@@ -80,18 +81,21 @@ private:
                 auto* now = csFindChart (streamed.panel);
                 several = several || csCountCharts (streamed.panel) > 1;
 
-                if (first == nullptr)
+                if (! seen)
+                {
                     first = now;
-                else if (now != first)
+                    seen = now != nullptr;
+                }
+                else if (first == nullptr || now != first.getComponent())
                     lost = true;
             }
 
             streamed.panel.end();
             streamed.panel.flushForTesting();
-            expect (first != nullptr, sample.title + ": a chart was mounted");
+            expect (first != nullptr, sample.title + ": a chart was mounted and is still alive");
             expect (! lost, sample.title + ": the chart instance changed or went away while streaming");
             expect (! several, sample.title + ": more than one chart was mounted at once");
-            expect (csFindChart (streamed.panel) == first, sample.title + ": the same instance at the end");
+            expect (csFindChart (streamed.panel) == first.getComponent(), sample.title + ": the same instance at the end");
             const auto diagnostics = streamed.panel.diagnostics();
             expectEquals ((int) diagnostics.size(), 0, sample.title + ": no diagnostics" + csDescribe (diagnostics));
 
@@ -113,9 +117,9 @@ private:
     //==================================================================================================================
     struct Case { juce::String name, program; };
 
-    static std::vector<Case> longCases()
+    static std::vector<Case> longCases (bool longLabels)
     {
-        const auto label = [] (const juce::String& stem) { return "\"" + csLong (stem) + "\""; };
+        const auto label = [longLabels] (const juce::String& stem) { return "\"" + (longLabels ? csLong (stem) : stem) + "\""; };
         const juce::String big = "1000000000000000";
         const auto labels = "[" + label ("alpha") + ", " + label ("beta") + ", " + label ("gamma") + "]";
         const auto series = "[Series(" + label ("first") + ", [" + big + ", 2000000000000000, 3000000000000000]), Series(" + label ("second") + ", [" + big + ", 500, 7])]";
@@ -138,30 +142,37 @@ private:
         return out;
     }
 
-    void longLabelsAt320()
+    struct Timed
     {
-        beginTest ("longLabelsAt320: 200 character labels and values of 1e15 at width 320: everything inside the bounds, no negative size, under a second");
+        double ms = 0.0;
+        bool mounted = false;
+    };
 
-        for (const auto& c : longCases())
-        {
-            const auto start = juce::Time::getMillisecondCounterHiRes();
-            formtest::FmHarness h;
-            h.panel.setSize (320, 1200);
-            h.panel.setVisible (true);
-            h.panel.push (c.program);
-            h.panel.end();
-            h.panel.flushForTesting();
-            auto* chart = csFindChart (h.panel);
+    /** Builds `c` at 320 px, checks everything stays inside the bounds, paints once; returns the time that took. */
+    Timed buildAt320 (const Case& c, bool check)
+    {
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        formtest::FmHarness h;
+        h.panel.setSize (320, 1200);
+        h.panel.setVisible (true);
+        h.panel.push (c.program);
+        h.panel.end();
+        h.panel.flushForTesting();
+        auto* chart = csFindChart (h.panel);
+
+        if (check)
             expect (chart != nullptr, c.name + ": mounted");
 
-            if (chart == nullptr)
-                continue;
+        if (chart == nullptr)
+            return {};
 
-            const auto built = juce::Time::getMillisecondCounterHiRes();
-            chart->setSize (320, chart->getPreferredHeight (320));
-            const auto sized = juce::Time::getMillisecondCounterHiRes();
-            const auto bounds = chart->getLocalBounds();
-            const auto plot = chart->plotBounds();
+        chart->setSize (320, chart->getPreferredHeight (320));
+        const auto bounds = chart->getLocalBounds();
+        const auto scatter = dynamic_cast<ScatterChart*> (chart);
+        const auto plot = scatter != nullptr ? scatter->geometry().plot : chart->plotBounds();   // Scatter lays out its own axes
+
+        if (check)
+        {
             expect (plot.getWidth() >= 0.0f && plot.getHeight() >= 0.0f, c.name + ": the plot has no negative size");
             expect (bounds.toFloat().expanded (0.01f).contains (plot), c.name + ": the plot rectangle is inside the chart: " + plot.toString());
 
@@ -172,12 +183,35 @@ private:
             }
 
             expect (chart->getHeight() > 0, c.name + ": the chart has a height");
-            const auto img = ccPaint (*chart);   // painting must not throw or stall either
+        }
+
+        const auto img = ccPaint (*chart);   // painting must not throw or stall either
+        const auto ms = juce::Time::getMillisecondCounterHiRes() - start;
+
+        if (check)
+        {
             expect (img.isValid());
-            const auto ms = juce::Time::getMillisecondCounterHiRes() - start;
-            expect (ms < 1000.0, c.name + ": took " + juce::String (ms, 0) + " ms (build " + juce::String (built - start, 0) + ", size " + juce::String (sized - built, 0) + ")");
             const auto diagnostics = h.panel.diagnostics();
             expectEquals ((int) diagnostics.size(), 0, c.name + ": no diagnostics" + csDescribe (diagnostics));
+        }
+
+        return { ms, true };
+    }
+
+    void longLabelsAt320()
+    {
+        beginTest ("longLabelsAt320: 200 character labels and values of 1e15 at width 320: everything inside the bounds, no negative size, and no slower than the same chart with short labels by more than a fixed factor");
+        const auto shortCases = longCases (false);
+        const auto longOnes = longCases (true);
+
+        for (size_t i = 0; i < longOnes.size(); ++i)
+        {
+            buildAt320 (shortCases[i], false);   // warm the font and glyph caches so neither side pays for them
+            const auto shortTime = buildAt320 (shortCases[i], false);
+            const auto longTime = buildAt320 (longOnes[i], true);
+            // A ratio, not wall-clock, so machine load cancels. The linear word cut this guards against took about 300 times as long.
+            expect (longTime.ms <= 25.0 * shortTime.ms + 100.0, longOnes[i].name + ": long labels took " + juce::String (longTime.ms, 0) + " ms against "
+                                                              + juce::String (shortTime.ms, 0) + " ms with short labels");
         }
     }
 };

@@ -190,3 +190,13 @@ Cost if wrong: none to the output; `rndWrap` in `RoundCharts.cpp`.
 
 Decided: `SingleStackedBarChart::segmentBounds` ran the flex freeze loop on every call, and paint, hit testing, the tooltip and the line all call it per segment. The boxes of all segments are now found once per layout and kept (`segmentLayout`), keyed by the track width and the visible total, and dropped by new data (`update`), a size change (`resized`) and a theme change (`dropThemeCaches`). A test counts the layouts (`layoutRuns`): five rounds of paint, hover and tooltip find none, a new width one, a theme change one. The clip test for the track was vacuous because it painted with `paintEntireComponent`, which clips to the component's own bounds, and probed outside them; it now calls `paint` into an image wider than the track and fails with the clip removed. High contrast tests were added for the segment line and the radar rings.
 Cost if wrong: a stale segment position after a state the key does not see; the key is width and total, plus the three drops.
+
+## R-C30 Scatter fix round (task 1.6, MOO-949)
+
+- The scatter axes are worked out once per paint and once per hit test (`dotCentreIn` takes the geometry). Before, every dot rebuilt the layout, the domain and the tick measures, so a paint cost N builds.
+- Hover is kept as (dataset, point) across an update: the flat index the base keeps moves when an earlier dataset gains or loses a point, so `update` puts the hover back on the same dot, or drops it when that dot is gone (`ChartFrame::setHoverTarget`).
+- Dimming is per dot, as ScatterDots.tsx:46 and :62-65 set fill-opacity and stroke-opacity on each circle: dots that overlap still stack. A transparency layer per dot does the same.
+- Spec 8.4 (language.md:544): a component slot accepts any component, so `Point` in `ScatterChart` or `ScatterSeries` in `Point` list passes the validator with no diagnostic. The chart leaves out an element that is not a `ScatterSeries` (datasets) or a `Point` (points). Data (a number, string) in the slot is a `type-mismatch` from the validator and is left out. The shared validator is unchanged.
+- The long-label test compares each chart with long labels to the same chart with short labels (25x plus 100 ms), not wall-clock. With the old linear word cut it fails: radar 2257 ms against 10.8 ms.
+- `rndWrap` is declared in RoundCharts.h so a test can pin the cut index.
+

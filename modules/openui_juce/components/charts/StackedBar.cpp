@@ -120,6 +120,7 @@ namespace openui::render::charts
 
     void SingleStackedBarChart::resized()
     {
+        SliceFrame::resized();
         layout.valid = false;   // a new size
     }
 

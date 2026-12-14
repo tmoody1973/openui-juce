@@ -49,6 +49,10 @@ namespace openui::render::charts
         Geometry geometry() const;
         /** The centre of point `point` of dataset `set`, in component coordinates. */
         juce::Point<float> dotCentre (int set, int point) const;
+        /** The centre of a point inside geometry `g` already built: the paint and hit-test loops build the geometry once. */
+        static juce::Point<float> dotCentreIn (const Geometry& g, const Point& p);
+        /** How many times the axes were worked out since construction; a paint or a hit test must cost one, not one per dot. */
+        int geometryRuns() const noexcept  { return geometryCount; }
         /** The radius it is drawn with now: 4, or 6 when it is the hovered dot. */
         float radiusOf (int set, int point) const;
         /** The opacity dataset `set` is drawn with: 0.3 while a dot of another dataset is hovered, else 1. */
@@ -68,6 +72,7 @@ namespace openui::render::charts
         int flatIndex (int set, int point) const;
 
         std::vector<Dataset> sets;
+        mutable int geometryCount = 0;
         std::vector<juce::Component::SafePointer<juce::Component>> parts;
         std::optional<juce::String> xLabel, yLabel;   ///< none: the tooltip rows read "X" and "Y"
     };

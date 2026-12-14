@@ -15,6 +15,7 @@ public:
         hovering();
         painting();
         registered();
+        reviewFixes();
     }
 
 private:
@@ -286,6 +287,148 @@ private:
             expect (rcDistance (img.getPixelAt ((int) centre.x, (int) centre.y), k.panel) > 12, "the dot is there");
             chart->setLookAndFeel (&light);
             chart->setLookAndFeel (nullptr);
+        }
+    }
+
+    //==================================================================================================================
+    // Fix round 1 (MOO-949)
+    void reviewFixes()
+    {
+        beginTest ("scatter cost: a paint and a hit test work the axes out once each, not once per dot (review Important 1)");
+        {
+            std::initializer_list<int> counts { 50, 200 };
+
+            for (const auto n : counts)
+            {
+                juce::Array<juce::var> pts;
+
+                for (int i = 0; i < n; ++i)
+                    pts.add (scPoint (i, (i * 7) % 31));
+
+                auto* series = new lang::ComponentValue ("ScatterSeries", "s");
+                series->setProperty ("name", "S");
+                series->setProperty ("points", pts);
+                const auto chart = scBuild (scProps ({ juce::var (series) }));
+                const auto before = chart->geometryRuns();
+                ccPaint (*chart);
+                const auto paintRuns = chart->geometryRuns() - before;
+                const auto mid = chart->geometryRuns();
+                chart->hoverAt (chart->dotCentre (0, n / 2));
+                const auto hoverRuns = chart->geometryRuns() - mid - 1;   // that dotCentre call is one build
+                expect (paintRuns <= 2, juce::String (n) + " points: a paint built the axes " + juce::String (paintRuns) + " times");
+                expect (hoverRuns <= 2, juce::String (n) + " points: a hit test built the axes " + juce::String (hoverRuns) + " times");
+            }
+        }
+
+        beginTest ("scatter hover: an edit that adds a point to an earlier dataset keeps the hover on the same dot (review Minor 1)");
+        {
+            auto registry = formtest::fmRegistry();
+            formtest::FmTools tools;
+            render::Panel panel (registry, {}, tools);
+            panel.setSize (600, 600);
+            panel.push ("root = ScatterChart([a, b])\na = ScatterSeries(\"A\", [Point(1, 2), Point(3, 4)])\nb = ScatterSeries(\"B\", [Point(5, 6), Point(7, 9)])\n");
+            panel.end();
+            panel.flushForTesting();
+            auto* chart = dynamic_cast<ScatterChart*> (panel.reconciler().find ("root"));
+            expect (chart != nullptr);
+
+            if (chart == nullptr)
+                return;
+
+            chart->hoverAt (chart->dotCentre (1, 1));
+            expect (chart->pointOf (chart->hoverTarget()) == std::make_pair (1, 1), "hovering B's second dot");
+            panel.beginPatch();
+            panel.pushPatch ("a = ScatterSeries(\"A\", [Point(0, 0), Point(1, 2), Point(3, 4)])\n");
+            panel.endPatch();
+            panel.flushForTesting();
+            expect (chart->pointOf (chart->hoverTarget()) == std::make_pair (1, 1), "still B's second dot after A gained a point");
+            expectWithinAbsoluteError (chart->opacityOf (0), ScatterChart::dimmedOpacity, 0.001f, "A is dimmed for it");
+
+            panel.beginPatch();
+            panel.pushPatch ("b = ScatterSeries(\"B\", [Point(5, 6)])\n");
+            panel.endPatch();
+            panel.flushForTesting();
+            expect (! chart->hoverTarget().valid(), "the hovered dot is gone, so the hover is gone");
+            expectWithinAbsoluteError (chart->opacityOf (0), 1.0f, 0.001f, "and nothing is dimmed");
+        }
+
+        beginTest ("scatter data: one point and all-equal points sit at the middle of the plot, with no crash (d3 maps a zero span to 0.5)");
+        {
+            for (const auto& chart : { scBuild (scProps ({ scSet ("A", { { 5, 7 } }) })), scBuild (scProps ({ scSet ("A", { { 5, 7 }, { 5, 7 }, { 5, 7 } }) })) })
+            {
+                const auto g = chart->geometry();
+                const auto c = chart->dotCentre (0, 0);
+                expectWithinAbsoluteError (c.x, g.plot.getCentreX(), 1.0f, "x at the middle");
+                expectWithinAbsoluteError (c.y, g.plot.getCentreY(), 1.0f, "y at the middle");
+                expect (! g.xTicks.empty() && ! g.yTicks.empty(), "ticks exist");
+                expect (ccPaint (*chart).isValid());
+            }
+        }
+
+        beginTest ("scatter data: a y domain across zero gets a solid zero line; a dashed one has gaps (Grid.tsx zero line)");
+        {
+            const auto chart = scBuild (scProps ({ scSet ("A", { { 0, -50 }, { 10, 50 } }) }));
+            const auto g = chart->geometry();
+            expect (g.y.domain[0] < 0.0 && g.y.domain[1] > 0.0);
+            const auto img = ccPaint (*chart);
+            const auto& k = theme::themeOf (*chart);
+            const auto rowOf = [&] (double tick) { return (int) std::round (g.plot.getY() + (float) g.y (tick)); };
+            const auto solid = [&] (int row)
+            {
+                int filled = 0;
+
+                for (int dx = 5; dx < 14; ++dx)
+                    filled += rcDistance (img.getPixelAt ((int) g.plot.getX() + dx, row), k.panel) > 12 ? 1 : 0;
+
+                return filled;
+            };
+
+            expectEquals (solid (rowOf (0.0)), 9, "the zero line is solid across nine pixels");
+            const auto other = rowOf (g.yTicks.front());
+            expect (solid (other) < 9, "an ordinary grid line has gaps");
+        }
+
+        beginTest ("scatter data: Infinity and NaN are dropped like any non-number, nothing crashes");
+        {
+            const auto inf = juce::var (std::numeric_limits<double>::infinity());
+            const auto nan = juce::var (std::numeric_limits<double>::quiet_NaN());
+            const auto chart = scBuild (scProps ({ scSet ("A", { { 1, 2 }, { inf, 3 }, { 4, nan }, { 5, 6 } }) }));
+            expectEquals ((int) chart->datasets()[0].points.size(), 2);
+            expect (std::isfinite (chart->geometry().x.domain[1]) && std::isfinite (chart->geometry().y.domain[1]), "the domains stay finite");
+            expect (ccPaint (*chart).isValid());
+        }
+
+        beginTest ("scatter bad elements: data in a component slot is left out with a diagnostic; a component of the wrong type is accepted by the validator (spec 8.4) and left out by the chart");
+        {
+            const auto run = [&] (const juce::String& program, int datasets, int firstPoints, bool diagnosed)
+            {
+                auto registry = formtest::fmRegistry();
+                formtest::FmTools tools;
+                render::Panel panel (registry, {}, tools);
+                panel.setSize (600, 600);
+                panel.push (program);
+                panel.end();
+                panel.flushForTesting();
+                auto* chart = dynamic_cast<ScatterChart*> (panel.reconciler().find ("root"));
+                expect (chart != nullptr, program + ": root is still a ScatterChart");
+
+                if (chart == nullptr)
+                    return;
+
+                expectEquals ((int) chart->datasets().size(), datasets, program + ": datasets kept");
+
+                if (! chart->datasets().empty())
+                    expectEquals ((int) chart->datasets()[0].points.size(), firstPoints, program + ": points kept");
+
+                expect (! panel.diagnostics().empty() == diagnosed, program + (diagnosed ? ": the bad element is reported" : ": the validator accepts it (spec 8.4), so nothing is reported"));
+                expect (ccPaint (*chart).isValid());
+            };
+
+            run ("root = ScatterChart([1, ScatterSeries(\"A\", [Point(1, 2)])])\n", 1, 1, true);
+            run ("root = ScatterChart([ScatterSeries(\"A\", [Point(1, 2), \"x\", Point(3, 4)])])\n", 1, 2, true);
+            run ("root = ScatterChart([Point(1, 2)])\n", 0, 0, false);
+            run ("root = ScatterChart([ScatterSeries(\"A\", [Point(1, 2)]), Point(3, 4)])\n", 1, 1, false);
+            run ("root = ScatterChart([ScatterSeries(\"A\", [Point(1, 2), ScatterSeries(\"x\", [])])])\n", 1, 1, false);
         }
     }
 

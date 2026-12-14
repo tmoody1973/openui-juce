@@ -10,6 +10,10 @@
 // chart rectangle (the plot it hands to paintPlot with its top 10 px put back).
 namespace openui::render::charts
 {
+    /** labelWrap.ts wrapLabelLines, for the radar axis labels: whitespace breaks, a word wider than `room` cut at the longest prefix
+        that fits (at least one character), the last of `maxLines` ending in an ellipsis. Declared here so a test can pin the cut. */
+    juce::StringArray rndWrap (const juce::String& text, float room, int maxLines, const juce::Font& font);
+
     /** What the polar charts share with the single bar: one row per slice (a label and a value), the stacked or row legend
         text and the one-row tooltip. The rows come from `labels` and `values`, or, when `values` is empty, from Slice elements
         in `labels` (the library schema types `labels` as strings, so that form only arrives from a host that skips the check). */

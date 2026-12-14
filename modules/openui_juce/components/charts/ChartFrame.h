@@ -94,6 +94,8 @@ namespace openui::render::charts
         void parentHierarchyChanged() override;
 
     protected:
+        /** For a chart whose hover key moves when its data does: put the hover back, or pass an invalid target to drop it. */
+        void setHoverTarget (HoverTarget t) noexcept  { hover = t; }
         /** The marks, inside `plot` (component coordinates). */
         virtual void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) = 0;
         /** What is under `p` (component coordinates); invalid when nothing is. Named apart from Component::hitTest. */

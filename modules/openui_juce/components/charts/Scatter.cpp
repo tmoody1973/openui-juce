@@ -24,6 +24,12 @@ namespace openui::render::charts
             int getPreferredWidth (int) override   { return 0; }
         };
 
+        bool scIsPart (const juce::var& v, const char* type)
+        {
+            const auto* c = lang::asComponent (v);
+            return c != nullptr && c->type == type;
+        }
+
         /** scatterChartUtils.ts toPlottableScatterData and ScatterChart.ts: a point is kept when x and y both coerce to a number. */
         std::vector<ScatterChart::Dataset> scReadDatasets (const juce::var& datasets)
         {
@@ -31,8 +37,8 @@ namespace openui::render::charts
 
             for (const auto& item : asArray (datasets))
             {
-                if (item.getDynamicObject() == nullptr)
-                    continue;
+                if (! scIsPart (item, "ScatterSeries"))
+                    continue;   // the validator takes any component in a component slot (spec 8.4); a wrong one draws nothing
 
                 ScatterChart::Dataset set;
                 set.name = item["name"].isString() ? item["name"].toString() : juce::String();   // name ?? ""
@@ -42,7 +48,7 @@ namespace openui::render::charts
                 {
                     const auto index = written++;
 
-                    if (pt.getDynamicObject() == nullptr)
+                    if (! scIsPart (pt, "Point"))
                         continue;
 
                     const auto x = toChartNumber (pt["x"]), y = toChartNumber (pt["y"]);
@@ -73,6 +79,7 @@ namespace openui::render::charts
 
     void ScatterChart::update (const ComponentProps& p, const RenderContext& ctx)
     {
+        const auto hoveredBefore = hoverTarget().valid() ? pointOf (hoverTarget()) : std::make_pair (-1, -1);   // (dataset, point), not the flat index
         sets = scReadDatasets (p.props["datasets"]);
         xLabel = p.props["xLabel"].isString() ? std::optional<juce::String> (p.props["xLabel"].toString()) : std::nullopt;
         yLabel = p.props["yLabel"].isString() ? std::optional<juce::String> (p.props["yLabel"].toString()) : std::nullopt;
@@ -93,6 +100,14 @@ namespace openui::render::charts
         setAxisTitles (xLabel.value_or (juce::String()), yLabel.value_or (juce::String()));
         setCardSlot (ctx.cardSlot);
         setData (std::move (d));
+
+        // The base keeps the flat index, which moves when an earlier dataset gains or loses a point: put the hover back on the same dot, or drop it.
+        if (hoveredBefore.first >= 0)
+        {
+            const auto [s, i] = hoveredBefore;
+            setHoverTarget (s < (int) sets.size() && i < (int) sets[(size_t) s].points.size() ? HoverTarget { flatIndex (s, i), s } : HoverTarget {});
+        }
+
         repaint();
     }
 
@@ -108,6 +123,7 @@ namespace openui::render::charts
     //==================================================================================================================
     ScatterChart::Geometry ScatterChart::geometryIn (juce::Rectangle<float> plot) const
     {
+        ++geometryCount;
         double xLo = std::numeric_limits<double>::infinity(), xHi = -xLo, yLo = xLo, yHi = -xLo;
 
         for (const auto& s : sets)          // every dataset, hidden or not (orchestrator :111-132)
@@ -142,14 +158,17 @@ namespace openui::render::charts
 
     ScatterChart::Geometry ScatterChart::geometry() const  { return geometryIn (plotBounds()); }
 
+    juce::Point<float> ScatterChart::dotCentreIn (const Geometry& g, const Point& p)
+    {
+        return { g.plot.getX() + (float) g.x (p.x), g.plot.getY() + (float) g.y (p.y) };
+    }
+
     juce::Point<float> ScatterChart::dotCentre (int set, int point) const
     {
         if (set < 0 || set >= (int) sets.size() || point < 0 || point >= (int) sets[(size_t) set].points.size())
             return {};
 
-        const auto g = geometry();
-        const auto& p = sets[(size_t) set].points[(size_t) point];
-        return { g.plot.getX() + (float) g.x (p.x), g.plot.getY() + (float) g.y (p.y) };
+        return dotCentreIn (geometry(), sets[(size_t) set].points[(size_t) point]);
     }
 
     int ScatterChart::flatIndex (int set, int point) const
@@ -189,6 +208,7 @@ namespace openui::render::charts
         const auto& k = theme::themeOf (*this);
         const auto geo = geometryIn (plot);
         const auto area = geo.plot;
+        const auto hovered = hoverTarget().valid() ? pointOf (hoverTarget()) : std::make_pair (-1, -1);
         const float dash[] { 3.0f, 3.0f };   // charts.css .openui-scatter-chart-grid line: stroke-dasharray 3 3
         const auto spansNegative = geo.y.domain[0] < 0.0;
         g.setFont (chartLabelFont());
@@ -243,20 +263,24 @@ namespace openui::render::charts
 
             const bool dim = opacityOf (s) < 1.0f;
 
-            if (dim)
-                g.beginTransparencyLayer (dimmedOpacity);   // fill-opacity and stroke-opacity together
-
+            // ScatterDots.tsx:46, 62-65: the opacity is set on each dot, so dots that overlap still stack; one layer per dot does the same.
             for (int i = 0; i < (int) sets[(size_t) s].points.size(); ++i)
-                drawMarker (g, dotCentre (s, i), s, radiusOf (s, i), ringWidth);
+            {
+                if (dim)
+                    g.beginTransparencyLayer (dimmedOpacity);   // fill-opacity and stroke-opacity together
 
-            if (dim)
-                g.endTransparencyLayer();
+                drawMarker (g, dotCentreIn (geo, sets[(size_t) s].points[(size_t) i]), s, hovered == std::make_pair (s, i) ? dotRadius * hoverScale : dotRadius, ringWidth);
+
+                if (dim)
+                    g.endTransparencyLayer();
+            }
         }
     }
 
     HoverTarget ScatterChart::targetAt (juce::Point<float> p, juce::Rectangle<float> plot) const
     {
-        const auto area = geometryIn (plot).plot;
+        const auto geo = geometryIn (plot);
+        const auto area = geo.plot;
 
         if (p.x < area.getX() || p.x > area.getRight() || p.y < area.getY() || p.y > area.getBottom())
             return {};   // the mouse handlers sit on the plot group only
@@ -271,7 +295,7 @@ namespace openui::render::charts
 
             for (int i = 0; i < (int) sets[(size_t) s].points.size(); ++i)
             {
-                const auto d = p.getDistanceFrom (dotCentre (s, i));
+                const auto d = p.getDistanceFrom (dotCentreIn (geo, sets[(size_t) s].points[(size_t) i]));
 
                 if (d <= bestDistance && (! best.valid() || d < bestDistance))
                 {

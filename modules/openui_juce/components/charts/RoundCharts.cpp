@@ -49,87 +49,88 @@ namespace openui::render::charts
             return { PieChart::hoverLift * (float) std::sin (mid), -PieChart::hoverLift * (float) std::cos (mid) };
         }
 
-        /** labelWrap.ts wrapLabelLines: whitespace breaks, a word wider than the room cut by character, the last kept line
-            ends in an ellipsis when text is left over. One line is truncateToWidth. */
-        juce::StringArray rndWrap (const juce::String& text, float room, int maxLines, const juce::Font& font)
+    }
+
+    /** labelWrap.ts wrapLabelLines: whitespace breaks, a word wider than the room cut by character, the last kept line
+        ends in an ellipsis when text is left over. One line is truncateToWidth. */
+    juce::StringArray rndWrap (const juce::String& text, float room, int maxLines, const juce::Font& font)
+    {
+        if (maxLines <= 1)
+            return { truncateToWidth (text, room, font) };
+
+        juce::StringArray words;
+        words.addTokens (text, " \t\r\n", "");
+        words.removeEmptyStrings();
+        std::vector<juce::String> lines;
+        juce::String current;
+
+        const auto flush = [&]
         {
-            if (maxLines <= 1)
-                return { truncateToWidth (text, room, font) };
+            if (current.isNotEmpty())
+                lines.push_back (current);
 
-            juce::StringArray words;
-            words.addTokens (text, " \t\r\n", "");
-            words.removeEmptyStrings();
-            std::vector<juce::String> lines;
-            juce::String current;
+            current = {};
+        };
 
-            const auto flush = [&]
+        for (auto word : words)
+        {
+            for (;;)
             {
-                if (current.isNotEmpty())
-                    lines.push_back (current);
+                const auto candidate = current.isEmpty() ? word : current + " " + word;
 
-                current = {};
-            };
-
-            for (auto word : words)
-            {
-                for (;;)
+                if (frameTextWidth (font, candidate) <= room)
                 {
-                    const auto candidate = current.isEmpty() ? word : current + " " + word;
-
-                    if (frameTextWidth (font, candidate) <= room)
-                    {
-                        current = candidate;
-                        break;
-                    }
-
-                    if (current.isNotEmpty())
-                    {
-                        flush();
-                        continue;
-                    }
-
-                    int lo = 1, hi = word.length();   // the longest prefix that fits, at least one character; width only grows with length
-
-                    while (lo < hi)
-                    {
-                        const int mid = (lo + hi + 1) / 2;
-
-                        if (frameTextWidth (font, word.substring (0, mid)) > room)
-                            hi = mid - 1;
-                        else
-                            lo = mid;
-                    }
-
-                    const int n = lo;
-
-                    lines.push_back (word.substring (0, n));
-                    word = word.substring (n);
-
-                    if (word.isEmpty())
-                        break;
+                    current = candidate;
+                    break;
                 }
+
+                if (current.isNotEmpty())
+                {
+                    flush();
+                    continue;
+                }
+
+                int lo = 1, hi = word.length();   // the longest prefix that fits, at least one character; width only grows with length
+
+                while (lo < hi)
+                {
+                    const int mid = (lo + hi + 1) / 2;
+
+                    if (frameTextWidth (font, word.substring (0, mid)) > room)
+                        hi = mid - 1;
+                    else
+                        lo = mid;
+                }
+
+                const int n = lo;
+
+                lines.push_back (word.substring (0, n));
+                word = word.substring (n);
+
+                if (word.isEmpty())
+                    break;
             }
-
-            flush();
-
-            if ((int) lines.size() > maxLines)
-            {
-                juce::String rest;
-
-                for (size_t i = (size_t) maxLines - 1; i < lines.size(); ++i)
-                    rest += (rest.isEmpty() ? "" : " ") + lines[i];
-
-                lines.resize ((size_t) maxLines);
-                lines.back() = truncateToWidth (rest, room, font);   // the ellipsis on the last kept line
-            }
-
-            juce::StringArray out;
-
-            for (const auto& line : lines)
-                out.add (line);
-
-            return out;
         }
+
+        flush();
+
+        if ((int) lines.size() > maxLines)
+        {
+            juce::String rest;
+
+            for (size_t i = (size_t) maxLines - 1; i < lines.size(); ++i)
+                rest += (rest.isEmpty() ? "" : " ") + lines[i];
+
+            lines.resize ((size_t) maxLines);
+            lines.back() = truncateToWidth (rest, room, font);   // the ellipsis on the last kept line
+        }
+
+        juce::StringArray out;
+
+        for (const auto& line : lines)
+            out.add (line);
+
+        return out;
     }
 
     //==================================================================================================================

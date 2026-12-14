@@ -4,7 +4,7 @@
 // Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge (Milestone 4, task 10). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 17-21 (OpenUI react-ui 0.20.3); design 6.4. The unity build lists
 // TextComponents.cpp, Cards.cpp, Table.cpp and Modal.cpp first, so this file reuses TextBlock, TextRun, textProp, the sunk
-// fill of the card family, TblPagerButton, MdCloseButton and buttonOutlineWash.
+// fill of the card family, TblPagerButton, MoCloseButton and buttonOutlineWash.
 //
 // Every picture comes from the Panel's ImageLoader (RenderContext::services): fetched and decoded off the message thread,
 // delivered here only while the asking component is alive. A component asks again only when its URL changes, so a re-parse
@@ -266,7 +266,12 @@ namespace openui::render
         class ImImageText final : public TextBlock, public ImageShown
         {
         public:
-            ImImageText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)  { addAndMakeVisible (picture); }
+            ImImageText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)
+            {
+                addAndMakeVisible (picture);
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);   // the title and subtitle are inline markdown (Task 2.4)
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
+            }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
@@ -279,6 +284,7 @@ namespace openui::render
                 if (! runs[0]->hasStyle (titleStyle))     runs[0]->setStyle (titleStyle);
                 if (! runs[1]->hasStyle (subtitleStyle))  runs[1]->setStyle (subtitleStyle);
 
+                linkTargets (ctx);
                 runs[0]->setText (textProp (p, "title"));
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -335,10 +341,13 @@ namespace openui::render
             {
                 addAndMakeVisible (picture);
                 contentTop = imBanner + imTextGap;
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 runs[0]->setText (textProp (p, "title"));
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -471,7 +480,7 @@ namespace openui::render
 
             TextRun heading { textBodyDefaultHeavy };
             TextRun counter { textBodySm };
-            MdCloseButton close;
+            MoCloseButton close;
             ImPicture picture { (float) imRadius, false, false };
             TblPagerButton previous { "Previous image", false }, next { "Next image", true };
         };

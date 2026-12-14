@@ -394,6 +394,7 @@ namespace openui::render
             LsStepsItem()  : TextBlock ({ textBodyDefaultHeavy, textBodyDefault }, 0, 0)
             {
                 contentLeft = lsBadge + lsStepGap;
+                runs[1]->useMarkdown (markdown::MdProfile::commonMark);   // a step's details are full markdown; its title stays plain (Task 2.4)
             }
 
             bool rowHasSubtitle() const override  { return false; }
@@ -412,8 +413,9 @@ namespace openui::render
                 changed();
             }
 
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 runs[0]->setText (lsText (p.props["title"]));
                 runs[1]->setText (lsText (p.props["details"]));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -477,10 +479,15 @@ namespace openui::render
             LsEntityRow()  : left (textBodyDefault), right (textBodyDefault)
             {
                 right.label.setJustificationType (juce::Justification::topRight);
+                left.useMarkdown (markdown::MdProfile::inlineOnly);    // both cells are inline markdown (Task 2.4)
+                right.useMarkdown (markdown::MdProfile::inlineOnly);
+                right.md->setRightAligned (true);
             }
 
-            void set (const juce::var& row, Role newRole, bool small)
+            void set (const juce::var& row, Role newRole, bool small, const RenderContext& ctx)
             {
+                left.setLinkTarget (ctx);
+                right.setLinkTarget (ctx);
                 const auto* o = row.getDynamicObject();
                 const auto index = small ? 1u : 0u;
                 left.setStyle (lsEntityLeft[index]);
@@ -530,7 +537,7 @@ namespace openui::render
                 }
 
                 for (size_t i = 0; i < rows.size(); ++i)
-                    rows[i]->set (wanted[i].first, wanted[i].second, small);
+                    rows[i]->set (wanted[i].first, wanted[i].second, small, ctx);
 
                 resized();
                 invalidatePreferredSize();

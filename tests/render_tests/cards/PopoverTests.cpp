@@ -10,7 +10,7 @@ namespace
 {
     struct PopRig
     {
-        PopRig() : modal (std::make_unique<juce::Component>()), anchor (std::make_unique<juce::Component>())
+        explicit PopRig (bool shown = false) : h (shown), modal (std::make_unique<juce::Component>()), anchor (std::make_unique<juce::Component>())
         {
             h.panel.addAndMakeVisible (*anchor);
             anchor->setBounds (20, 20, 80, 24);
@@ -184,6 +184,56 @@ struct PopoverTests : juce::UnitTest
             expectEquals (p->getY(), 100 + 40 + 5, "followed the resize");
             r.anchor->setVisible (false);
             expect (! r.h.panel.overlay().isPopoverShowing() && r.popDismissed == 1, "hidden anchor dismisses it");
+        }
+
+        beginTest ("popoverFollowsAncestorScroll: a Viewport scroll moves the popover with the anchor");
+        {
+            PopRig r;
+            juce::Viewport vp;
+            juce::Component content;
+            content.setSize (300, 1000);
+            vp.setViewedComponent (&content, false);
+            r.h.panel.addAndMakeVisible (vp);
+            vp.setBounds (0, 0, 300, 300);
+            r.anchor->setBounds (20, 100, 80, 24);
+            content.addAndMakeVisible (*r.anchor);
+            auto* p = r.showPopover();
+            expectEquals (p->getY(), 100 + 24 + 5, "placed under the anchor");
+            vp.setViewPosition (0, 50);
+            expectEquals (p->getY(), 50 + 24 + 5, "followed the scroll");
+            content.removeChildComponent (r.anchor.get());
+            r.h.panel.overlay().hidePopover();
+        }
+
+        beginTest ("popoverFollowsAncestorMove: a Card above growing moves the field and the popover follows");
+        {
+            PopRig r;
+            juce::Component card;
+            r.h.panel.addAndMakeVisible (card);
+            card.setBounds (0, 0, 300, 300);
+            r.anchor->setBounds (20, 100, 80, 24);
+            card.addAndMakeVisible (*r.anchor);
+            auto* p = r.showPopover();
+            card.setTopLeftPosition (0, 40);   // the anchor's own bounds are unchanged
+            expectEquals (p->getY(), 40 + 100 + 24 + 5, "followed the ancestor");
+            card.removeChildComponent (r.anchor.get());
+            r.h.panel.overlay().hidePopover();
+        }
+
+        beginTest ("ancestorHiddenDismisses: a tab switch hiding an ancestor closes the popover");
+        {
+            auto r = std::make_unique<PopRig> (true);
+            juce::Component tab;
+            r->h.panel.addAndMakeVisible (tab);
+            tab.setBounds (0, 0, 300, 300);
+            r->anchor->setBounds (20, 100, 80, 24);
+            tab.addAndMakeVisible (*r->anchor);
+            r->showPopover();
+            expect (r->anchor->isShowing(), "the anchor is on screen (shown harness)");
+            tab.setVisible (false);
+            fmPump();
+            expect (! r->h.panel.overlay().isPopoverShowing() && r->popDismissed == 1, "dismissed");
+            tab.removeChildComponent (r->anchor.get());
         }
 
         beginTest ("dimFollowsModal: the host repaints when the Modal appears or goes while a popover stays");

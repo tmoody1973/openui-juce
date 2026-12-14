@@ -24,6 +24,30 @@ namespace openui::render
         void mouseDown (const juce::MouseEvent&) override  { if (auto cb = onDown) cb(); }   // a copy: the callback destroys this
     };
 
+    /** Watches the anchor and every ancestor (juce_ComponentMovementWatcher.h:55), which the anchor's own listener cannot:
+        a Viewport scroll or a Card above growing moves the anchor without touching its bounds, and a hidden Tab hides it
+        without clearing its own flag. Moves re-place the popover; an anchor no longer showing closes it, later, because
+        the watcher is destroyed by the close and must not be inside its own callback then. */
+    struct OverlayHost::AnchorWatcher : juce::ComponentMovementWatcher
+    {
+        AnchorWatcher (OverlayHost& h, juce::Component& anchor) : juce::ComponentMovementWatcher (&anchor), host (h) {}
+
+        void componentMovedOrResized (bool, bool) override  { host.layoutPopover(); }
+        void componentPeerChanged() override  {}
+
+        void componentVisibilityChanged() override
+        {
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<OverlayHost> (&host)]
+            {
+                if (safe != nullptr && safe->popoverAnchor != nullptr && ! safe->popoverAnchor->isShowing())
+                    safe->dismissPopover();
+            });
+        }
+
+        using juce::ComponentMovementWatcher::componentVisibilityChanged;
+        OverlayHost& host;
+    };
+
     OverlayHost::OverlayHost()
     {
         setVisible (false);
@@ -200,6 +224,7 @@ namespace openui::render
         popoverScrim->setBounds (getLocalBounds());
         addAndMakeVisible (*popoverScrim);
         addAndMakeVisible (*popover);
+        anchorWatcher = std::make_unique<AnchorWatcher> (*this, anchor);
         setVisible (true);
         toFront (false);
         layoutPopover();
@@ -214,6 +239,7 @@ namespace openui::render
 
     void OverlayHost::closePopover()
     {
+        anchorWatcher.reset();
         if (popoverAnchor != nullptr)
             popoverAnchor->removeComponentListener (this);
 

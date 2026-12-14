@@ -51,6 +51,7 @@ namespace openui::render
 
     private:
         struct Scrim;
+        struct AnchorWatcher;
         void componentBeingDeleted (juce::Component&) override;
         void componentMovedOrResized (juce::Component&, bool wasMoved, bool wasResized) override;
         void componentVisibilityChanged (juce::Component&) override;
@@ -62,6 +63,7 @@ namespace openui::render
 
         std::unique_ptr<juce::Component> popover;
         std::unique_ptr<Scrim> popoverScrim;
+        std::unique_ptr<AnchorWatcher> anchorWatcher;   // an open popover only: sees the anchor's ancestors move, scroll or hide
         juce::Component::SafePointer<juce::Component> popoverAnchor;
         std::function<void()> onDismissPopover;
 

@@ -1,4 +1,5 @@
 #include "ChartFrame.h"
+#include "ChartFrameParts.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,80 +9,7 @@
 // high contrast needs so that nothing is told by colour alone, and the swatch that shows them.
 namespace openui::render::charts
 {
-    namespace
-    {
-        constexpr float frameMarginTop = 10.0f;      // CHART_MARGIN_TOP
-        constexpr float frameLine = 15.0f;           // label extra-small: 12 px at 1.25
-        constexpr float frameYTitleBlock = frameLine + 8.0f, frameXTitleBlock = frameLine + 4.0f;
-        constexpr float frameLegendGap = 12.0f, frameBesideGap = 20.0f;
-        constexpr int frameBesideFrom = 400;         // ChartWithStackedLegend: side by side from this width
-        constexpr float frameSwatch = 10.0f, frameMarkedSwatch = 18.0f, frameSwatchText = 6.0f, frameEntryGap = 12.0f;
-        constexpr float frameRowItem = 16.0f, frameRowGap = 6.0f;
-        constexpr float frameStackedRow = 32.0f;     // StackedLegend row height, padding 4 x 8
-        constexpr int frameStackedLimit = 6;         // LEGEND_ITEM_LIMIT
-        constexpr float frameTipMin = 128.0f, frameTipMax = 240.0f, frameTipPad = 6.0f, frameTipOffset = 20.0f;
-        constexpr float frameTipShift = 8.0f, frameTipRowGap = 4.0f;
-        constexpr size_t frameTipCollapseOver = 10, frameTipCollapsedRows = 5;
-        constexpr float frameHiddenOpacity = 0.3f;
-
-        juce::Font frameBodyFont()
-        {
-            return juce::Font (juce::FontOptions().withName (juce::Font::getDefaultSansSerifFontName()).withPointHeight (16.0f));
-        }
-
-        float frameTextWidth (const juce::Font& f, const juce::String& s)  { return juce::GlyphArrangement::getStringWidth (f, s); }
-
-        /** A marker as a fillable path: filled shapes, and the cross and plus as two bars. */
-        juce::Path frameMarkerPath (theme::MarkerShape shape, juce::Point<float> c, float r)
-        {
-            juce::Path p;
-            const auto bar = std::max (1.0f, r * 0.5f);
-
-            switch (shape)
-            {
-                case theme::MarkerShape::square:
-                    p.addRectangle (c.x - r * 0.85f, c.y - r * 0.85f, r * 1.7f, r * 1.7f);
-                    break;
-                case theme::MarkerShape::triangle:
-                    p.addTriangle (c.x, c.y - r, c.x + r, c.y + r * 0.8f, c.x - r, c.y + r * 0.8f);
-                    break;
-                case theme::MarkerShape::diamond:
-                    p.startNewSubPath (c.x, c.y - r);
-                    p.lineTo (c.x + r, c.y);
-                    p.lineTo (c.x, c.y + r);
-                    p.lineTo (c.x - r, c.y);
-                    p.closeSubPath();
-                    break;
-                case theme::MarkerShape::cross:
-                    p.addLineSegment ({ c.x - r, c.y - r, c.x + r, c.y + r }, bar);
-                    p.addLineSegment ({ c.x + r, c.y - r, c.x - r, c.y + r }, bar);
-                    break;
-                case theme::MarkerShape::plus:
-                    p.addLineSegment ({ c.x - r, c.y, c.x + r, c.y }, bar);
-                    p.addLineSegment ({ c.x, c.y - r, c.x, c.y + r }, bar);
-                    break;
-                case theme::MarkerShape::circle:
-                    p.addEllipse (c.x - r, c.y - r, r * 2.0f, r * 2.0f);
-                    break;
-            }
-
-            return p;
-        }
-
-        /** A path stroked in `dash` (empty: solid). PathStrokeType::createDashedStroke, juce_PathStrokeType.h:145. */
-        juce::Path frameStroked (const juce::Path& src, const std::vector<float>& dash, float thickness)
-        {
-            juce::Path out;
-
-            if (dash.empty())
-                juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded).createStrokedPath (out, src);
-            else
-                juce::PathStrokeType (thickness, juce::PathStrokeType::mitered, juce::PathStrokeType::butt)
-                    .createDashedStroke (out, src, dash.data(), (int) dash.size());
-
-            return out;
-        }
-    }
+    using namespace frameparts;
 
     ChartFrame::ChartFrame() = default;
     ChartFrame::~ChartFrame() = default;
@@ -109,6 +37,9 @@ namespace openui::render::charts
 
             if (hover.index >= data.rows())
                 hover = {};
+
+            if (labelHover >= data.rows())
+                labelHover = -1;
 
             const auto entries = legendEntries();
             const bool anyShown = std::any_of (entries.begin(), entries.end(), [&] (const LegendEntry& e) { return hidden.count (e.name) == 0; });
@@ -147,6 +78,18 @@ namespace openui::render::charts
 
     void ChartFrame::hoverAt (juce::Point<float> p)
     {
+        const auto labels = xLabelsFor (layoutFor (getWidth()));
+        const auto cut = std::find_if (labels.begin(), labels.end(), [&] (const XLabel& x) { return x.drawn != x.full && x.box.contains (p); });
+
+        if (cut != labels.end())
+        {
+            hover = {};
+            labelHover = cut->index;
+            hoverPoint = p;
+            repaint();
+            return;
+        }
+
         const auto target = data.empty() ? HoverTarget {} : targetAt (p, plotBounds());
 
         if (! target.valid())
@@ -156,16 +99,18 @@ namespace openui::render::charts
         }
 
         hover = target;
+        labelHover = -1;
         hoverPoint = p;
         repaint();
     }
 
     void ChartFrame::clearHover()
     {
-        if (! hover.valid())
+        if (! hover.valid() && labelHover < 0)
             return;
 
         hover = {};
+        labelHover = -1;
         repaint();
     }
 
@@ -217,11 +162,6 @@ namespace openui::render::charts
 
     //==================================================================================================================
     // Layout
-
-    bool ChartFrame::stackedBeside (int width) const
-    {
-        return legendStyle == LegendStyle::stacked && width >= frameBesideFrom;
-    }
 
     ChartFrame::Layout ChartFrame::layoutFor (int width) const
     {
@@ -314,84 +254,12 @@ namespace openui::render::charts
         return t.index >= 0 && t.index < data.rows() ? data.categories[(size_t) t.index] : juce::String();
     }
 
-    int ChartFrame::visibleStackedRows() const
-    {
-        const auto n = (int) legendEntries().size();
-        return n > frameStackedLimit && ! stackedExpanded ? frameStackedLimit : n;
-    }
-
-    std::vector<juce::Rectangle<int>> ChartFrame::legendRects (juce::Rectangle<float> area) const
-    {
-        std::vector<juce::Rectangle<int>> out;
-        const auto entries = legendEntries();
-
-        if (legendStyle == LegendStyle::stacked)
-        {
-            for (int i = 0; i < (int) entries.size(); ++i)
-                out.push_back (i < visibleStackedRows() ? juce::Rectangle<float> (area.getX(), area.getY() + (float) i * frameStackedRow,
-                                                                                    area.getWidth(), frameStackedRow).toNearestInt()
-                                                        : juce::Rectangle<int>());
-            return out;
-        }
-
-        const auto font = chartLabelFont();
-        float x = area.getX(), y = area.getY();
-
-        for (int i = 0; i < (int) entries.size(); ++i)
-        {
-            const auto swatch = markIsPlain (i) ? frameSwatch : frameMarkedSwatch;
-            const auto itemW = std::min (area.getWidth(), swatch + frameSwatchText + std::ceil (frameTextWidth (font, entries[(size_t) i].name)));
-
-            if (x > area.getX() && x + itemW > area.getRight())
-            {
-                x = area.getX();
-                y += frameRowItem + frameRowGap;
-            }
-
-            out.push_back (juce::Rectangle<float> (x, y, itemW, frameRowItem).toNearestInt());
-            x += itemW + frameEntryGap;
-        }
-
-        return out;
-    }
-
-    int ChartFrame::legendHeightFor (int width) const
-    {
-        const auto l = layoutFor (width);
-        float bottom = l.legend.getY();
-
-        for (const auto& r : legendRects (l.legend))
-            bottom = std::max (bottom, (float) r.getBottom());
-
-        if (legendStyle == LegendStyle::stacked && (int) legendEntries().size() > frameStackedLimit)
-            bottom += frameStackedRow;   // the Show more / Show less row
-
-        return (int) std::ceil (bottom - l.legend.getY());
-    }
-
-    juce::Rectangle<int> ChartFrame::legendEntryBounds (int entry) const
-    {
-        if (legendStyle == LegendStyle::none || data.empty())
-            return {};
-
-        const auto rects = legendRects (layoutFor (getWidth()).legend);
-        return entry >= 0 && entry < (int) rects.size() ? rects[(size_t) entry] : juce::Rectangle<int>();
-    }
-
-    juce::Rectangle<int> ChartFrame::showMoreBounds() const
-    {
-        if (legendStyle != LegendStyle::stacked || data.empty() || (int) legendEntries().size() <= frameStackedLimit)
-            return {};
-
-        const auto legend = layoutFor (getWidth()).legend;
-        return juce::Rectangle<float> (legend.getX(), legend.getY() + (float) visibleStackedRows() * frameStackedRow,
-                                       legend.getWidth(), frameStackedRow).toNearestInt();
-    }
-
     int ChartFrame::getPreferredHeight (int width)
     {
+        lastAskedWidth = width;
+
         if (data.empty())
-            return chartHeight();
+            return lastPreferredHeight = chartHeight();
 
         const auto l = layoutFor (width);
         auto bottom = l.chart.getBottom() + (xTitle.isNotEmpty() ? frameXTitleBlock : 0.0f);
@@ -399,20 +267,11 @@ namespace openui::render::charts
         if (legendStyle != LegendStyle::none && ! legendEntries().empty())
             bottom = std::max (bottom, l.legend.getY() + (float) legendHeightFor (width));
 
-        return (int) std::ceil (bottom);
+        return lastPreferredHeight = (int) std::ceil (bottom);
     }
 
     //==================================================================================================================
     // Series colours and marks
-
-    namespace
-    {
-        int framePaletteSlot (int index, int count)
-        {
-            const auto indices = paletteIndices (std::max (count, 1));
-            return index >= 0 && index < (int) indices.size() ? indices[(size_t) index] : ((index % 11) + 11) % 11;
-        }
-    }
 
     juce::Colour ChartFrame::seriesColour (int index) const
     {
@@ -475,156 +334,6 @@ namespace openui::render::charts
 
         if (! mark.dash.empty())
             g.fillPath (frameStroked (shape, mark.dash, 1.5f));
-    }
-
-    void ChartFrame::paintSwatch (juce::Graphics& g, juce::Rectangle<float> area, int series) const
-    {
-        const auto c = area.getCentre();
-
-        if (markIsPlain (series))
-        {
-            g.setColour (seriesColour (series));   // DefaultLegend: 10 x 10, radius 2
-            g.fillRoundedRectangle (juce::Rectangle<float> (frameSwatch, frameSwatch).withCentre (c), 2.0f);
-            return;
-        }
-
-        juce::Path line;
-        line.startNewSubPath (area.getX(), c.y);
-        line.lineTo (area.getX() + frameMarkedSwatch, c.y);
-        strokeSeries (g, line, series, 2.0f);
-        drawMarker (g, { area.getX() + frameMarkedSwatch / 2.0f, c.y }, series, 3.5f);
-    }
-
-    //==================================================================================================================
-    // Tooltip
-
-    std::vector<juce::String> ChartFrame::tooltipText() const
-    {
-        if (! hover.valid())
-            return {};
-
-        auto items = tooltipItems (hover);
-        std::vector<juce::String> out { tooltipTitle (hover) };
-        const auto total = items.size();
-
-        if (total > frameTipCollapseOver)
-            items.resize (frameTipCollapsedRows);
-
-        for (const auto& i : items)
-            out.push_back (i.name + " " + i.value);
-
-        if (total > frameTipCollapseOver)
-            out.push_back ("Click to view all " + juce::String ((int) (total - frameTipCollapsedRows)));
-
-        return out;
-    }
-
-    juce::Rectangle<int> ChartFrame::tooltipBounds() const
-    {
-        if (! hover.valid() || data.empty() || getWidth() <= 0 || getHeight() <= 0)
-            return {};
-
-        const auto font = chartLabelFont();
-        auto items = tooltipItems (hover);
-        const auto total = items.size();
-        const bool collapsed = total > frameTipCollapseOver;
-
-        if (collapsed)
-            items.resize (frameTipCollapsedRows);
-
-        const bool stacked = items.size() <= 2;
-        auto widest = frameTextWidth (font, tooltipTitle (hover));
-        float h = frameTipPad * 2.0f + frameLine;
-
-        for (const auto& i : items)
-        {
-            const auto name = frameTextWidth (font, i.name), value = frameTextWidth (font, i.value);
-            widest = std::max (widest, frameSwatch + frameSwatchText + (stacked ? std::max (name, value) : name + frameEntryGap + value));
-            h += frameTipRowGap + (stacked ? 2.0f * frameLine : frameLine);
-        }
-
-        if (collapsed)
-            h += frameTipRowGap + frameLine;
-
-        const auto W = (float) getWidth(), H = (float) getHeight();
-        const auto w = std::min (W, juce::jlimit (frameTipMin, frameTipMax, std::ceil (widest) + frameTipPad * 2.0f));
-        h = std::min (H, std::ceil (h));
-
-        // placement right-start, offset 20; flip to the left when it does not fit; then shift inside, 8 px clear of the edges
-        auto x = std::ceil (hoverPoint.x + frameTipOffset);
-
-        if (x + w > W)
-            x = std::floor (hoverPoint.x - frameTipOffset - w);
-
-        x = juce::jlimit (0.0f, W - w, x);
-        const auto margin = H - h >= 2.0f * frameTipShift ? frameTipShift : 0.0f;
-        const auto y = juce::jlimit (margin, H - h - margin, std::floor (hoverPoint.y));
-        return juce::Rectangle<float> (x, y, w, h).toNearestInt();
-    }
-
-    void ChartFrame::paintTooltip (juce::Graphics& g)
-    {
-        const auto box = tooltipBounds().toFloat();
-
-        if (box.isEmpty())
-            return;
-
-        const auto& k = theme::themeOf (*this);
-        const auto font = chartLabelFont();
-        auto items = tooltipItems (hover);
-        const auto total = items.size();
-        const bool collapsed = total > frameTipCollapseOver;
-
-        if (collapsed)
-            items.resize (frameTipCollapsedRows);
-
-        const bool stacked = items.size() <= 2;
-
-        juce::Graphics::ScopedSaveState state (g);
-        g.setColour (k.field);
-        g.fillRoundedRectangle (box, k.radiusLarge);
-        g.setColour (k.border);
-        g.drawRoundedRectangle (box.reduced (0.5f), k.radiusLarge, 1.0f);
-        g.reduceClipRegion (box.reduced (1.0f).toNearestInt());
-        g.setFont (font);
-
-        auto inner = box.reduced (frameTipPad);
-        g.setColour (k.ink);
-        g.drawText (tooltipTitle (hover), inner.removeFromTop (frameLine), juce::Justification::centredLeft, true);
-
-        for (const auto& i : items)
-        {
-            inner.removeFromTop (frameTipRowGap);
-            auto row = inner.removeFromTop (stacked ? 2.0f * frameLine : frameLine);
-            auto swatch = row.removeFromLeft (frameSwatch);
-            g.setColour (seriesColour (i.series));
-            g.fillRoundedRectangle (juce::Rectangle<float> (frameSwatch, frameSwatch).withCentre ({ swatch.getCentreX(), row.getY() + frameLine / 2.0f }), 2.0f);
-            row.removeFromLeft (frameSwatchText);
-
-            if (stacked)
-            {
-                g.setColour (theme::secondaryInkOf (*this));
-                g.drawText (i.name, row.removeFromTop (frameLine), juce::Justification::centredLeft, true);
-                g.setColour (k.ink);
-                g.drawText (i.value, row, juce::Justification::centredLeft, true);
-            }
-            else
-            {
-                const auto valueW = std::min (row.getWidth() / 2.0f, std::ceil (frameTextWidth (font, i.value)));
-                g.setColour (k.ink);
-                g.drawText (i.value, row.removeFromRight (valueW), juce::Justification::centredRight, true);
-                g.setColour (theme::secondaryInkOf (*this));
-                g.drawText (i.name, row.withTrimmedRight (frameEntryGap), juce::Justification::centredLeft, true);
-            }
-        }
-
-        if (collapsed)
-        {
-            inner.removeFromTop (frameTipRowGap);
-            g.setColour (theme::secondaryInkOf (*this));
-            g.drawText ("Click to view all " + juce::String ((int) (total - frameTipCollapsedRows)), inner.removeFromTop (frameLine),
-                        juce::Justification::centredLeft, true);
-        }
     }
 
     //==================================================================================================================
@@ -697,14 +406,17 @@ namespace openui::render::charts
                         juce::Justification::centred, true);
     }
 
-    void ChartFrame::paintXLabels (juce::Graphics& g, const Layout& l)
+    std::vector<ChartFrame::XLabel> ChartFrame::xLabelsFor (const Layout& l) const
     {
+        std::vector<XLabel> out;
+
+        if (! cartesian || data.empty())
+            return out;
+
         const auto font = chartLabelFont();
         XLabelOptions options;
         options.maxHeight = 0.5 * (l.chart.getHeight() - frameMarginTop);
         const auto plan = planXLabels (data.categories, slotWidth (l.plot), font, options);
-        g.setFont (font);
-        g.setColour (theme::secondaryInkOf (*this));
 
         for (int i = 0; i < data.rows(); i += plan.interval)
         {
@@ -715,63 +427,41 @@ namespace openui::render::charts
             if (right <= left)
                 continue;
 
-            const auto text = truncateToWidth (data.categories[(size_t) i], right - left, font);
-            g.drawText (text, juce::Rectangle<float> (left, l.plot.getBottom() + 4.0f, right - left, frameLine),
-                        juce::Justification::centredTop, false);
+            const auto& full = data.categories[(size_t) i];
+            const auto drawn = truncateToWidth (full, right - left, font);
+            const auto textHalf = frameTextWidth (font, drawn) / 2.0f;
+            // CondensedXAxis.tsx:96-113: the text stays on the category centre, pushed only as far as keeps it in its box;
+            // the hover box is the whole clamped label box, the axis band's height
+            const auto x = std::min (std::max (cx, left + textHalf), right - textHalf);
+            out.push_back ({ i, full, drawn, { left, l.plot.getBottom(), right - left, (float) plan.height }, x });
         }
+
+        return out;
     }
 
-    void ChartFrame::paintLegend (juce::Graphics& g, const Layout& l)
+    std::optional<ChartFrame::XLabel> ChartFrame::cutLabelHovered() const
     {
-        if (legendStyle == LegendStyle::none)
-            return;
+        if (labelHover < 0)
+            return std::nullopt;
 
-        const auto entries = legendEntries();
-        const auto rects = legendRects (l.legend);
+        for (auto& label : xLabelsFor (layoutFor (getWidth())))
+            if (label.index == labelHover && label.drawn != label.full)
+                return label;
+
+        return std::nullopt;
+    }
+
+    void ChartFrame::paintXLabels (juce::Graphics& g, const Layout& l)
+    {
         const auto font = chartLabelFont();
         g.setFont (font);
+        g.setColour (theme::secondaryInkOf (*this));
 
-        for (int i = 0; i < (int) rects.size(); ++i)
+        for (const auto& label : xLabelsFor (l))
         {
-            const auto r = rects[(size_t) i].toFloat();
-
-            if (r.isEmpty())
-                continue;
-
-            const bool faded = isHidden (i);
-
-            if (faded)
-                g.beginTransparencyLayer (frameHiddenOpacity);
-
-            if (legendStyle == LegendStyle::stacked)
-            {
-                auto row = r.reduced (8.0f, 4.0f);
-                g.setColour (seriesColour (i));
-                g.fillRoundedRectangle (juce::Rectangle<float> (frameSwatch, frameSwatch).withCentre ({ row.getX() + frameSwatch / 2.0f, row.getCentreY() }), 2.0f);
-                row.removeFromLeft (frameSwatch + 8.0f);
-                const auto& e = entries[(size_t) i];
-                const auto valueW = std::ceil (frameTextWidth (font, e.value));
-                g.setColour (theme::themeOf (*this).ink);
-                g.drawText (e.value, row.removeFromRight (valueW), juce::Justification::centredRight, false);
-                g.setColour (theme::secondaryInkOf (*this));
-                g.drawText (e.name, row.withTrimmedRight (8.0f), juce::Justification::centredLeft, true);
-            }
-            else
-            {
-                const auto swatchW = markIsPlain (i) ? frameSwatch : frameMarkedSwatch;
-                paintSwatch (g, r.withWidth (swatchW), i);
-                g.setColour (theme::secondaryInkOf (*this));
-                g.drawText (entries[(size_t) i].name, r.withTrimmedLeft (swatchW + frameSwatchText), juce::Justification::centredLeft, true);
-            }
-
-            if (faded)
-                g.endTransparencyLayer();
-        }
-
-        if (const auto more = showMoreBounds().toFloat(); ! more.isEmpty())
-        {
-            g.setColour (theme::secondaryInkOf (*this));
-            g.drawText (stackedExpanded ? "Show less" : "Show more", more.reduced (8.0f, 4.0f), juce::Justification::centredLeft, false);
+            const auto w = std::ceil (frameTextWidth (font, label.drawn)) + 2.0f;
+            g.drawText (label.drawn, juce::Rectangle<float> (label.x - w / 2.0f, l.plot.getBottom() + 4.0f, w, frameLine),
+                        juce::Justification::centredTop, false);
         }
     }
 
@@ -785,6 +475,11 @@ namespace openui::render::charts
     void ChartFrame::lookAndFeelChanged()
     {
         dropThemeCaches();   // the base caches nothing from the theme: colours, marks and fonts are read in paint
+
+        // High contrast widens the row legend's swatches, which can wrap the legend: tell the parent so it lays out again.
+        if (const auto before = lastPreferredHeight; lastAskedWidth >= 0 && getPreferredHeight (lastAskedWidth) != before)
+            invalidatePreferredSize();
+
         repaint();
     }
 

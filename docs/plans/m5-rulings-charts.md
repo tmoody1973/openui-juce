@@ -61,7 +61,10 @@ title row above it and the x title and legend below it add to the preferred heig
 
 **Decided.** Over 10 items the tooltip shows the first 5 and the line "Click to view all {n-5}"; the line is text only,
 since clicking through to the full list is a portal feature with no native counterpart in this task. Two items or fewer
-stack name over value. The hover tooltip on a truncated x label is not drawn.
+stack name over value. A truncated x label shows its full text on hover (CondensedXAxis.tsx:109-113, research 1.1.4): the
+hover box is the label's clamped box across the axis band, and the tooltip uses the data tooltip's box, placement and
+theme, wrapped to at most 240 px. A label that fits has no tooltip. The label text itself stays on its category centre,
+pushed only as far as keeps it inside its box, as the reference does (review round 1).
 **Cost if wrong.** Rows 6 and on of a dense tooltip are unreadable until a later task adds the full list.
 
 ## R-C9: the base caches nothing from the theme (Task 1.2)
@@ -84,5 +87,8 @@ always shows (`useSeriesVisibility.ts`: the last visible series cannot hide).
 **Decided.** A mark is "plain" when it is solid with a round marker, which is every light and dark mark. Plain marks draw
 exactly as the reference: solid strokes, plain fills, a 10 x 10 rounded swatch. High contrast marks (`Tokens.seriesMarks`)
 draw dashed strokes, marker shapes on points, a fill patterned with the marker in the panel colour and a dashed edge for
-bars and slices, and a legend swatch of an 18 px dashed line with the marker on it.
+bars and slices, and a swatch of an 18 px dashed line with the marker on it. The same swatch is drawn in the row legend,
+the stacked legend (Pie, Radial, SingleStackedBar) and the tooltip rows, so no slice or row is linked to its series by
+colour alone (review round 1). The wider swatch can wrap the row legend into more rows; a theme switch that changes the
+preferred height tells the parent (`invalidatePreferredSize`) so the legend is never clipped.
 **Cost if wrong.** High contrast charts look busier than the others; that is the point (nothing told by colour alone).

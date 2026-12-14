@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 namespace openui::render::charts
 {
@@ -38,25 +39,47 @@ namespace openui::render::charts
             return buf;
         }
 
-        /** The shortest decimal that reads back as |x| (what JavaScript's Number toString keeps), without an exponent. */
-        std::string coreShortest (double ax)
+        /** ECMA-262 Number::toString for x >= 0: the shortest digits that read back as x, written out in full from 1e-6
+            to 1e21 and in exponent form outside ("1e+21", "1.5e+22"); "NaN" and "Infinity" for the non-finite. */
+        std::string coreJsNumber (double ax)
         {
-            if (ax <= 0.0)
+            if (std::isnan (ax))
+                return "NaN";
+
+            if (std::isinf (ax))
+                return "Infinity";
+
+            if (ax == 0.0)
                 return "0";
 
-            for (int digits = 1; digits <= 17; ++digits)
+            char buf[64] {};
+
+            for (int count = 1; count <= 17; ++count)
             {
-                char buf[64];
-                std::snprintf (buf, sizeof (buf), "%.*e", digits - 1, ax);
+                std::snprintf (buf, sizeof (buf), "%.*e", count - 1, ax);
 
                 if (! std::islessgreater (std::strtod (buf, nullptr), ax))
-                {
-                    const auto exponent = (int) std::floor (std::log10 (std::strtod (buf, nullptr)));
-                    return coreFixed (ax, std::clamp (digits - 1 - exponent, 0, 60));
-                }
+                    break;
             }
 
-            return coreFixed (ax, 17);
+            const std::string text (buf);
+            const auto e = text.find ('e');
+            auto digits = text.substr (0, e);
+            digits.erase (std::remove (digits.begin(), digits.end(), '.'), digits.end());
+            const auto k = (int) digits.size();
+            const auto n = std::atoi (text.c_str() + e + 1) + 1;   // where the decimal point goes (the spec's n)
+
+            if (k <= n && n <= 21)
+                return digits + std::string ((size_t) (n - k), '0');
+
+            if (0 < n && n <= 21)
+                return digits.substr (0, (size_t) n) + "." + digits.substr ((size_t) n);
+
+            if (-6 < n && n <= 0)
+                return "0." + std::string ((size_t) -n, '0') + digits;
+
+            const auto mantissa = k == 1 ? digits : digits.substr (0, 1) + "." + digits.substr (1);
+            return mantissa + (n - 1 < 0 ? "e-" : "e+") + std::to_string (std::abs (n - 1));
         }
 
         /** A non-negative decimal string rounded half up to `fraction` digits (JavaScript toFixed and halfExpand). */
@@ -87,10 +110,15 @@ namespace openui::render::charts
             return fraction == 0 ? whole : whole + "." + part;
         }
 
-        /** JavaScript Number.prototype.toFixed for |x| < 1e21: the exact value rounded, ties up. */
+        /** JavaScript Number.prototype.toFixed: below 1e21 the exact value rounded, ties up; from 1e21, and for the
+            non-finite, Number::toString. */
         juce::String coreToFixed (double x, int fraction)
         {
-            const auto text = coreRoundHalfUp (coreFixed (std::abs (x), 60), fraction);
+            if (std::isnan (x))
+                return "NaN";
+
+            const auto ax = std::abs (x);
+            const auto text = ax >= 1e21 ? coreJsNumber (ax) : coreRoundHalfUp (coreFixed (ax, 60), fraction);
             return juce::String (x < 0.0 ? "-" : "") + juce::String (text);
         }
 
@@ -254,7 +282,7 @@ namespace openui::render::charts
         if (ax < 100000.0)
         {
             // toLocaleString (en-US): at most three decimals, rounded half up from the shortest form, grouped by thousands.
-            auto text = coreRoundHalfUp (coreShortest (ax), 3);
+            auto text = ax < 1e-6 ? std::string ("0") : coreRoundHalfUp (coreJsNumber (ax), 3);
 
             while (text.find ('.') != std::string::npos && (text.back() == '0' || text.back() == '.'))
                 text.pop_back();
@@ -269,11 +297,8 @@ namespace openui::render::charts
         }
 
         static const char* const suffix[] = { "", "K", "M", "B", "T" };
-        const auto [scaled, unit] = coreScaleDown (ax);
-        const auto tenths = std::floor (scaled * 10.0);
-        const auto whole = (juce::int64) std::floor (tenths / 10.0);
-        const auto decimal = (int) (tenths - (double) whole * 10.0);
-        return sign + juce::String (whole) + (decimal != 0 ? "." + juce::String (decimal) : juce::String()) + suffix[unit];
+        const auto [scaled, unit] = coreScaleDown (ax);   // NaN stays at no unit; Infinity scales to T, as in JavaScript
+        return sign + juce::String (coreJsNumber (std::floor (scaled * 10.0) / 10.0)) + suffix[unit];
     }
 
     juce::String missingValueLabel()  { return "No data"; }

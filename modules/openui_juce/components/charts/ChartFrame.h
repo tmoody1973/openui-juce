@@ -142,7 +142,21 @@ namespace openui::render::charts
             LinearScale scale;
         };
 
+        /** One drawn x label (CondensedXAxis.tsx): its full and drawn text, its hover box and the x its text is centred on. */
+        struct XLabel
+        {
+            int index = -1;
+            juce::String full, drawn;
+            juce::Rectangle<float> box;
+            float x = 0.0f;
+        };
+
         Layout layoutFor (int width) const;
+        std::vector<XLabel> xLabelsFor (const Layout&) const;
+        /** The hovered x label when its text is cut, so its tooltip shows the full text. */
+        std::optional<XLabel> cutLabelHovered() const;
+        /** The tooltip box for content `widest` by `height` px, placed at the hover point as the data tooltip is. */
+        juce::Rectangle<int> placeTooltip (float widest, float height) const;
         int legendHeightFor (int width) const;
         std::vector<juce::Rectangle<int>> legendRects (juce::Rectangle<float> area) const;
         int visibleStackedRows() const;
@@ -160,7 +174,9 @@ namespace openui::render::charts
         ChartData data;
         std::set<juce::String> hidden;
         HoverTarget hover;
+        int labelHover = -1;   // the category whose cut x label is under the pointer
         juce::Point<float> hoverPoint;
+        int lastAskedWidth = -1, lastPreferredHeight = 0;   // so a theme change can tell when the height moved
         bool stackedExpanded = false;
         juce::String xTitle, yTitle;
         std::optional<int> requestedHeight;

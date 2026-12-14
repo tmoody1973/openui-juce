@@ -1,211 +1,11 @@
 #include <cmath>
 #include <limits>
-#include <openui_juce/openui_juce.h>
-#include <openui_juce/components/charts/ChartCore.h>
-#include <openui_juce/components/charts/ChartFrame.h>
 
-using namespace openui;
-using namespace openui::render;
-using namespace openui::render::charts;
+#include "ChartTestSupport.h"
 
 // Milestone 5, Track 1, task 1.2 (MOO-949): the chart core's pure functions against the reference values
 // (docs/plans/research/m5-reference-behaviour.md sections 0.1 to 0.5 and 1.1) and ChartFrame's shared behaviour through a
 // small test subclass. Everything paints into a juce::Image; no test opens a window.
-
-namespace
-{
-    juce::var ccList (std::initializer_list<juce::var> items)
-    {
-        juce::Array<juce::var> a;
-        for (auto& v : items)
-            a.add (v);
-        return a;
-    }
-
-    juce::var ccSeries (const juce::String& name, juce::var values)
-    {
-        auto* c = new lang::ComponentValue ("Series", name);
-        c->setProperty ("category", name);
-        c->setProperty ("values", values);
-        return juce::var (c);
-    }
-
-    juce::var ccProps (juce::var labels, juce::var series)
-    {
-        auto* o = new juce::DynamicObject();
-        o->setProperty ("labels", labels);
-        o->setProperty ("series", series);
-        return juce::var (o);
-    }
-
-    bool ccIs (std::optional<double> v, double want)  { return v.has_value() && std::abs (*v - want) < 1e-12; }
-
-    bool ccNear (juce::Colour a, juce::Colour b, int tol)
-    {
-        return std::abs (a.getRed() - b.getRed()) <= tol && std::abs (a.getGreen() - b.getGreen()) <= tol
-               && std::abs (a.getBlue() - b.getBlue()) <= tol;
-    }
-
-    /** A cartesian chart for the tests: `line` strokes each series through its points, `bar` fills a rect per value. It
-        keeps a path and a gradient built from the theme, as a real chart would, to prove lookAndFeelChanged drops them. */
-    class CoreTestChart final : public ChartFrame
-    {
-    public:
-        enum class Kind { line, bar };
-
-        explicit CoreTestChart (Kind k = Kind::line, LegendStyle style = LegendStyle::row) : kind (k)
-        {
-            legendStyle = style;
-            compactInCompositeBody = true;
-        }
-
-        void update (const ComponentProps& p, const RenderContext& ctx) override  { applyCartesianProps (p, ctx); }
-
-        int drops = 0;
-        bool cached = false;
-        juce::Colour cachedColour;
-
-        using ChartFrame::categoryCentre;
-        using ChartFrame::slotWidth;
-
-    protected:
-        void paintPlot (juce::Graphics& g, juce::Rectangle<float> plot) override
-        {
-            if (! cached)
-            {
-                cachedPath.clear();
-                cachedPath.addRectangle (plot);
-                cachedGradient = juce::ColourGradient (seriesColour (0), plot.getTopLeft(), seriesColour (0).withAlpha (0.0f),
-                                                       plot.getBottomLeft(), false);
-                cachedColour = cachedGradient.getColourAtPosition (0.0);
-                cached = true;
-            }
-
-            const auto scale = yScale (plot);
-            const auto& d = chartData();
-            const auto slot = slotWidth (plot);
-
-            for (int s = 0; s < d.seriesCount(); ++s)
-            {
-                if (isHidden (s))
-                    continue;
-
-                juce::Path line;
-                bool started = false;
-
-                for (int r = 0; r < d.rows(); ++r)
-                {
-                    const auto v = d.values[(size_t) s][(size_t) r];
-                    if (! v)
-                        continue;
-
-                    const auto x = categoryCentre (r, plot);
-                    const auto y = (float) scale (*v);
-
-                    if (kind == Kind::bar)
-                    {
-                        juce::Path bar;
-                        const auto w = slot * 0.4f, x0 = x - slot * 0.45f + (float) s * slot * 0.45f;
-                        bar.addRectangle (juce::Rectangle<float>::leftTopRightBottom (x0, y, x0 + w, (float) scale (0.0)));
-                        fillSeries (g, bar, s);
-                        continue;
-                    }
-
-                    if (! started)
-                        line.startNewSubPath (x, y);
-                    else
-                        line.lineTo (x, y);
-                    started = true;
-                }
-
-                if (kind == Kind::line)
-                {
-                    strokeSeries (g, line, s, 2.0f);
-
-                    if (! markIsPlain (s))
-                        for (int r = 0; r < d.rows(); ++r)
-                            if (const auto v = d.values[(size_t) s][(size_t) r])
-                                drawMarker (g, { categoryCentre (r, plot), (float) scale (*v) }, s, 4.0f);
-                }
-            }
-        }
-
-        HoverTarget targetAt (juce::Point<float> p, juce::Rectangle<float> plot) const override
-        {
-            if (! plot.contains (p) || chartData().rows() == 0)
-                return {};
-
-            return { juce::jlimit (0, chartData().rows() - 1, (int) ((p.x - plot.getX()) / slotWidth (plot))), -1 };
-        }
-
-        std::vector<TooltipItem> tooltipItems (HoverTarget t) const override
-        {
-            std::vector<TooltipItem> items;
-            const auto& d = chartData();
-
-            for (int s = 0; s < d.seriesCount(); ++s)
-                if (! isHidden (s))
-                    items.push_back ({ d.series[(size_t) s], tooltipValueText (d.values[(size_t) s][(size_t) t.index]), s });
-
-            return items;
-        }
-
-        void dropThemeCaches() override
-        {
-            ++drops;
-            cached = false;
-            cachedPath.clear();
-        }
-
-    private:
-        Kind kind;
-        juce::Path cachedPath;
-        juce::ColourGradient cachedGradient;
-    };
-
-    /** Paints `c` onto an image filled with the theme's panel, as it sits in a Panel. */
-    juce::Image ccPaint (juce::Component& c)
-    {
-        juce::Image img (juce::Image::ARGB, c.getWidth(), c.getHeight(), true);
-        juce::Graphics g (img);
-        g.fillAll (theme::themeOf (c).panel);
-        c.paintEntireComponent (g, false);
-        return img;
-    }
-
-    ChartData ccData (int seriesCount, int rows = 3)
-    {
-        ChartData d;
-        for (int r = 0; r < rows; ++r)
-            d.categories.push_back ("C" + juce::String (r));
-        for (int s = 0; s < seriesCount; ++s)
-        {
-            d.series.push_back ("Series " + juce::String (s));
-            d.values.push_back ({});
-            for (int r = 0; r < rows; ++r)
-                d.values.back().push_back (10.0 * (s + 1) + r);
-        }
-        return d;
-    }
-
-    /** Which pixels of `area` are not the ground colour: a colour-free picture of a mark. */
-    std::vector<bool> ccMask (const juce::Image& img, juce::Rectangle<int> area, juce::Colour ground)
-    {
-        std::vector<bool> m;
-        for (int y = area.getY(); y < area.getBottom(); ++y)
-            for (int x = area.getX(); x < area.getRight(); ++x)
-                m.push_back (! ccNear (img.getPixelAt (x, y), ground, 40));
-        return m;
-    }
-
-    int ccDiffer (const std::vector<bool>& a, const std::vector<bool>& b)
-    {
-        int n = 0;
-        for (size_t i = 0; i < std::min (a.size(), b.size()); ++i)
-            n += a[i] != b[i] ? 1 : 0;
-        return n + (int) std::max (a.size(), b.size()) - (int) std::min (a.size(), b.size());
-    }
-}
 
 class ChartCoreTests final : public juce::UnitTest
 {
@@ -283,7 +83,9 @@ private:
         const std::pair<double, const char*> ticks[] = {
             { 0, "0" }, { 5, "5" }, { 999, "999" }, { -40, "-40" }, { 1.5, "1.50" }, { -2.25, "-2.25" }, { 0.125, "0.13" },
             { 1.005, "1.00" }, { 1000, "1.0K" }, { 1250, "1.3K" }, { 1500, "1.5K" }, { 9999, "10.0K" }, { 10000, "10K" },
-            { 25000, "25K" }, { -1500, "-1.5K" }, { 1e6, "1.0M" }, { 2.5e9, "2.5B" }, { 1.2e13, "12T" }, { 3e12, "3.0T" }
+            { 25000, "25K" }, { -1500, "-1.5K" }, { 1e6, "1.0M" }, { 2.5e9, "2.5B" }, { 1.2e13, "12T" }, { 3e12, "3.0T" },
+            { std::numeric_limits<double>::quiet_NaN(), "NaN" }, { std::numeric_limits<double>::infinity(), "InfinityT" },
+            { -std::numeric_limits<double>::infinity(), "-InfinityT" }, { 1e33, "1e+21T" }, { 1.5e34, "1.5e+22T" }
         };
         for (auto& [value, want] : ticks)
             expectEquals (formatTick (value), juce::String (want), "formatTick " + juce::String (value));
@@ -292,7 +94,10 @@ private:
         const std::pair<double, const char*> tips[] = {
             { 0, "0" }, { 5, "5" }, { -5, "-5" }, { 1234.5678, "1,234.568" }, { 99999, "99,999" }, { 0.5, "0.5" },
             { 1.0005, "1.001" }, { 100000, "100K" }, { 123456, "123.4K" }, { 1999999, "1.9M" }, { -2500000, "-2.5M" },
-            { 1e12, "1T" }, { 1.23456e15, "1234.5T" }
+            { 1e12, "1T" }, { 1.23456e15, "1234.5T" },
+            { std::numeric_limits<double>::quiet_NaN(), "NaN" }, { std::numeric_limits<double>::infinity(), "InfinityT" },
+            { -std::numeric_limits<double>::infinity(), "-InfinityT" }, { 1e30, "1000000000000000000T" },
+            { -1e30, "-1000000000000000000T" }, { 1e33, "999999999999999700000T" }, { 1.5e34, "1.5000000000000002e+22T" }
         };
         for (auto& [value, want] : tips)
             expectEquals (formatTooltipValue (value), juce::String (want), "formatTooltipValue " + juce::String (value));
@@ -637,7 +442,7 @@ private:
             if (contrast)
                 expect (ccDiffer (m0, m1) > 6, "legend swatches show different marks");
             else
-                expect (ccDiffer (m0, m1) <= 2, "light: the same round swatch");
+                expect (ccDiffer (m0, m1) <= 2 && std::count (m0.begin(), m0.end(), true) > 20, "light: the same round swatch, drawn");
 
             CoreTestChart bar (CoreTestChart::Kind::bar);
             bar.setLookAndFeel (&look);

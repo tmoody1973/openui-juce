@@ -3,6 +3,8 @@
 #include "Shapes.cpp"
 #include "ChartCore.cpp"
 #include "ChartFrame.cpp"
+#include "ChartLegend.cpp"
+#include "ChartTooltip.cpp"
 
 // Charts umbrella (Milestone 5). The unity file (openui_juce.cpp) includes only this file for the family; each component file
 // the family adds goes under components/charts/ and is #included here, above registerCharts, so the track registers through one function and

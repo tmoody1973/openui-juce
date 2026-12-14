@@ -210,8 +210,8 @@ namespace openui::render::charts
         const auto& k = theme::themeOf (*this);
         g.setColour (k.panel);
         g.fillEllipse (at.x - activeDotRadius, at.y - activeDotRadius, 2.0f * activeDotRadius, 2.0f * activeDotRadius);
-        g.setColour (k.ink);   // charts.css .openui-radar-chart-dot: a 1.5 px foreground stroke
-        g.drawEllipse (at.x - activeDotRadius, at.y - activeDotRadius, 2.0f * activeDotRadius, 2.0f * activeDotRadius, dotStroke);
+        g.setColour (k.border);   // charts.css .openui-radar-chart-active-dot-outer: fill foreground (the surface, `panel`), stroke border-default 1 px
+        g.drawEllipse (at.x - activeDotRadius, at.y - activeDotRadius, 2.0f * activeDotRadius, 2.0f * activeDotRadius, activeDotStroke);
         g.setColour (seriesColour (series));
         g.fillEllipse (at.x - activeDotInnerRadius, at.y - activeDotInnerRadius, 2.0f * activeDotInnerRadius, 2.0f * activeDotInnerRadius);
     }
@@ -266,7 +266,7 @@ namespace openui::render::charts
 
                 if (points.size() == 1)
                 {
-                    drawMarker (g, points.front(), s, dotRadius);
+                    drawMarker (g, points.front(), s, dotRadius, dotStroke);
                     continue;
                 }
 
@@ -285,7 +285,7 @@ namespace openui::render::charts
 
                 if (! markIsPlain (s))
                     for (const auto& p : points)
-                        drawMarker (g, p, s, dotRadius);   // high contrast: the mark on every vertex
+                        drawMarker (g, p, s, dotRadius, dotStroke);   // high contrast: the mark on every vertex
             }
         }
 

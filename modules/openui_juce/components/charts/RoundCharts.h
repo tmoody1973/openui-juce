@@ -145,6 +145,8 @@ namespace openui::render::charts
         static constexpr float padding = 4.0f, gap = 2.0f;
         static constexpr float minSegmentWidth = 2.0f;
         static constexpr float lineHeight = 1.0f, lineInset = 5.0f;
+        static constexpr float lineAlphaLight = 0.3f;   // --openui-border-accent-emphasis alpha in the light tokens
+        static constexpr float lineAlphaDark = 0.4f;    // and in the dark tokens (dist/styles/index.css)
         static constexpr float dimmedOpacity = 0.5f;     // SegmentedBar.tsx:195
 
         SingleStackedBarChart();
@@ -178,6 +180,7 @@ namespace openui::render::charts
         static constexpr float strokeWidth = 2.0f;
         static constexpr float dotRadius = 4.0f;       // dotRadius default: a lone present vertex
         static constexpr float activeDotRadius = 4.0f, activeDotInnerRadius = 2.0f;
+        static constexpr float activeDotStroke = 1.0f; // .openui-radar-chart-active-dot-outer stroke-width
         static constexpr float dotStroke = 1.5f;       // .openui-radar-chart-dot stroke-width
 
         RadarChart();

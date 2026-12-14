@@ -143,10 +143,10 @@ private:
             const auto chart = rcBuild<PieChart> (rcProps (rcStrings ({ "A", "B", "C", "D" }), rcNumbers ({ 4, 3, 2, 1 }), "donut"), 600);
             const auto& k = theme::themeOf (*chart);
             const auto g = chart->geometry();
-            expect (rcDistance (k.hairline, k.panel) > 12.0, "the test needs a track colour that differs from the panel");
+            expect (rcDistance (k.ground, k.panel) > 12.0, "the test needs a track colour that differs from the panel");
             // 3 px past the hole along slice A's bisector: the track at rest, the hole once the track has lifted 8 px outward
             const auto probe = rcAt (g.centre, g.hole + 3.0, 72.0);
-            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) probe.x, (int) probe.y), k.hairline) <= 8.0, "at rest it is track");
+            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) probe.x, (int) probe.y), k.ground) <= 8.0, "at rest it is the track (--openui-sunk, nearer ground than hairline)");
             chart->hoverAt (rcAt (g.centre, 0.95 * g.outer, 72.0));
             expectEquals (chart->hoverTarget().index, 0);
             expect (rcDistance (ccPaint (*chart).getPixelAt ((int) probe.x, (int) probe.y), k.panel) <= 8.0, "hovered, the track has moved on and the hole shows");
@@ -165,6 +165,65 @@ private:
             expect (rcDistance (ccPaint (*chart).getPixelAt ((int) p.x, (int) p.y), base) <= 6.0, "at rest it is the series colour");
             chart->hoverAt (p);
             expect (rcDistance (ccPaint (*chart).getPixelAt ((int) p.x, (int) p.y), want) <= 6.0, "hovered it is brighter by 8 percent");
+        }
+
+        // fillSeries at brightness 1 (every chart but a hovered pie or radial slice) must not touch the colour: the HSB round trip can move a channel
+        // by one level, so Bar, Line, Area and HorizontalBar fills would no longer be exactly the palette.
+        beginTest ("fillSeries: at brightness 1 a slice is exactly its palette colour, in each theme and for all 11 colours");
+        {
+            theme::OpenUILookAndFeel light (theme::Theme::light), dark (theme::Theme::dark);
+
+            for (auto* look : { (juce::LookAndFeel*) &light, (juce::LookAndFeel*) &dark })
+            {
+                const auto chart = rcBuild<PieChart> (rcProps (rcStrings ({ "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k" }),
+                                                               rcNumbers ({ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 })), 600);
+                chart->setLookAndFeel (look);
+                const auto img = ccPaint (*chart);
+                const auto g = chart->geometry();
+                int exact = 0;
+
+                for (int i = 0; i < 11; ++i)
+                {
+                    const auto p = rcAt (g.centre, 0.6 * g.outer, (i + 0.5) * 360.0 / 11.0);
+                    exact += rcDistance (img.getPixelAt ((int) p.x, (int) p.y), chart->seriesColour (i)) == 0.0 ? 1 : 0;
+                }
+
+                expectEquals (exact, 11, "every probe is the palette colour to the byte");
+                chart->setLookAndFeel (nullptr);
+            }
+        }
+
+        // R-C22: CSS brightness(1.08) scales each channel and clamps each; withMultipliedBrightness scales HSB brightness and clamps at 1. Equal while the
+        // brightest channel x 1.08 <= 255 (channel <= 236); above that JUCE brightens less. This checks the dark palette in the range where they agree.
+        beginTest ("pie hover in the dark palette: colours whose channels stay under 237 are the CSS per-channel scaling");
+        {
+            theme::OpenUILookAndFeel dark (theme::Theme::dark);
+            int checked = 0;
+
+            for (int i = 0; i < 11; ++i)
+            {
+                auto chart = rcBuild<PieChart> (rcProps (rcStrings ({ "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k" }),
+                                                         rcNumbers ({ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 })), 600);
+                chart->setLookAndFeel (&dark);
+                const auto base = chart->seriesColour (i);
+
+                if (std::max ({ base.getRed(), base.getGreen(), base.getBlue() }) > 236)
+                {
+                    chart->setLookAndFeel (nullptr);
+                    continue;
+                }
+
+                const auto scale = [] (juce::uint8 v) { return (juce::uint8) std::min (255, (int) std::lround (v * 1.08)); };
+                const auto want = juce::Colour (scale (base.getRed()), scale (base.getGreen()), scale (base.getBlue()));
+                const auto p = rcAt (chart->geometry().centre, 0.6 * chart->geometry().outer, (i + 0.5) * 360.0 / 11.0);
+                chart->hoverAt (p);
+                expectEquals (chart->hoverTarget().index, i);
+                expect (rcDistance (ccPaint (*chart).getPixelAt ((int) p.x, (int) p.y), want) <= 6.0, "dark slice " + juce::String (i) + " hovered");
+                ++checked;
+                chart->setLookAndFeel (nullptr);
+            }
+
+            expect (checked >= 3, "the dark palette has colours in the range where the two scalings agree, checked " + juce::String (checked));
         }
     }
 

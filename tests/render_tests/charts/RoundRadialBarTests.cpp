@@ -191,7 +191,7 @@ private:
         beginTest ("singleBar: a negative value is 0, a segment is at least 2 px wide, a value that is not a number draws no segment and says No data");
         {
             const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 1, -3, 1 })), 600);
-            expectWithinAbsoluteError (chart->segmentBounds (0).getWidth(), 294.0f, 0.01f, "the -3 counts as 0 in the total of 2: half of 588");
+            expectWithinAbsoluteError (chart->segmentBounds (0).getWidth(), 293.0f, 0.01f, "the -3 counts as 0 in the total of 2: bases 296, 0, 296; the 0 is frozen at 2, so 592 - 2 - 4 = 586 is shared: 293 each");
             expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 2.0f, 0.01f, "min-width 2px");
 
             const auto zero = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B" }), rcNumbers ({ 0, 0 })), 600);
@@ -225,10 +225,95 @@ private:
             expect (rcDistance (at (0.0f, 0.0f), k.ground) > 6.0, "the track's own corner is rounded off (radius-s)");
             expect (rcDistance (at (s0.getX() + 0.5f, s0.getY() + 0.5f), chart->seriesColour (0)) > 12.0, "the first segment's outer corner is rounded (radius-xs)");
             expect (rcDistance (at (s0.getRight() - 0.5f, s0.getY() + 0.5f), chart->seriesColour (0)) <= 12.0, "its inner corner is square");
-            expect (rcDistance (at (s1.getCentreX(), s1.getCentreY()), k.panel) <= 12.0, "the 1 px line across a segment's middle (--openui-border-accent-emphasis)");
+            const auto line = chart->seriesColour (1).overlaidWith (k.link.withAlpha (0.3f));   // --openui-border-accent-emphasis: accent blue at 0.3 in the light theme
+            expect (rcDistance (line, chart->seriesColour (1)) > 12.0, "the test needs the line to show against the segment");
+            expect (rcDistance (at (s1.getCentreX(), s1.getCentreY()), line) <= 6.0, "the 1 px line across a segment's middle is the link blue at 30 percent (--openui-border-accent-emphasis)");
             expect (rcDistance (at (s1.getCentreX(), s1.getCentreY() - 3.0f), chart->seriesColour (1)) <= 12.0, "and the colour just above it");
             expect (rcDistance (at (s1.getX() + 2.0f, s1.getCentreY()), chart->seriesColour (1)) <= 12.0, "the line starts 5 px in from the segment's edge");
-            expect (rcDistance (at (s1.getX() + 6.0f, s1.getCentreY()), k.panel) <= 12.0);
+            expect (rcDistance (at (s1.getX() + 6.0f, s1.getCentreY()), line) <= 6.0);
+        }
+
+        // --openui-border-accent-emphasis is oklch(0.546 0.215 262.881) at / 0.3 in the light tokens and / 0.4 in the dark ones (dist/styles/index.css).
+        beginTest ("singleBar: in the dark theme the line is the link blue at 40 percent");
+        {
+            theme::OpenUILookAndFeel dark (theme::Theme::dark);
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 1, 1, 2 })), 600);
+            chart->setLookAndFeel (&dark);
+            const auto& k = theme::themeOf (*chart);
+            const auto s1 = chart->segmentBounds (1);
+            const auto line = chart->seriesColour (1).overlaidWith (k.link.withAlpha (0.4f));
+            expect (rcDistance (line, chart->seriesColour (1)) > 12.0);
+            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) s1.getCentreX(), (int) s1.getCentreY()), line) <= 6.0);
+            chart->setLookAndFeel (nullptr);
+        }
+
+        // CSS flex: a segment's inline `width: p%` is its basis, flex-shrink 1 shrinks every item by free space * basis / total basis, and an item
+        // that would go under min-width 2px is frozen at 2px and the free space is shared again among the rest (css-flexbox-1 9.7). Container content 592.
+        beginTest ("singleBar: a segment held at min-width 2 px makes the others absorb its pixels (the CSS flex freeze loop)");
+        {
+            // bases 0.001 * 592 = 0.592 and 0.999 * 592 = 591.408; free = 592 - 592 - 2 = -2. The first would shrink under 2 so it is frozen at 2;
+            // free is now 592 - (2 + 591.408) - 2 = -3.408, all of it taken by the second: 591.408 - 3.408 = 588 = 592 - 2 - 2. Without the freeze
+            // it would be 0.999 * (592 - 2) = 589.41.
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B" }), rcNumbers ({ 1, 999 })), 600);
+            expectWithinAbsoluteError (chart->segmentBounds (0).getWidth(), 2.0f, 0.01f);
+            expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 588.0f, 0.01f, "592 - 2 - 2, not 589.41");
+            expectWithinAbsoluteError (chart->segmentBounds (1).getX(), 8.0f, 0.01f);
+            expectWithinAbsoluteError (chart->segmentBounds (1).getRight(), 596.0f, 0.01f);
+
+            // two small ones frozen, then a large and a mid one share the rest in proportion to their bases:
+            // values 1, 1, 600, 398 over 1000: bases 0.592, 0.592, 355.2, 235.616; free = 592 - 592 - 6 = -6; the two small ones are frozen at 2;
+            // free = 592 - (2 + 2 + 355.2 + 235.616) - 6 = -8.816 shared over 590.816 of basis: 355.2 - 8.816 * 355.2 / 590.816 = 349.9, 235.616 - 2.9
+            const auto four = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C", "D" }), rcNumbers ({ 1, 1, 600, 398 })), 600);
+            expectWithinAbsoluteError (four->segmentBounds (0).getWidth(), 2.0f, 0.01f);
+            expectWithinAbsoluteError (four->segmentBounds (1).getWidth(), 2.0f, 0.01f);
+            expectWithinAbsoluteError (four->segmentBounds (2).getWidth(), 355.2f - 8.816f * 355.2f / 590.816f, 0.01f);
+            expectWithinAbsoluteError (four->segmentBounds (3).getWidth(), 235.616f - 8.816f * 235.616f / 590.816f, 0.01f);
+            expectWithinAbsoluteError (four->segmentBounds (3).getRight(), 596.0f, 0.01f, "the row fills the content box exactly");
+        }
+
+        beginTest ("singleBar: one large value and fifty zeros fit the track: the large one shrinks (overflow: hidden never has to cut anything)");
+        {
+            juce::Array<juce::var> labels, values;
+            labels.add ("Big");
+            values.add (1000);
+
+            for (int i = 0; i < 50; ++i)
+            {
+                labels.add ("z" + juce::String (i));
+                values.add (0);
+            }
+
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (labels, values), 600);
+            // 51 segments, 50 gaps of 2 = 100 and fifty 2 px segments = 100, so the big one is 592 - 200 = 392
+            expectWithinAbsoluteError (chart->segmentBounds (0).getWidth(), 392.0f, 0.01f);
+            expectWithinAbsoluteError (chart->segmentBounds (50).getRight(), 596.0f, 0.01f, "the last one ends at the padding, not 100 px past the track");
+            expectWithinAbsoluteError (chart->segmentBounds (50).getWidth(), 2.0f, 0.01f);
+        }
+
+        // .openui-segmented-bar { overflow: hidden }: when the 2 px minimums alone do not fit, the row is cut at the track, not painted past it.
+        // Mutation run: with the clip removed this still passes, because JUCE already clips a component to its own bounds and the track spans them;
+        // so the test guards the outcome (nothing painted past the track), not the clip call itself.
+        beginTest ("singleBar: segments that cannot fit are clipped to the track (overflow: hidden)");
+        {
+            juce::Array<juce::var> labels, values;
+
+            for (int i = 0; i < 300; ++i)
+            {
+                labels.add ("s" + juce::String (i));
+                values.add (0);
+            }
+
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (labels, values), 600);
+            const auto& k = theme::themeOf (*chart);
+            juce::Image img (juce::Image::ARGB, 800, chart->getHeight(), true);
+            {
+                juce::Graphics g (img);
+                g.fillAll (k.panel);
+                chart->paintEntireComponent (g, false);
+            }
+            const auto y = (int) chart->segmentBounds (0).getCentreY();
+            expect (rcDistance (img.getPixelAt (700, y), k.panel) <= 2.0, "nothing is painted past the track's right edge");
+            expect (rcDistance (img.getPixelAt (300, y), k.panel) > 6.0, "while the track itself is painted");
         }
 
         beginTest ("singleBar: the separator sits between the bar and the default legend, 12 px each side (SegmentedBar.tsx:228-240, --gap space-m)");

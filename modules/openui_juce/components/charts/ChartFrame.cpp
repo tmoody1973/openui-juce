@@ -308,7 +308,7 @@ namespace openui::render::charts
         g.fillPath (frameStroked (path, seriesMark (series).dash, thickness));
     }
 
-    void ChartFrame::drawMarker (juce::Graphics& g, juce::Point<float> centre, int series, float radius) const
+    void ChartFrame::drawMarker (juce::Graphics& g, juce::Point<float> centre, int series, float radius, float ringWidth) const
     {
         const auto& mark = seriesMark (series);
         const auto shape = frameMarkerPath (mark.marker, centre, radius);
@@ -318,13 +318,13 @@ namespace openui::render::charts
         if (mark.marker != theme::MarkerShape::cross && mark.marker != theme::MarkerShape::plus)
         {
             g.setColour (theme::themeOf (*this).panel);   // the reference's dot ring, $foreground at 1 px
-            g.strokePath (shape, juce::PathStrokeType (1.0f));
+            g.strokePath (shape, juce::PathStrokeType (ringWidth));
         }
     }
 
     void ChartFrame::fillSeries (juce::Graphics& g, const juce::Path& shape, int series, float brightness) const
     {
-        g.setColour (frameBrightened (seriesColour (series), brightness));
+        g.setColour (brightness == 1.0f ? seriesColour (series) : frameBrightened (seriesColour (series), brightness));   // 1: the exact palette colour, no HSB round trip
         g.fillPath (shape);
 
         if (markIsPlain (series))

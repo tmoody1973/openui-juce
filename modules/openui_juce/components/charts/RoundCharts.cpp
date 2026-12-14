@@ -397,7 +397,7 @@ namespace openui::render::charts
 
             if (donut)
             {
-                g.setColour (frameBrightened (k.hairline, brightness));   // the reference's "sunk" fill; we have no such token (R-C25)
+                g.setColour (frameBrightened (k.ground, brightness));   // the reference's "sunk" fill; we have no such token (R-C25)
                 g.fillPath (rndTranslated (pathAt (w.track, geo), lift));
             }
 

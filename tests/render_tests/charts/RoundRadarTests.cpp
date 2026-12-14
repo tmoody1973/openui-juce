@@ -109,12 +109,14 @@ private:
             expect (chart->tooltipText() == std::vector<juce::String> { "N", "A 10" }, "a hidden series is not listed");
         }
 
-        // charts.css .openui-radar-chart-dot: a 1.5 px stroke in the foreground colour; RadarSeries.tsx:160-164 r 4 over r 2
-        beginTest ("radar: the active dot has a 1.5 px foreground ring at radius 4 around a series-coloured centre");
+        // charts.css: .openui-radar-chart-active-dot-outer { fill: foreground; stroke: border-default; stroke-width: 1 }. --openui-foreground is the
+        // surface colour (the tooltip background), so the project maps it to `panel`; border-default is the faint `border` token, not the ink.
+        beginTest ("radar: the active dot is a panel disc with a 1 px border ring at radius 4 around a series-coloured centre (charts.css .openui-radar-chart-active-dot-outer)");
         {
             const auto chart = rcBuild<RadarChart> (radarProps (rcStrings ({ "N", "E", "S", "W" }), ccList ({ ccSeries ("A", rcNumbers ({ 10, 20, 30, 40 })) })), 600);
             const auto& k = theme::themeOf (*chart);
-            expect (rcDistance (k.ink, k.border) > 40.0, "the test needs the foreground to differ from the border token");
+            expect (rcDistance (k.ink, k.border) > 40.0, "the test needs the ink to differ from the border token");
+            expect (rcDistance (k.border, k.panel) > 12.0, "and the border to differ from the panel");
             const auto v = chart->vertex (0, 2);
             expect (v.has_value());
 
@@ -124,13 +126,49 @@ private:
             chart->hoverAt ({ v->x, v->y + 2.0f });
             expectEquals (chart->hoverTarget().index, 2);
             const auto img = ccPaint (*chart);
-            double best = 1.0e9;
+            double bestBorder = 1.0e9, bestInk = 1.0e9;
 
             for (float dx = 3.5f; dx <= 4.5f; dx += 0.25f)
-                best = std::min (best, rcDistance (img.getPixelAt ((int) std::floor (v->x + dx), (int) std::floor (v->y)), k.ink));
+            {
+                const auto px = img.getPixelAt ((int) std::floor (v->x + dx), (int) std::floor (v->y));
+                bestBorder = std::min (bestBorder, rcDistance (px, k.border));
+                bestInk = std::min (bestInk, rcDistance (px, k.ink));
+            }
 
-            expect (best <= 0.5 * rcDistance (k.ink, k.panel), "the 1.5 px ring is mostly the foreground colour on its best pixel, got distance " + juce::String (best));
+            expect (bestBorder <= 0.5 * rcDistance (k.border, k.panel), "the 1 px ring is the border colour on its best pixel, got distance " + juce::String (bestBorder));
+            expect (bestInk > 0.5 * rcDistance (k.ink, k.panel), "it is not the ink: that stroke belongs to the vertex dots");
+            expect (rcDistance (img.getPixelAt ((int) std::floor (v->x + 2.9f), (int) std::floor (v->y)), k.panel) <= 8.0, "between the ring and the centre is the panel disc");
             expect (rcDistance (img.getPixelAt ((int) v->x, (int) v->y), chart->seriesColour (0)) <= 24.0, "inside is the series colour");
+        }
+
+        // RadarSeries.tsx:15-22, 52-60 and charts.css .openui-radar-chart-dot { stroke: foreground; stroke-width: 1.5 }: a lone vertex is a dot of r 4 with a
+        // 1.5 px ring in the surface colour. On the panel the ring cannot be seen against the ground, but it eats into the series disc: the disc the colour
+        // fills is r 4 - 0.75 = 3.25 (area 33.2) where a 1 px ring leaves r 3.5 (area 38.5).
+        beginTest ("radar: a lone vertex dot has a 1.5 px panel ring (RadarSeries.tsx:15-22, charts.css .openui-radar-chart-dot)");
+        {
+            juce::Array<juce::var> lone { 5, juce::var(), 7, juce::var() };
+            const auto chart = rcBuild<RadarChart> (radarProps (rcStrings ({ "N", "E", "S", "W" }), ccList ({ ccSeries ("A", lone) })), 600);
+            expect (chart->runsOf (0) == std::vector<std::vector<int>> { { 2 }, { 0 } }, "two lone vertices");
+            const auto v = chart->vertex (0, 2);
+            expect (v.has_value());
+
+            if (! v)
+                return;
+
+            const auto img = ccPaint (*chart);
+            const auto& k = theme::themeOf (*chart);
+            const auto colour = chart->seriesColour (0);
+            const auto full = rcDistance (colour, k.panel);
+            expect (full > 40.0, "the test needs the series colour to differ from the panel");
+            double area = 0.0;
+
+            for (int y = (int) v->y - 6; y <= (int) v->y + 6; ++y)
+                for (int x = (int) v->x - 6; x <= (int) v->x + 6; ++x)
+                    if (std::hypot ((double) x + 0.5 - v->x, (double) y + 0.5 - v->y) <= 4.6)
+                        area += std::clamp (1.0 - rcDistance (img.getPixelAt (x, y), colour) / full, 0.0, 1.0);
+
+            expect (area < 36.0, "the series colour fills a disc of r 3.25 (area 33), not r 3.5 (area 38.5): got " + juce::String (area));
+            expect (area > 28.0, "and it is there: got " + juce::String (area));
         }
     }
 

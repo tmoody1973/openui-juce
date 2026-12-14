@@ -23,42 +23,81 @@ namespace openui::render::charts
         return { chart.getX(), chart.getY(), chart.getWidth(), trackHeight };
     }
 
+    namespace
+    {
+        /** The widths CSS flex gives a row of items whose inline width is a percentage (their basis), flex-shrink 1 and min-width `minWidth`
+            (css-flexbox-1 9.7). Shrinking is in proportion to the basis; an item that would end under the minimum is frozen at it and the
+            free space is shared again among the rest, until none is left to freeze. Items never grow (flex-grow 0). */
+        std::vector<float> rndFlexWidths (const std::vector<float>& basis, float content, float gaps, float minWidth)
+        {
+            std::vector<float> size (basis.size());
+            std::vector<bool> frozen (basis.size(), false);
+
+            for (size_t round = 0; round <= basis.size(); ++round)
+            {
+                float taken = gaps, unfrozenBasis = 0.0f;
+
+                for (size_t i = 0; i < basis.size(); ++i)
+                {
+                    taken += frozen[i] ? size[i] : basis[i];
+                    unfrozenBasis += frozen[i] ? 0.0f : basis[i];
+                }
+
+                const auto shrink = std::min (0.0f, content - taken);   // negative free space only: items do not grow
+                bool froze = false;
+
+                for (size_t i = 0; i < basis.size(); ++i)
+                {
+                    if (frozen[i])
+                        continue;
+
+                    size[i] = basis[i] + (unfrozenBasis > 0.0f ? shrink * basis[i] / unfrozenBasis : 0.0f);
+
+                    if (size[i] < minWidth)   // a min violation: freeze it at the minimum
+                    {
+                        size[i] = minWidth;
+                        frozen[i] = true;
+                        froze = true;
+                    }
+                }
+
+                if (! froze)
+                    break;
+            }
+
+            return size;
+        }
+    }
+
     juce::Rectangle<float> SingleStackedBarChart::segmentBounds (int entry) const
     {
         const auto track = trackBounds();
-        int rendered = 0;
-
-        for (const auto& row : slices())   // a segment with no data is not rendered (SegmentedBar.tsx:183), so it has no gap either
-            rendered += row.raw ? 1 : 0;
-
-        // a flex row whose children total 100% of the content box shrinks each in proportion to its basis, so each segment
-        // is its share of what the padding and the gaps leave (segmentedBar.css:1)
-        const auto room = std::max (0.0f, track.getWidth() - 2.0f * padding - (float) std::max (0, rendered - 1) * gap);
+        std::vector<float> basis;
+        std::vector<int> owner;   // the slice each basis belongs to; a segment with no data is not rendered (SegmentedBar.tsx:183), so it has no gap either
+        const auto content = std::max (0.0f, track.getWidth() - 2.0f * padding);
         const auto total = visibleTotal();
-        float x = track.getX() + padding;
 
         for (int i = 0; i < (int) slices().size(); ++i)
-        {
-            const auto& row = slices()[(size_t) i];
-
-            if (! row.raw)
+            if (slices()[(size_t) i].raw)
             {
-                if (i == entry)
-                    return {};
-
-                continue;
+                const auto share = total > 0.0 ? (float) (std::max (0.0, slices()[(size_t) i].value) / total) : 0.0f;   // segmentedBarGeometry.ts:25-28
+                basis.push_back (share * content);   // the inline `width: share%` of the content box
+                owner.push_back (i);
             }
 
-            const auto share = total > 0.0 ? (float) (std::max (0.0, row.value) / total) : 0.0f;   // segmentedBarGeometry.ts:25-28
-            const auto width = std::max (minSegmentWidth, share * room);
+        const auto at = std::find (owner.begin(), owner.end(), entry);
 
-            if (i == entry)
-                return { x, track.getY() + padding, width, track.getHeight() - 2.0f * padding };
+        if (at == owner.end())
+            return {};
 
-            x += width + gap;
-        }
+        const auto widths = rndFlexWidths (basis, content, (float) std::max (0, (int) basis.size() - 1) * gap, minSegmentWidth);
+        const auto index = (size_t) (at - owner.begin());
+        float x = track.getX() + padding;
 
-        return {};
+        for (size_t i = 0; i < index; ++i)
+            x += widths[i] + gap;
+
+        return { x, track.getY() + padding, widths[index], track.getHeight() - 2.0f * padding };
     }
 
     juce::Rectangle<float> SingleStackedBarChart::segmentLineBounds (int entry) const
@@ -92,6 +131,9 @@ namespace openui::render::charts
         g.setColour (k.ground);                                      // --openui-background, R-C25
         g.fillPath (shape);
 
+        juce::Graphics::ScopedSaveState clipped (g);
+        g.reduceClipRegion (shape);   // .openui-segmented-bar { overflow: hidden }
+
         int first = -1, last = -1;
 
         for (int i = 0; i < (int) slices().size(); ++i)
@@ -122,7 +164,8 @@ namespace openui::render::charts
             {
                 juce::Graphics::ScopedSaveState state (g);   // the segment is overflow: hidden
                 g.reduceClipRegion (segment);
-                g.setColour (k.panel);                       // --openui-border-accent-emphasis, R-C25
+                const auto dark = k.ink.getBrightness() > k.panel.getBrightness();
+                g.setColour (k.link.withAlpha (dark ? lineAlphaDark : lineAlphaLight));   // --openui-border-accent-emphasis, R-C25
                 g.fillRect (segmentLineBounds (i));
             }
 

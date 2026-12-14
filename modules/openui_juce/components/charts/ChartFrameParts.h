@@ -25,8 +25,9 @@ namespace openui::render::charts::frameparts
     inline constexpr float frameHoverBrightness = 1.08f;   // polarUtils.ts:18-29 getSliceStyle: filter brightness(1.08)
     inline constexpr float frameSeparatorHeight = 1.0f;    // separator.css: .openui-separator[data-orientation=horizontal] height 1px
 
-    /** CSS filter: brightness(f): every channel times f. Done as the HSB brightness times f, which is the same scaling of the
-        channels (hue and saturation stay) except that it clamps the brightness, not each channel, at 1. Derived from a theme colour
+    /** CSS filter: brightness(f) scales every RGB channel by f and clamps each. This scales the HSB brightness and clamps that at 1: the same
+        result while the brightest channel times f stays within 255 (a channel of at most 236 for 1.08), but a brighter colour brightens
+        less than in CSS (a colour already at brightness 1 not at all). Derived from a theme colour
         at paint time, never stored. */
     inline juce::Colour frameBrightened (juce::Colour c, float f)  { return c.withMultipliedBrightness (f); }
 

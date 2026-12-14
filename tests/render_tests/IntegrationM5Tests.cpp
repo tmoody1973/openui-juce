@@ -2,6 +2,7 @@
 #include "GalleryCatalog.h"
 #include <openui_juce/components/cards/Calendar.h>
 #include <openui_juce/components/charts/ChartFrame.h>
+#include <map>
 #include <typeinfo>
 
 using namespace openui;
@@ -13,6 +14,15 @@ using namespace openui::formtest;
 
 namespace
 {
+    /** What a walk over a tree found: the problems, how many shown descendants it checked, and how often each named
+        exclusion was used (for the report). */
+    struct ImSweep
+    {
+        juce::StringArray problems;
+        int checked = 0;
+        std::map<juce::String, int> excused;
+    };
+
     /** Everything wrong with the descendants of `parent`: a negative size, or a shown child outside its parent's bounds.
         A child that is hidden, or has no area, draws nothing and is skipped with all it holds. A Viewport's viewed component
         is larger than the Viewport by design: it is not held to the Viewport's bounds, but its own children are held to it.
@@ -23,8 +33,9 @@ namespace
         - a pooled row past the last item: the list keeps 4 + visibleHeight / rowHeight row components (:396) and places each
           at row * rowHeight whatever the item count (:416), while the content is itemCount * rowHeight tall (:374). Only a
           row lying wholly below the content is excused; the content clips it, so it never paints. */
-    void imBoundsProblems (juce::Component& parent, const juce::String& path, juce::StringArray& out, int& checked)
+    void imBoundsProblems (juce::Component& parent, const juce::String& path, ImSweep& sweep)
     {
+        auto& out = sweep.problems;
         auto* viewport = dynamic_cast<juce::Viewport*> (parent.getParentComponent());
         auto* list = dynamic_cast<juce::ListBox*> (&parent);
         // A viewed component's parent is the Viewport's content holder; the Viewport is the one above that.
@@ -44,15 +55,18 @@ namespace
             if (! child->isVisible() || child->getBounds().isEmpty())
                 continue;
 
-            ++checked;
+            ++sweep.checked;
+
             const bool viewed = viewport != nullptr && child == viewport->getViewedComponent();
             const bool header = list != nullptr && child == list->getHeaderComponent();
             const bool pooledRow = listContent && child->getY() >= parent.getHeight();
+            sweep.excused["ListBox header"] += header ? 1 : 0;
+            sweep.excused["ListBox pooled row below the last item"] += pooledRow ? 1 : 0;
 
             if (! viewed && ! header && ! pooledRow && ! parent.getLocalBounds().contains (child->getBounds()))
                 out.add (where + " at " + child->getBounds().toString() + " is outside " + parent.getLocalBounds().toString());
 
-            imBoundsProblems (*child, where, out, checked);
+            imBoundsProblems (*child, where, sweep);
         }
     }
 
@@ -78,20 +92,27 @@ struct IntegrationM5Tests : juce::UnitTest
     {
         everySampleAt320();
         themeSwitchWithModalPopoverAndTooltipOpen();
+        overlaysOpenAt320();
+    }
+
+    void logExcused (const juce::String& where, const ImSweep& sweep)
+    {
+        for (const auto& [reason, count] : sweep.excused)
+            if (count > 0)
+                logMessage (where + ": excused " + juce::String (count) + " x " + reason);
     }
 
     void everySampleAt320()
     {
         beginTest ("everySampleAt320: every gallery sample streamed one character at a time into a 320 px panel: no diagnostics, a height, every descendant inside its parent");
-        int samples = 0, descendants = 0;
+        const auto all = gallery::componentSamples();
+        int samples = 0;
+        ImSweep sweep;
 
-        for (const auto& sample : gallery::componentSamples())
+        for (const auto& sample : all)
         {
-            if (sample.chunks.empty())
-                continue;
-
             ++samples;
-            const auto& program = sample.chunks.front();
+            const auto& program = sample.chunks.front();   // every sample is one chunk (GalleryCatalog.cpp)
             FmHarness h;
             h.panel.setImageFetcher (fmCannedImages());   // no network: a small PNG for every image URL
             h.panel.setSize (320, 600);
@@ -104,7 +125,7 @@ struct IntegrationM5Tests : juce::UnitTest
 
             h.panel.end();
             h.panel.flushForTesting();
-            fmWaitFor ([&h] { return h.panel.pendingImagesForTesting() == 0; });
+            expect (fmWaitFor ([&h] { return h.panel.pendingImagesForTesting() == 0; }), sample.title + ": every image settled");
             fmPump();   // the decoded images' posted callbacks, which re-measure
             h.panel.flushForTesting();
 
@@ -113,13 +134,20 @@ struct IntegrationM5Tests : juce::UnitTest
             auto* root = h.panel.reconciler().find (evaluated.entry.isNotEmpty() ? evaluated.entry : juce::String ("(root)"));
             expect (root != nullptr && root->getPreferredHeight (320) > 0, sample.title + ": the root has a height at 320");
 
-            juce::StringArray problems;
-            imBoundsProblems (h.panel, sample.title, problems, descendants);
-            expect (problems.isEmpty(), sample.title + ": " + problems.joinIntoString ("; "));
+            const auto before = sweep.problems.size();
+            imBoundsProblems (h.panel, sample.title, sweep);
+            juce::StringArray mine;
+
+            for (int i = before; i < sweep.problems.size(); ++i)
+                mine.add (sweep.problems[i]);
+
+            expect (mine.isEmpty(), sample.title + ": " + mine.joinIntoString ("; "));
         }
 
-        expect (samples > 0, "the sweep streamed something");
-        logMessage ("at 320 px: " + juce::String (samples) + " samples, " + juce::String (descendants) + " shown descendants checked");
+        expectEquals (samples, (int) all.size(), "every gallery sample was streamed");
+        expect (samples > 0, "the gallery has samples");
+        logMessage ("at 320 px: " + juce::String (samples) + " samples, " + juce::String (sweep.checked) + " shown descendants checked");
+        logExcused ("at 320 px", sweep);
     }
 
     void themeSwitchWithModalPopoverAndTooltipOpen()
@@ -132,23 +160,25 @@ struct IntegrationM5Tests : juce::UnitTest
                 "dp = DatePicker(\"when\", \"single\", {}, \"2026-03-07\")\n"
                 "chart = BarChart([\"Q1\", \"Q2\", \"Q3\"], [Series(\"Sales\", [12, 19, 15])])\n");
 
-        auto* modal = dynamic_cast<render::ModalView*> (h.at ("dlg"));
-        auto* picker = dynamic_cast<render::cards::DatePickerView*> (h.at ("dp"));
-        auto* chart = dynamic_cast<render::charts::ChartFrame*> (h.at ("chart"));
+        // SafePointers: a freed component reads as null, so a rebuilt one at the same address cannot pass for the old one.
+        const juce::Component::SafePointer<render::RenderedComponent> modalComp (h.at ("dlg")), pickerComp (h.at ("dp"));
+        const juce::Component::SafePointer<render::charts::ChartFrame> chart (dynamic_cast<render::charts::ChartFrame*> (h.at ("chart")));
+        auto* modal = dynamic_cast<render::ModalView*> (modalComp.getComponent());
+        auto* picker = dynamic_cast<render::cards::DatePickerView*> (pickerComp.getComponent());
         expect (modal != nullptr && picker != nullptr && chart != nullptr, "a Modal, a DatePicker and a BarChart");
 
         if (modal == nullptr || picker == nullptr || chart == nullptr)
             return;
 
-        auto& card = modal->modalContent();
+        const juce::Component::SafePointer<juce::Component> card (&modal->modalContent());
         auto& overlay = h.panel.overlay();
         h.panel.setState ("$show", true);   // open the modal
         h.panel.flushForTesting();
-        expect (overlay.isShowing (card), "the Modal is open");
+        expect (overlay.isShowing (*card), "the Modal is open");
 
         picker->openCalendar();   // open the popover
-        auto* calendar = picker->calendar();
-        expect (calendar != nullptr && overlay.popoverContent() == calendar, "the calendar is open in the popover layer");
+        const juce::Component::SafePointer<juce::Component> calendar (picker->calendar());
+        expect (calendar != nullptr && overlay.popoverContent() == calendar.getComponent(), "the calendar is open in the popover layer");
 
         chart->hoverAt (chart->plotBounds().getCentre());   // hover a bar
         const auto hovered = chart->hoverTarget();
@@ -157,6 +187,12 @@ struct IntegrationM5Tests : juce::UnitTest
 
         if (calendar == nullptr || ! hovered.valid() || tip.isEmpty())
             return;
+
+        auto* const modalAt = modalComp.getComponent();
+        auto* const pickerAt = pickerComp.getComponent();
+        auto* const chartAt = chart.getComponent();
+        auto* const cardAt = card.getComponent();
+        auto* const calendarAt = calendar.getComponent();
 
         for (const auto th : { theme::Theme::light, theme::Theme::dark, theme::Theme::highContrast, theme::Theme::light })
         {
@@ -169,18 +205,29 @@ struct IntegrationM5Tests : juce::UnitTest
                 h.panel.flushForTesting();
             }
 
-            const auto& tokens = theme::tokensFor (th);
-            expect (h.at ("dlg") == dynamic_cast<render::RenderedComponent*> (modal) && overlay.isShowing (card), when + ": the same Modal is open");
-            expect (picker->calendar() == calendar && overlay.popoverContent() == calendar, when + ": the same calendar is open");
-            expect (overlay.getIndexOfChildComponent (calendar) > overlay.getIndexOfChildComponent (&card), when + ": the calendar is above the Modal");
-            expect (h.at ("chart") == chart && chart->hoverTarget().index == hovered.index && chart->tooltipBounds() == tip,
+            const bool alive = modalComp != nullptr && pickerComp != nullptr && chart != nullptr && card != nullptr && calendar != nullptr;
+            expect (alive, when + ": the Modal, the picker, the chart, the card and the calendar are all still alive");
+
+            if (! alive)
+                return;
+
+            expect (h.at ("dlg") == modalAt && modalComp.getComponent() == modalAt && card.getComponent() == cardAt
+                        && overlay.isShowing (*card), when + ": the same Modal is open");
+            expect (h.at ("dp") == pickerAt && picker->calendar() == calendarAt && overlay.popoverContent() == calendarAt,
+                    when + ": the same calendar is open");
+            expect (overlay.getIndexOfChildComponent (calendarAt) > overlay.getIndexOfChildComponent (cardAt), when + ": the calendar is above the Modal");
+            expect (h.at ("chart") == chartAt && chart->hoverTarget().index == hovered.index && chart->tooltipBounds() == tip,
                     when + ": the same chart shows the same tooltip");
 
-            // The card's ground, in its left padding (x 6 of 12) half way down: no text, no border, no child there.
-            const auto ground = imPaint (card).getPixelAt (6, card.getHeight() / 2);
+            const auto& tokens = theme::tokensFor (th);
+
+            // The card's and the calendar's ground, each in its 12 px left padding (x 6) half way down: no text, border or child.
+            const auto ground = imPaint (*card).getPixelAt (6, card->getHeight() / 2);
             expect (ground == tokens.panel, when + ": the modal paints " + ground.toDisplayString (true) + ", the panel token is "
                                                 + tokens.panel.toDisplayString (true));
-            expect (theme::themeOf (*calendar).ground == tokens.ground, when + ": the calendar reads this theme's tokens");
+            const auto calendarGround = imPaint (*calendar).getPixelAt (6, calendar->getHeight() / 2);
+            expect (calendarGround == tokens.panel, when + ": the calendar paints " + calendarGround.toDisplayString (true)
+                                                        + ", the panel token is " + tokens.panel.toDisplayString (true));
 
             // As ChartCoreTests' themeSwitchKeepsTooltip: the tooltip's box is the field token, within 2 for its antialiased fill.
             const auto box = imPaint (*chart).getPixelAt (tip.getX() + 3, tip.getCentreY());
@@ -190,6 +237,44 @@ struct IntegrationM5Tests : juce::UnitTest
         }
 
         expect (h.panel.theme() == theme::Theme::light, "back to light");
+    }
+
+    void overlaysOpenAt320()
+    {
+        beginTest ("overlaysOpenAt320: a Modal holding a DatePicker with its calendar open, in a 320 px panel: both inside the overlay host, nothing negative");
+        FmHarness h;
+        h.panel.setSize (320, 600);
+        h.load ("$show = false\n"
+                "root = Stack([dlg])\n"
+                "dlg = Modal(\"Pick a day for the delivery\", $show, [dp])\n"
+                "dp = DatePicker(\"when\", \"single\", {}, \"2026-03-07\")\n");
+        auto* modal = dynamic_cast<render::ModalView*> (h.at ("dlg"));
+        auto* picker = dynamic_cast<render::cards::DatePickerView*> (h.at ("dp"));
+        expect (modal != nullptr && picker != nullptr, "a Modal and a DatePicker");
+
+        if (modal == nullptr || picker == nullptr)
+            return;
+
+        auto& overlay = h.panel.overlay();
+        auto& card = modal->modalContent();
+        h.panel.setState ("$show", true);
+        h.panel.flushForTesting();
+        picker->openCalendar();
+        auto* calendar = picker->calendar();
+        expect (overlay.isShowing (card) && calendar != nullptr && overlay.popoverContent() == calendar, "the Modal and its calendar are open");
+
+        if (calendar == nullptr)
+            return;
+
+        expect (overlay.getBounds() == h.panel.getLocalBounds(), "the overlay host covers the panel: " + overlay.getBounds().toString());
+        expect (overlay.getLocalBounds().contains (card.getBounds()), "the Modal card fits the host: " + card.getBounds().toString());
+        expect (overlay.getLocalBounds().contains (calendar->getBounds()), "the calendar fits the host: " + calendar->getBounds().toString());
+
+        ImSweep sweep;
+        imBoundsProblems (h.panel, "overlays at 320", sweep);
+        expect (sweep.problems.isEmpty(), sweep.problems.joinIntoString ("; "));
+        expect (sweep.checked > 0, "the walk reached the overlay");
+        logExcused ("overlays at 320", sweep);
     }
 };
 

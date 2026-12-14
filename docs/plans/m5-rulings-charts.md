@@ -120,3 +120,13 @@ Decided: following research 5.3, the offset snaps to whole rows (targets `i * gr
 The 0.5 threshold is ours: the reference snaps by row but does not say how a smooth swipe is counted.
 The chart consumes a wheel event when it can still scroll that way (something to scroll, a nonzero deltaY, not already at that end): sub-threshold smooth deltas are swallowed, not passed to the enclosing panel. Everything else is forwarded to the parent: a zero or sideways delta, a chart that fits, a step blocked at the top or bottom. The partial sum is cleared by new data (`update`), by a resize, and whenever an event is forwarded. Momentum (`isInertial`) events keep stepping, as native momentum scrolling does.
 Cost if wrong: a swipe scrolls faster or slower than expected; one constant (`wheelThreshold`). A scrollbar can be added later without touching the geometry.
+
+## R-C17: Line and Area stacking, gaps and domain (Task 1.4)
+
+Decided: AreaChart is stacked (AreaChart.tsx:57) and stacks the visible series only (research 0.3): a series' top is its value plus the running total of the drawn series below it, with a missing value counting 0 in that total; a missing value in the series itself leaves no point, so its fill and edge split into runs. The y domain is the min and max of every running total over all series (hidden ones too, so hiding does not rescale), with 0 included. A run of one point draws no area, only a dot (research 3.3); a lone line point draws a dot of radius 3. LineChart is never stacked. The fill's lower edge is the running total below (the zero line for the first drawn series) and follows the chart's curve, as d3.area does. The hover tooltip shows each series' own value, not the stacked total. The research text says the Line and Area wrappers take the same arguments, so `variant` is the curve (linear, natural, step), not a stacking switch.
+Cost if wrong: an area that should overlap rather than stack changes `levelsFor`; one function.
+
+## R-C18: area gradient box and the reference's unflipped gradient (Task 1.4)
+
+Decided: the SVG gradient has no explicit units, so it spans the bounding box of the series' fill: 0.6 opacity at 5% of the box height fading to 0 at 95%, top to bottom (`ColourGradient::vertical`, juce_ColourGradient.h:111), one gradient per series over all its runs. The reference flips the gradient for an all-non-positive unstacked series; the area is always stacked here, so that case is not built. The edge line (2 px) carries the series' dash and, for any series whose mark is not plain (high contrast), a marker on every point, so the fill is never the only sign of a series.
+Cost if wrong: gradient geometry differs slightly from the reference; contained in `paintPlot`.

@@ -16,7 +16,7 @@ namespace
 {
     // One line per family, so parallel tracks edit different lines: each track raises its own term from 0.
     constexpr int gsBaseFactories = 55;   // Milestones 3 and 4
-    constexpr int gsChartsFactories = 3;   // BarChart, HorizontalBarChart, Series
+    constexpr int gsChartsFactories = 5;   // BarChart, HorizontalBarChart, Series, LineChart, AreaChart
     constexpr int gsMarkdownFactories = 0;
     constexpr int gsCardsFactories = 0;
     constexpr int gsFactoriesExpected = gsBaseFactories + gsChartsFactories + gsMarkdownFactories + gsCardsFactories;

@@ -10,12 +10,12 @@ namespace dspcore
     {
     public:
         void prepare (const juce::dsp::ProcessSpec&) override;
-        void reset() noexcept override;
+        void reset() noexcept DSPCORE_NONBLOCKING override;
         void setParams (const std::array<float, numFxParams>& p01, double bpm) noexcept DSPCORE_NONBLOCKING override;
         void process (juce::dsp::AudioBlock<float> block) noexcept DSPCORE_NONBLOCKING override;
 
         /** L_os: the oversampler's getLatencyInSamples() read at prepare, rounded (it is whole with integer latency on). */
-        int latencySamples() const noexcept override { return latency; }
+        int latencySamples() const noexcept DSPCORE_NONBLOCKING override { return latency; }
 
         /** getLatencyInSamples() as JUCE returned it, before rounding (juce_Oversampling.h:123). */
         float oversamplingLatency() const noexcept { return rawLatency; }

@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 
-from lib.measure import Blocked, Context, gen
+from lib.measure import Context, gen
 from lib.master_measure import SIX_RATES
 
 # Rec. ITU-R BS.1770-5 (11/2023), Annex 1, Table 1 (p. 4) and Table 2 (p. 5): (b0, b1, b2), (1, a1, a2) at 48 kHz.
@@ -72,14 +72,6 @@ def a3(ctx):
     return f"max |dB diff| {worst:.6f} [{' '.join(rows)}]", worst <= 0.01, "<= 0.01 dB, 20 Hz - 20 kHz"
 
 
-def a4(ctx):
-    raise Blocked("EBU Tech 3341 not supplied (design 8 item 1): the case list must be checked against the document")
-
-
-def a5(ctx):
-    raise Blocked("official EBU Tech 3341 WAV set not supplied by the owner")
-
-
 def _band_of(f: float) -> int:
     """Spec 3.6: 64 log bands, 20 Hz - 20 kHz; band b covers [20 x 1000^(b/64), 20 x 1000^((b+1)/64))."""
     return int(math.floor(BANDS * math.log(f / BAND_LO) / math.log(BAND_HI / BAND_LO)))
@@ -97,4 +89,4 @@ def a6(ctx):
     return f"worst |level| {worst:.4f} dB [{' '.join(rows)}]", worst <= 0.1, "0 +- 0.1 dB"
 
 
-ANALYSIS_MEASUREMENTS = {"A1": a1, "A2": a2, "A3": a3, "A4": a4, "A5": a5, "A6": a6}
+ANALYSIS_MEASUREMENTS = {"A1": a1, "A2": a2, "A3": a3, "A6": a6}   # A4, A5: loudness_measure.py

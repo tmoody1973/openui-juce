@@ -171,18 +171,18 @@ namespace dspcore
         scope.forEach ([this] (int i) { pending.push_back (retireSlots[(size_t) i]); });
     }
 
-    const SampleBuffer* SampleStore::current (int pad) const noexcept
+    const SampleBuffer* SampleStore::current (int pad) const noexcept DSPCORE_NONBLOCKING
     {
         return pad >= 0 && pad < numPads ? slots[(size_t) pad].load() : nullptr;
     }
 
-    void SampleStore::setReader (int reader, const SampleBuffer* buffer) noexcept
+    void SampleStore::setReader (int reader, const SampleBuffer* buffer) noexcept DSPCORE_NONBLOCKING
     {
         if (reader >= 0 && reader < kMaxReaders)
             readers[(size_t) reader].store (buffer);
     }
 
-    void SampleStore::audioBlockDone() noexcept
+    void SampleStore::audioBlockDone() noexcept DSPCORE_NONBLOCKING
     {
         epoch.fetch_add (1);
     }

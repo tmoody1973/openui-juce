@@ -39,6 +39,11 @@ namespace dspcore
         return buf == nullptr || pos >= (double) frames;
     }
 
+    double SampleReader::remaining() const noexcept DSPCORE_NONBLOCKING
+    {
+        return finished() ? 0.0 : ((double) frames - pos) / step;
+    }
+
     StereoFrame SampleReader::next() noexcept DSPCORE_NONBLOCKING
     {
         if (finished())
@@ -65,6 +70,7 @@ namespace dspcore
         readerIndex = index;
         cutoffCeiling = (float) (padVoiceCutoffCeiling * sampleRate);
         fadeSteps = juce::jmax (1, juce::roundToInt (stealFadeSeconds * sampleRate));
+        endFadeSamples = juce::jmax (1.0, releaseSeconds * sampleRate);
 
         filter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
         filter.prepare ({ sampleRate, (juce::uint32) juce::jmax (1, maxBlock), 2 });
@@ -159,6 +165,10 @@ namespace dspcore
         if (! isActive)
             return {};
 
+        // Amendment 12: a voice that reaches its sample's end before its envelope ends fades out over the last
+        // 5 ms of the region (raised cosine), so it does not stop at full level. The count is in output samples at
+        // the current rate, read before this frame is taken.
+        const auto endGain = raisedCosine ((float) (source->remaining() / endFadeSamples));
         auto s = source->next();
 
         if (lofiMix > 0.0f)
@@ -172,7 +182,7 @@ namespace dspcore
         s.r = filter.processSample (1, s.r);
 
         const auto env = envelope.next();
-        auto gain = env * velocityGain;
+        auto gain = env * velocityGain * endGain;
 
         if (isFading)
         {

@@ -54,6 +54,7 @@ namespace
     {
         std::array<float, numFxParams> first {}, last {};
         double bpm = 0.0;
+        int calls = 0;   // setParams calls, never reset: tests count differences
         bool gotFirst = false;
     };
 
@@ -76,6 +77,7 @@ namespace
 
             fxTestProbeLog.last = p;
             fxTestProbeLog.bpm = bpm;
+            ++fxTestProbeLog.calls;
         }
     };
 
@@ -96,25 +98,50 @@ namespace
         {
             if (fxTestSwitchArmed && fxTestSwitchParam != nullptr)
             {
-                *fxTestSwitchParam = fxTestSwitchTo;
+                // setValue, not operator= (which notifies listeners under a lock, juce_AudioProcessorParameter.cpp:59-62):
+                // the slot reads only the parameter's atomic, and a lock here is an RTSan report.
+                static_cast<juce::AudioProcessorParameter*> (fxTestSwitchParam)->setValue (fxTestSwitchParam->convertTo0to1 ((float) fxTestSwitchTo));
                 fxTestSwitchArmed = false;
             }
         }
     };
+
+    /** Test engine: passes audio through and records the first 4096 left-channel input samples since reset(). */
+    std::array<float, 4096> fxTestRecorded {};
+    int fxTestRecordedCount = 0;
+
+    class FxTestRecorder final : public FxEngine
+    {
+    public:
+        void prepare (const juce::dsp::ProcessSpec&) override {}
+        void reset() noexcept override { fxTestRecordedCount = 0; }
+        void setParams (const std::array<float, numFxParams>&, double) noexcept DSPCORE_NONBLOCKING override {}
+
+        void process (juce::dsp::AudioBlock<float> block) noexcept DSPCORE_NONBLOCKING override
+        {
+            for (size_t i = 0; i < block.getNumSamples() && fxTestRecordedCount < (int) fxTestRecorded.size(); ++i)
+                fxTestRecorded[(size_t) fxTestRecordedCount++] = block.getSample (0, (int) i);
+        }
+    };
+
+    /** The fade shape (amendment 10 C(iii)): 0.5 - 0.5 cos (pi x), x = (k + 1) / N. */
+    double fxTestShape (int k, int n) { return k + 1 >= n ? 1.0 : 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * (k + 1) / n); }
 
     std::unique_ptr<FxEngine> fxTestMakeUnity() { return std::make_unique<FxTestStub> (1.0f, 0); }
     std::unique_ptr<FxEngine> fxTestMakeZero() { return std::make_unique<FxTestStub> (0.0f, 0); }
     std::unique_ptr<FxEngine> fxTestMakeHalfDelay7() { return std::make_unique<FxTestStub> (0.5f, 7); }
     std::unique_ptr<FxEngine> fxTestMakeProbe() { return std::make_unique<FxTestProbe>(); }
     std::unique_ptr<FxEngine> fxTestMakeSwitcher() { return std::make_unique<FxTestSwitcher>(); }
+    std::unique_ptr<FxEngine> fxTestMakeRecorder() { return std::make_unique<FxTestRecorder>(); }
 
-    const std::array<FxKindRow, 6> fxTestTable {{
+    const std::array<FxKindRow, 7> fxTestTable {{
         { 0, "Unity",     fxTestMakeUnity,       100.0f },
         { 1, "Zero",      fxTestMakeZero,        100.0f },
         { 2, "HalfDelay", fxTestMakeHalfDelay7,  100.0f },
         { 3, "NoEngine",  nullptr,               100.0f },
         { 4, "Probe",     fxTestMakeProbe,       100.0f },
-        { 5, "Switcher",  fxTestMakeSwitcher,    100.0f }
+        { 5, "Switcher",  fxTestMakeSwitcher,    100.0f },
+        { 7, "Recorder",  fxTestMakeRecorder,    100.0f }
     }};
 
     /** Parameters, a slot over the stub table, and a way to feed it a mono signal on both channels. */
@@ -187,6 +214,8 @@ struct FxSlotTests final : public juce::UnitTest
         testLatencyFollowsKind();
         testBlockSizeInvariance();
         testSmoothedParams();
+        testNewEngineInputFadesIn();
+        testParamsEverySampleWhileMoving();
     }
 
     void testKindTable()
@@ -266,7 +295,7 @@ struct FxSlotTests final : public juce::UnitTest
 
     void testTypeCrossfade()
     {
-        beginTest ("typeChangeIsALinear20msCrossfade");
+        beginTest ("typeChangeIsARaisedCosine20msCrossfade");
 
         for (const auto fs : fxTestRates)
         {
@@ -287,14 +316,14 @@ struct FxSlotTests final : public juce::UnitTest
             for (int i = 0; i < 3 * n; ++i)
             {
                 const auto v = y[(size_t) (settle + i)];
-                const auto ideal = i < n ? 1.0 - (double) (i + 1) / n : 0.0;
+                const auto ideal = 1.0 - fxTestShape (i, n);
                 worst = juce::jmax (worst, std::abs ((double) v - ideal));
 
                 if (firstZero < 0 && juce::exactlyEqual (v, 0.0f))
                     firstZero = i;
             }
 
-            expect (worst < 1e-5, "linear ramp at " + juce::String (fs) + ": worst deviation " + juce::String (worst));
+            expect (worst < 1e-5, "raised-cosine fade at " + juce::String (fs) + ": worst deviation " + juce::String (worst));
             expect (std::abs ((firstZero + 1) - n) <= 1, "length " + juce::String (firstZero + 1) + " vs " + juce::String (n) + " at " + juce::String (fs));
             logMessage ("crossfade " + juce::String (fs) + " Hz: " + juce::String (firstZero + 1) + " samples, round(0.020 fs) = " + juce::String (n)
                         + ", worst deviation " + juce::String (worst));
@@ -331,9 +360,9 @@ struct FxSlotTests final : public juce::UnitTest
         double worst = 0.0;
 
         for (int k = 0; k < n + 5 && second >= 0; ++k)
-            worst = juce::jmax (worst, std::abs ((double) y[(size_t) (second + k)] - juce::jmin (1.0, (double) (k + 1) / n)));
+            worst = juce::jmax (worst, std::abs ((double) y[(size_t) (second + k)] - fxTestShape (k, n)));
 
-        expect (worst < 1e-5, "second fade is linear over round(0.020 fs): " + juce::String (worst));
+        expect (worst < 1e-5, "second fade is the raised cosine over round(0.020 fs): " + juce::String (worst));
         logMessage ("second fade starts " + juce::String (second - firstEnd) + " samples after the first ended, length " + juce::String (n));
     }
 
@@ -357,7 +386,7 @@ struct FxSlotTests final : public juce::UnitTest
 
             for (int k = 0; k < 2 * n; ++k)
             {
-                const auto g = juce::jmin (1.0, (double) (k + 1) / n);
+                const auto g = fxTestShape (k, n);
                 worst = juce::jmax (worst, std::abs ((double) y[(size_t) (4000 + k)] - (start * (1.0 - g) + g)));
             }
 
@@ -387,7 +416,7 @@ struct FxSlotTests final : public juce::UnitTest
             worst = juce::jmax (worst, std::abs ((double) y[(size_t) (512 + i)] - 1.0));
 
         for (int k = 0; k < n && fadeStart + k < 1024; ++k)
-            worst = juce::jmax (worst, std::abs ((double) y[(size_t) (fadeStart + k)] - (1.0 - (double) (k + 1) / n)));
+            worst = juce::jmax (worst, std::abs ((double) y[(size_t) (fadeStart + k)] - (1.0 - fxTestShape (k, n))));
 
         expect (worst < 1e-5, "unity for 32 samples, then the ramp: " + juce::String (worst));
         expect (y[fadeStart] < 1.0f, "fade has started at the step boundary");
@@ -433,7 +462,7 @@ struct FxSlotTests final : public juce::UnitTest
 
     void testBypass()
     {
-        beginTest ("bypassIsA10msCrossfadeToTheDelayedDry");
+        beginTest ("bypassIsA10msRaisedCosineCrossfadeToTheDelayedDry");
 
         for (const auto fs : fxTestRates)
         {
@@ -457,7 +486,7 @@ struct FxSlotTests final : public juce::UnitTest
             for (int k = 0; k < 4 * m; ++k)
             {
                 const auto xd = (double) fxTestDelayed (x, a + k, 7);
-                const auto g = k < m ? (double) (k + 1) / m : 1.0;
+                const auto g = fxTestShape (k, m);
                 const auto ideal = 0.5 * xd * (1.0 - g) + xd * g;
                 (k < m ? worstFade : worstAfter) = juce::jmax (k < m ? worstFade : worstAfter, std::abs ((double) y[(size_t) (a + k)] - ideal));
             }
@@ -471,14 +500,14 @@ struct FxSlotTests final : public juce::UnitTest
             for (int k = 0; k < m; ++k)
             {
                 const auto xd = (double) fxTestDelayed (x, b + k, 7);
-                const auto g = (double) (k + 1) / m;   // wet share
+                const auto g = fxTestShape (k, m);   // wet share
                 worstUnfade = juce::jmax (worstUnfade, std::abs ((double) y[(size_t) (b + k)] - (0.5 * xd * g + xd * (1.0 - g))));
             }
 
             for (int i = b + m; i < (int) x.size(); ++i)
                 worstBack = juce::jmax (worstBack, (double) std::abs (y[(size_t) i] - 0.5f * fxTestDelayed (x, i, 7)));
 
-            expect (worstUnfade < 1e-5, "un-bypass fade at " + juce::String (fs) + " is linear over round(0.010 fs): " + juce::String (worstUnfade));
+            expect (worstUnfade < 1e-5, "un-bypass fade at " + juce::String (fs) + " is the raised cosine over round(0.010 fs): " + juce::String (worstUnfade));
 
             expect (juce::exactlyEqual (worstBefore, 0.0), "wet before: " + juce::String (worstBefore));
             expect (worstFade < 1e-5, "fade shape at " + juce::String (fs) + ": " + juce::String (worstFade));
@@ -617,6 +646,58 @@ struct FxSlotTests final : public juce::UnitTest
         *rig.fx().type = 4;
         rig.run (x, y, 3740, 3740 + 64, 32);
         expectEquals (fxTestProbeLog.first[0], 1.0f);
+    }
+
+    void testNewEngineInputFadesIn()
+    {
+        beginTest ("aTypeChangeFeedsTheNewEngineAnInputThatFadesIn");   // a freshly reset engine never sees a step
+        const auto fs = 48000.0;
+        FxRig rig;
+        rig.make (fs, 512);
+        const auto n = fxTestSamples (0.020, fs);
+        std::vector<float> x ((size_t) (500 + 3 * n), 1.0f), y (x.size());
+        rig.run (x, y, 0, 500, 100);
+        *rig.fx().type = 7;   // the recorder
+        rig.run (x, y, 500, (int) x.size(), 100);
+
+        expect (fxTestRecordedCount >= 2 * n, "recorded " + juce::String (fxTestRecordedCount));
+        double worst = 0.0;
+
+        for (int k = 0; k < 2 * n && k < fxTestRecordedCount; ++k)
+            worst = juce::jmax (worst, std::abs ((double) fxTestRecorded[(size_t) k] - fxTestShape (k, n)));
+
+        expect (worst < 1e-5, "new engine's input follows the fade: worst " + juce::String (worst));
+        double out = 0.0;   // the output is still a full-level crossfade (unity -> unity reads 1 throughout)
+
+        for (int i = 500; i < (int) y.size(); ++i)
+            out = juce::jmax (out, std::abs ((double) y[(size_t) i] - 1.0));
+
+        expect (out < 1e-5, "unity to unity stays at 1: " + juce::String (out));
+    }
+
+    void testParamsEverySampleWhileMoving()
+    {
+        beginTest ("pValuesReachTheEngineEverySampleWhileTheyMoveAndEvery32WhenStill");   // spec 1, amendment 10 C(ii)
+        const auto fs = 48000.0;
+        FxRig rig;
+        *rig.fx().type = 4;
+        rig.make (fs, 512);
+        const auto x = fxTestNoise (8000);
+        std::vector<float> y (x.size());
+        rig.run (x, y, 0, 2048, 64);
+
+        auto callsIn = [&] (int from)
+        {
+            const auto before = fxTestProbeLog.calls;
+            rig.run (x, y, from, from + 64, 64);
+            return fxTestProbeLog.calls - before;
+        };
+
+        expectEquals (callsIn (2048), 2);
+        *rig.fx().p[0] = 1.0f;
+        expectEquals (callsIn (2112), 64);
+        rig.run (x, y, 2176, 4096, 64);   // 40 ms: the 20 ms glide is over
+        expectEquals (callsIn (4096), 2);
     }
 };
 

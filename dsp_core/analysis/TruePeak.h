@@ -12,7 +12,7 @@ namespace dspcore
         static int stagesFor (double sampleRate) noexcept;
 
         void prepare (double sampleRate, int maxBlock);
-        void reset() noexcept;
+        void reset() noexcept DSPCORE_NONBLOCKING;
 
         /** Largest |x| of the oversampled signal over `block` (at most maxBlock samples, 1 or 2 channels). */
         float process (const juce::dsp::AudioBlock<const float>& block) noexcept DSPCORE_NONBLOCKING;

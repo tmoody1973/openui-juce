@@ -91,14 +91,21 @@ namespace dspcore
         /** JSON has no infinities: silence (-inf LUFS) is written as null. */
         juce::var scenarioNumber (double v) { return std::isfinite (v) ? juce::var (v) : juce::var(); }
 
-        /** CLI kind "analysis": the tap on the input, audio passed through unchanged; meters read after each block. */
+        /** CLI kind "analysis": the tap on the input, audio passed through unchanged; meters read after each block.
+            Also keeps every read's momentary and short-term values (A5: "at every meter update") and the capture. */
         class ScenarioAnalysis final : public Device, public ScenarioMeterSource
         {
         public:
             void prepare (double fs, int block) override { tap.prepare (fs, block); }
             void reset() noexcept override {}
             void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer&) noexcept DSPCORE_NONBLOCKING override { tap.push (a); }
-            void readMeters() override { last = tap.read(); }
+
+            void readMeters() override
+            {
+                last = tap.read();
+                momentarySeries.add (scenarioNumber (last.momentary));
+                shortTermSeries.add (scenarioNumber (last.shortTerm));
+            }
 
             juce::var meters() const override
             {
@@ -111,6 +118,9 @@ namespace dspcore
                 o->setProperty ("loudness_shortterm", scenarioNumber (last.shortTerm));
                 o->setProperty ("loudness_integrated", scenarioNumber (last.integrated));
                 o->setProperty ("true_peak", scenarioNumber (last.truePeakDb));
+                o->setProperty ("momentary_series", momentarySeries);
+                o->setProperty ("shortterm_series", shortTermSeries);
+                o->setProperty ("capture", captureVar());
                 juce::Array<juce::var> bands;
 
                 for (auto b : last.spectrum)
@@ -121,8 +131,21 @@ namespace dspcore
             }
 
         private:
+            /** capture_loudness since the start (spec 3.6): max true peak since the reset, not the latest block's. */
+            juce::var captureVar() const
+            {
+                const auto c = tap.capture (Standard::ebuR128);
+                auto* o = new juce::DynamicObject();
+                o->setProperty ("integrated", scenarioNumber (c.integrated));
+                o->setProperty ("max_true_peak", scenarioNumber (c.maxTruePeakDb));
+                o->setProperty ("max_momentary", scenarioNumber (c.maxMomentary));
+                o->setProperty ("max_shortterm", scenarioNumber (c.maxShortTerm));
+                return juce::var (o);
+            }
+
             AnalysisTap tap;
             AnalysisReadout last;
+            juce::Array<juce::var> momentarySeries, shortTermSeries;
         };
 
         /** CLI kind "synth": the voices and the filter in series, as the graph chains them. */
@@ -160,9 +183,19 @@ namespace dspcore
                     out.emplace_back (p.name.toString(), (double) p.value);
         }
 
+        Sequencer::Pattern scenarioPattern (const std::vector<int>& steps)
+        {
+            Sequencer::Pattern p {};
+
+            for (size_t i = 0; i < juce::jmin (steps.size(), p.size()); ++i)
+                p[i] = (uint8_t) juce::jlimit (0, 127, steps[i]);
+
+            return p;
+        }
+
         /** CLI kind "engine" (deviceIndex 1: instrument, 2: effect target): the whole engine, graph and MIDI
             router included, with its own sample store. No playhead: the sequencer runs on its internal clock. */
-        class ScenarioEngine final : public Device
+        class ScenarioEngine final : public Device, public ScenarioStateful
         {
         public:
             ScenarioEngine (const ParamRefs& refs, bool effectTarget, const DeviceServices& services) : engine (refs, effectTarget)
@@ -174,16 +207,36 @@ namespace dspcore
                 if (! services.active.isEmpty())
                     for (int i = 0; i < numDeviceIds; ++i)
                         engine.setActive ((DeviceId) i, services.active.contains (deviceName ((DeviceId) i)));
+
+                for (auto& [pad, steps] : services.patterns)
+                    if (! engine.sequencer().setPattern (pad - 1, scenarioPattern (steps)))
+                        throw std::runtime_error ("engine pattern for pad " + std::to_string (pad) + " refused");
             }
 
-            void prepare (double fs, int block) override { engine.prepare (fs, block); }
+            void prepare (double fs, int block) override
+            {
+                engine.prepare (fs, block);
+                midi.ensureSize (8192);   // so the per-block copy below never grows the buffer
+            }
+
             void reset() noexcept override {}
             int latencySamples() const noexcept override { return engine.latencySamples(); }
 
             void process (juce::AudioBuffer<float>& a, const juce::MidiBuffer& m) noexcept DSPCORE_NONBLOCKING override
             {
-                midi = m;   // CLI only: the engine takes the host's mutable buffer
+                midi.clear();   // the engine takes the host's mutable buffer; copied into reserved space, no allocation
+                midi.addEvents (m, 0, -1, 0);
                 engine.process (a, midi, nullptr);
+            }
+
+            juce::ValueTree saveState() const override { return engine.saveState(); }
+
+            void restoreState (const juce::ValueTree& tree) override
+            {
+                engine.restoreState (tree);
+
+                if (const auto failures = engine.loadPadSampleRefs(); ! failures.isEmpty())
+                    throw std::runtime_error ("restore: " + failures.joinIntoString ("; ").toStdString());
             }
 
         private:
@@ -217,7 +270,8 @@ namespace dspcore
 
         if (auto* a = v.getProperty ("paramChanges", {}).getArray())
             for (auto& c : *a)
-                s.paramChanges.push_back ({ (int) c["sample"], c["id"].toString(), (double) c["value"] });
+                s.paramChanges.push_back ({ (int) c["sample"], c["id"].toString(), (double) c["value"],
+                                            (bool) c.getProperty ("normalised", false) });
 
         if (auto* a = v.getProperty ("midi", {}).getArray())
             for (auto& m : *a)
@@ -260,6 +314,22 @@ namespace dspcore
 
                 s.patterns.emplace_back (p.name.toString().getIntValue(), std::move (steps));
             }
+
+        if (auto* a = v.getProperty ("rateSwitches", {}).getArray())
+            for (auto& r : *a)
+                s.rateSwitches.push_back ({ (int) r.getProperty ("sample", 0), (double) r.getProperty ("sampleRate", 48000.0) });
+
+        if (const auto all = v.getProperty ("allParams", {}); all.isObject())
+        {
+            if (auto* prefixes = all.getProperty ("prefixes", {}).getArray())
+                for (auto& x : *prefixes)
+                    s.allPrefixes.add (x.toString());
+
+            s.allValue = juce::jlimit (0.0, 1.0, (double) all.getProperty ("normalised", 0.0));
+        }
+
+        s.roundTripOutput = v.getProperty ("roundTripOutput", {}).toString();
+        s.writeOutput = (bool) v.getProperty ("writeOutput", true);
 
         if (s.output.isEmpty() || s.blockSizes.empty())
             throw std::runtime_error ("scenario needs an output path and at least one block size");

@@ -72,6 +72,50 @@ Amendment 9, 2026-12-13, Tarik's decision after reading EBU Tech 3341 (November 
   named by an environment setting (owner's copy: `~/Documents/ebu-loudness/testset/`); with the setting
   unset or a file missing, A5 reports BLOCKED, never PASS.
 
+Amendment 10, 2026-12-13, Tarik's decisions on the Task 13 results:
+- Momentary loudness (3.6) is computed on a 10 ms step: the 400 ms window advances every 10 ms instead of every
+  100 ms, so a tone that starts between 100 ms boundaries is still measured whole (Tech 3341 cases 13 and 14). The
+  block power used for gating (integrated loudness) stays on the 100 ms grid; `$loudness_momentary` and
+  `capture_loudness`'s max momentary use the 10 ms step. Row A5 keeps its cases and tolerance.
+- X3 "bounded" means: no NaN or Inf; the last-second RMS after the impulse is not above the first second's; and the
+  output peak does not exceed the largest gain the device is designed to apply (for the compressor, +24 dB make-up:
+  +24 dBFS on a full-scale impulse) plus 0.1 dB.
+- C1 stays as written for now. The code is fixed first (the unexplained rows investigated as possible bugs, finer
+  effect-parameter updates, longer and smoother bypass and mute fades); any exemption for behaviour that is by design
+  is brought to the owner afterwards as its own amendment.
+
+Amendment 11, 2026-12-13, Tarik's decisions on Task 13 fix round 1 (report sections F1.7 and F1.10):
+- C1 exemptions with a guard. Rows whose cause is by design are exempt from the −80 dBFS mark. Each still has a check,
+  so a real click fails:
+  - Floor-limited rows (the synth's ladder-saturation floor, decision 8; note onsets on retriggered rows) must not
+    exceed their own nothing-moving level, measured in the same run, by more than 1 dB.
+    For note events, "own nothing-moving level" means the same event with nothing moving: for a note-on parameter,
+    the worst nothing-moving render across the values the sweep visits; for a voice steal, the same new note
+    started on a free voice (Tarik, 2026-12-13, after fix round 2).
+  - Sweep rows (the 20 ms level smoothers; pad pitch and delay-time glides; pads_lofi; the EQ shelf p5/p6 sweeps; the
+    three `dsp::Chorus` rows) must not exceed the level recorded on 2026-12-13 by more than 1 dB. The recorded levels
+    live beside the C1 measurement, with this amendment named.
+  - Every other row keeps ≤ −80 dBFS, including the nothing-moving baseline rows. A row that does not move its
+    output is INERT and fails.
+- Fades are raised cosine, ½(1 − cos πt/T), at the lengths the spec already gives (mute 5 ms in 3.1; bypass 10 ms,
+  type change 20 ms and the filter-mode dip in 4 and 3.2). This replaces "linear" in those places.
+- While a parameter glides, effect parameters (EQ coefficients included) update every sample. When nothing moves they
+  update every 32 samples. This replaces the fixed 32-sample step. Idle CPU is unchanged; the optimised-build CPU with
+  many parameters moving at once is measured in Milestone 8.
+- X3: a sustained tone from designed self-oscillation (the synth's ladder at maximum resonance) is allowed. Its
+  last-second RMS must stay within 0.5 dB of the first second's (steady, not growing), and the peak bound still applies.
+- New generator G2S: the G2 440 Hz sine at −6 dBFS in the left channel, silence in the right, fingerprinted like the
+  others. It is used for Delay p5 (ping-pong) in C1.
+
+Amendment 12, 2026-12-13, Tarik's decisions after the Task 13 fix-round-3 review:
+- Sample end (3.1): when a pad voice reaches the end of its sample region before its envelope ends, it fades out over
+  5 ms (the same 5 ms release used for choke and mute, raised cosine per Amendment 11) instead of stopping at once.
+- C1 note-event floor (supersedes Amendment 11's "values the sweep visits"): for a note-on parameter, the floor is the
+  worst nothing-moving render across the values at which a note actually starts during the sweep. The voice-steal
+  floor is unchanged.
+- Ping-pong (3.3.3): switching ping-pong on or off crossfades between each channel's own echo and the crossed echo
+  over 10 ms, raised cosine.
+
 ## Decisions for the owner
 
 Each item is a judgement call made in this draft. Strike through or change any of them

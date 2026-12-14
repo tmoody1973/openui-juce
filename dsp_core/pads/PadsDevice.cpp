@@ -3,7 +3,7 @@ namespace dspcore
     namespace
     {
         constexpr float padsSmoothSeconds = 0.020f;   // spec 3.1 table: level, pan, pitch, cutoff, resonance
-        constexpr float padsMuteSeconds = 0.005f;     // spec 3.1 table: mute
+        constexpr float padsMuteSeconds = 0.005f;     // spec 3.1 table: mute; raised cosine (spec Amendment 11)
         constexpr float padsLofiSeconds = 0.010f;     // spec 5 step 3
         constexpr int padsFirstNote = 36;             // spec 2.2: notes 36-51 are pads 1-16
         constexpr float padsDecayMaxMs = 10000.0f;    // spec 3.1: decay at its maximum plays the whole sample
@@ -237,7 +237,7 @@ namespace dspcore
                     sum.r += f.r;
                 }
 
-            const auto gain = ch.level.getNextValue() * ch.mute.getNextValue() * blockLevel[(size_t) (i - offset)];
+            const auto gain = ch.level.getNextValue() * raisedCosine (ch.mute.getNextValue()) * blockLevel[(size_t) (i - offset)];
             left[i] += sum.l * gain * ch.panL;
 
             if (right != nullptr)

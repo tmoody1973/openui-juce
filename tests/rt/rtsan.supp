@@ -1,0 +1,5 @@
+# Convenience only: NOT the gate. RTSan suppressions can only match a function name anywhere on the stack,
+# so this hides every juce::CriticalSection lock on the audio path, not only the AudioProcessorGraph node
+# callback lock (juce_AudioProcessorGraph.cpp:922/:924) it is meant for. The gate is tests/rt/rtsan_gate.py,
+# which runs unsuppressed and fails on any report at another site.
+call-stack-contains:GenericScopedLock<juce::CriticalSection>

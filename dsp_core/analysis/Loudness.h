@@ -19,11 +19,12 @@ namespace dspcore
         bool pass = false;
     };
 
-    /** Message-thread loudness (spec 3.6, Rec. ITU-R BS.1770-5 eq. 2-5). Fed one value per 100 ms block: the
-        sum over channels of the K-weighted mean square (weights L = R = 1), and that block's true peak.
-        Momentary = last 4 blocks, short-term = last 30 (blocks before the first count as silence). Integrated
-        uses the 400 ms gating blocks (4 sub-blocks, 75 % overlap) since resetCapture(), gated at -70 LUFS
-        absolute and 10 LU below the absolute-gated loudness. */
+    /** Message-thread loudness (spec 3.6 and Amendment 10, Rec. ITU-R BS.1770-5 eq. 2-5). Fed one value per 10 ms
+        sub-block: the sum over channels of the K-weighted mean square (weights L = R = 1), and its true peak.
+        Momentary = the last 40 sub-blocks (400 ms), advancing every 10 ms. Every 10 sub-blocks make one 100 ms
+        block (their mean): short-term = the last 30 blocks, and integrated uses the 400 ms gating blocks (4 blocks,
+        75 % overlap) on that 100 ms grid since resetCapture(), gated at -70 LUFS absolute and 10 LU below the
+        absolute-gated loudness. Values before the reset count as silence. Fixed storage after prepare(). */
     class LoudnessMeter
     {
     public:
@@ -33,9 +34,9 @@ namespace dspcore
         void prepare();
         void resetCapture();
 
-        void addBlock (double channelSumPower, float truePeak);
+        void addSubBlock (double channelSumPower, float truePeak);   // one 10 ms sub-block
 
-        double momentary() const noexcept { return lufs (windowMean (4)); }
+        double momentary() const noexcept;
         double shortTerm() const noexcept { return lufs (windowMean (30)); }
         double integrated() const noexcept { return integratedLufs; }
         double maxTruePeakDb() const noexcept { return peakDb (maxTruePeak); }    // since resetCapture()
@@ -59,8 +60,17 @@ namespace dspcore
         /** Up to five greedy maxima of `values` (oldest first, value n at (n + 1) x 0.1 s) at least 3 s apart. */
         static std::vector<LoudnessPeak> loudestMoments (std::span<const double> values, int64_t firstIndex);
 
+        static constexpr int subBlocksPerBlock = 10, momentarySubBlocks = 40;
+
     private:
+        void addBlock (double channelSumPower, float truePeak);   // one 100 ms block: short-term and gating
         double windowMean (int blocks) const noexcept;
+
+        std::array<double, momentarySubBlocks> recentSub {};   // ring of the last 40 sub-block powers
+        int subPos = 0, subFill = 0;
+        int64_t subBlocksSinceReset = 0;
+        double subSum = 0.0;
+        float subPeak = 0.0f;
 
         std::array<double, 30> recent {};   // ring of the last 30 block powers
         int recentPos = 0;

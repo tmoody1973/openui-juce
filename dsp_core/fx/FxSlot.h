@@ -8,7 +8,8 @@ namespace dspcore
 
         Every engine with a `make` in the table is created and prepared in prepare() (message thread);
         process() only switches between them. Values with no engine use the slot's PassThrough.
-        Control values (type, six p-values, mix, bypass) are read about every 32 samples. */
+        Control values (type, six p-values, mix, bypass) are read every sample while a p-value glides and every
+        32 samples when all are still (spec Amendment 11). */
     class FxSlot : public Device
     {
     public:
@@ -32,8 +33,8 @@ namespace dspcore
         void followTempo (const Clock* clock) noexcept { tempoSource = clock; }
 
     private:
-        /** A linear ramp of exactly `length` samples: sample k (0-based) is from + (to - from)(k + 1)/length,
-            so the last one is exactly `to`. Counted in integers, like the pad and synth envelopes. */
+        /** A raised-cosine fade (FadeShape.h) of exactly `length` samples: sample k (0-based) is
+            from + (to - from) shape((k + 1)/length), so the last one is exactly `to`. Counted in integers. */
         struct Fade
         {
             float value = 0.0f, from = 0.0f, to = 0.0f;
@@ -45,12 +46,14 @@ namespace dspcore
             float next() noexcept DSPCORE_NONBLOCKING;
         };
 
-        static constexpr int controlStep = 32;   // samples between control reads (spec 3.3.1: EQ recomputes every 32)
+        static constexpr int controlStep = 32;   // samples between control reads while no p-value glides
         static constexpr int maxChannels = 2;
 
         FxEngine* engineFor (int type) noexcept DSPCORE_NONBLOCKING;
         void initialiseState() noexcept;
-        void updateControls (int count) noexcept DSPCORE_NONBLOCKING;
+        void updateControls() noexcept DSPCORE_NONBLOCKING;
+        bool paramsGliding() const noexcept DSPCORE_NONBLOCKING;
+        void advanceParams (int count) noexcept DSPCORE_NONBLOCKING;
         void switchType (int type) noexcept DSPCORE_NONBLOCKING;
         void processStep (juce::AudioBuffer<float>& audio, int offset, int count) noexcept DSPCORE_NONBLOCKING;
         void applyType (juce::dsp::AudioBlock<float> wet, juce::dsp::AudioBlock<float> input, int count, bool fading) noexcept DSPCORE_NONBLOCKING;

@@ -137,7 +137,8 @@ target_sources(dsp_tests PRIVATE
     dsp_tests/FxTypeDefaultsTests.cpp
     dsp_tests/FxTempoTests.cpp
     dsp_tests/MidiRouterTests.cpp
-    dsp_tests/EngineTests.cpp)
+    dsp_tests/EngineTests.cpp
+    dsp_tests/EngineThreadTests.cpp)
 target_link_libraries(dsp_tests
     PRIVATE
         dsp_core
@@ -177,6 +178,10 @@ juce_add_console_app(dsp_render PRODUCT_NAME dsp_render)
 target_compile_definitions(dsp_render PRIVATE JUCE_STANDALONE_APPLICATION=1)
 target_sources(dsp_render PRIVATE dsp/render/RenderMain.cpp dsp/render/Scenario.cpp)
 target_include_directories(dsp_render PRIVATE ${CMAKE_SOURCE_DIR})
+if(APPLE)   # heap events inside process(), for the G10 allocation row (dsp_alloc_g10); macOS counter only
+    target_sources(dsp_render PRIVATE dsp_tests/AllocCounter.cpp)
+    target_compile_definitions(dsp_render PRIVATE DSP_RENDER_COUNTS_ALLOCATIONS=1)
+endif()
 target_link_libraries(dsp_render
     PRIVATE
         dsp_core
@@ -188,10 +193,52 @@ target_link_libraries(dsp_render
 # Measurement tests. Each task appends its spec test IDs to DSP_MEASURE_IDS.
 # The venv is created once by hand (tests/dsp/README.md); without it a test is SKIPPED (77).
 set(DSP_PYTHON "${CMAKE_BINARY_DIR}/dsp-venv/bin/python" CACHE FILEPATH "Python with NumPy for the DSP measurements")
-set(DSP_MEASURE_IDS RUN0 RUN1 RUN_BLOCKED P10 P11 P12 P1 P2 P3 P4 P5 P6 P7 P8 P9 P13 S1 S2 S3 S4 S5 S6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 E14 E15 E16 Q1 Q2 Q3 Q4 M1 M2 M3 M4 A1 A2 A3 A4 A5 A6)
+set(DSP_MEASURE_IDS RUN0 RUN1 RUN_BLOCKED P10 P11 P12 P1 P2 P3 P4 P5 P6 P7 P8 P9 P13 S1 S2 S3 S4 S5 S6 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 E11 E12 E13 E14 E15 E16 Q1 Q2 Q3 Q4 M1 M2 M3 M4 A1 A2 A3 A4 A5 A6 X1 X2 X3 C1 R2)
 foreach(id IN LISTS DSP_MEASURE_IDS)
     add_test(NAME dsp_measure_${id}
         COMMAND sh -c "test -x \"$0\" || exit 77; exec \"$0\" \"$@\"" "${DSP_PYTHON}"
             "${CMAKE_SOURCE_DIR}/tests/dsp/run.py" ${id} --render $<TARGET_FILE:dsp_render>)
     set_tests_properties(dsp_measure_${id} PROPERTIES LABELS dsp_measure SKIP_RETURN_CODE 77)
 endforeach()
+
+# A5 reads the EBU loudness test set from the folder named by SIXTEEN_EBU_DIR in the environment ctest runs in;
+# ctest passes its environment to the test, so nothing is set here (never a path in the repo or the build).
+# Unset or incomplete: the row reports BLOCKED and the test is skipped (77).
+
+# The allocation row over the whole engine (spec 6, Task 13): G10 rendered with every device active, heap events
+# inside process() counted by dsp_render. Same label as dsp_alloc; skipped (77) where the counter does not exist.
+add_test(NAME dsp_alloc_g10
+    COMMAND sh -c "test -x \"$0\" || exit 77; exec \"$0\" \"$@\"" "${DSP_PYTHON}"
+        "${CMAKE_SOURCE_DIR}/tests/dsp/run.py" ALLOC_G10 --render $<TARGET_FILE:dsp_render>)
+set_tests_properties(dsp_alloc_g10 PROPERTIES LABELS dsp_rt SKIP_RETURN_CODE 77)
+
+# The RealtimeSanitizer gate (tests/rt/rtsan_gate.py): only in a -fsanitize=realtime build. Unsuppressed; every
+# report must be the AudioProcessorGraph node callback lock (juce_AudioProcessorGraph.cpp:922/:924).
+if(CMAKE_CXX_FLAGS MATCHES "sanitize=realtime")
+    add_test(NAME dsp_rtsan_gate
+        COMMAND "${DSP_PYTHON}" "${CMAKE_SOURCE_DIR}/tests/rt/rtsan_gate.py"
+            $<TARGET_FILE:dsp_tests> $<TARGET_FILE:dsp_render>)
+    set_tests_properties(dsp_rtsan_gate PROPERTIES LABELS dsp_rt)
+endif()
+
+# Row R2 through the product (Task 13 fix round 1): SixteenProcessor's own save and restore (apvts.replaceState),
+# built from the plugin's sources as the instrument. No window is opened: the editor is never created.
+juce_add_console_app(sixteen_state_tests PRODUCT_NAME sixteen_state_tests)
+target_compile_definitions(sixteen_state_tests PRIVATE
+    JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JucePlugin_IsSynth=1 JucePlugin_Name="Sixteen")
+target_sources(sixteen_state_tests PRIVATE
+    dsp_tests/Main.cpp
+    sixteen_tests/SixteenStateTests.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp)
+target_link_libraries(sixteen_state_tests
+    PRIVATE
+        dsp_core
+        SixteenKit
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+add_test(NAME sixteen_state_tests COMMAND sixteen_state_tests)
+set_tests_properties(sixteen_state_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")

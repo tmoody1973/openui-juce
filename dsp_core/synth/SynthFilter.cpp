@@ -63,7 +63,7 @@ namespace dspcore
             else if (dipPos > 0)
                 --dipPos;                                        // fading in
 
-            const auto gain = level.getNextValue() * (1.0f - (float) ((double) dipPos / (double) dipLength));
+            const auto gain = level.getNextValue() * (1.0f - raisedCosine ((float) ((double) dipPos / (double) dipLength)));
 
             for (int c = 0; c < audio.getNumChannels(); ++c)
                 audio.getWritePointer (c)[i] *= gain;

@@ -24,7 +24,7 @@ namespace dspcore
         if (position < length)
         {
             ++position;
-            value = position == length ? to : from + (to - from) * (float) ((double) position / (double) length);
+            value = position == length ? to : from + (to - from) * raisedCosine ((float) ((double) position / (double) length));
         }
 
         return value;
@@ -142,7 +142,8 @@ namespace dspcore
         typeFade.retarget (1.0f, typeSamples);
     }
 
-    void FxSlot::updateControls (int count) noexcept DSPCORE_NONBLOCKING
+    /** Reads every control at the start of a step: type, p-value targets, mix and bypass. */
+    void FxSlot::updateControls() noexcept DSPCORE_NONBLOCKING
     {
         const auto wanted = refs.type->get();
 
@@ -150,12 +151,7 @@ namespace dspcore
             switchType (wanted);
 
         for (size_t i = 0; i < smoothed.size(); ++i)
-        {
             smoothed[i].setTargetValue (refs.p[i]->get());
-            params[i] = smoothed[i].skip (count);
-        }
-
-        current->setParams (params, tempo);
 
         const auto mix = juce::jlimit (0.0f, 100.0f, refs.mix->get()) / 100.0f;
 
@@ -174,7 +170,23 @@ namespace dspcore
         }
     }
 
-    /** wet holds the current engine's output; while a type change fades, blend in the old engine's. */
+    bool FxSlot::paramsGliding() const noexcept DSPCORE_NONBLOCKING
+    {
+        return std::any_of (smoothed.begin(), smoothed.end(), [] (const auto& s) { return s.isSmoothing(); });
+    }
+
+    /** The engine gets its p-values once per step: every sample while one glides (spec 1: per-sample grain;
+        spec Amendment 11), every controlStep samples while all are still. */
+    void FxSlot::advanceParams (int count) noexcept DSPCORE_NONBLOCKING
+    {
+        for (size_t i = 0; i < smoothed.size(); ++i)
+            params[i] = smoothed[i].skip (count);
+
+        current->setParams (params, tempo);
+    }
+
+    /** wet holds the current engine's output from an input that faded in with the same gains, so a freshly
+        reset engine never sees a step (a delay or reverb would keep it). Here the old engine fades out. */
     void FxSlot::applyType (juce::dsp::AudioBlock<float> wet, juce::dsp::AudioBlock<float> input, int count, bool fading) noexcept DSPCORE_NONBLOCKING
     {
         if (! fading)
@@ -190,7 +202,7 @@ namespace dspcore
             const auto* o = old.getChannelPointer (ch);
 
             for (int i = 0; i < count; ++i)
-                w[i] = o[i] * (1.0f - typeGains[(size_t) i]) + w[i] * typeGains[(size_t) i];
+                w[i] += o[i] * (1.0f - typeGains[(size_t) i]);
         }
 
     }
@@ -246,7 +258,7 @@ namespace dspcore
         const auto channels = (size_t) juce::jmin (audio.getNumChannels(), maxChannels);
         auto in = juce::dsp::AudioBlock<float> (audio).getSubsetChannelBlock (0, channels).getSubBlock ((size_t) offset, (size_t) count);
 
-        updateControls (count);
+        advanceParams (count);
 
         const auto fading = typeFade.active();
 
@@ -259,6 +271,10 @@ namespace dspcore
 
         auto wet = juce::dsp::AudioBlock<float> (wetBuffer).getSubsetChannelBlock (0, channels).getSubBlock (0, (size_t) count);
         wet.copyFrom (in);
+
+        for (size_t ch = 0; fading && ch < channels; ++ch)
+            juce::FloatVectorOperations::multiply (wet.getChannelPointer (ch), typeGains.data(), count);
+
         current->process (wet);
         applyType (wet, in, count, fading);
         mixer->mixWetSamples (wet);
@@ -282,7 +298,9 @@ namespace dspcore
 
         for (int offset = 0; offset < total;)
         {
-            const auto count = juce::jmin (controlStep, capacity, total - offset);
+            updateControls();
+            const auto step = paramsGliding() ? 1 : controlStep;
+            const auto count = juce::jmin (step, capacity, total - offset);
             processStep (audio, offset, count);
             offset += count;
         }

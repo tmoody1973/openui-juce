@@ -20,7 +20,7 @@ namespace dspcore
         toneHz = -1.0f;
     }
 
-    void DriveEngine::reset() noexcept
+    void DriveEngine::reset() noexcept DSPCORE_NONBLOCKING
     {
         if (oversampling == nullptr)   // not prepared yet: nothing to clear
             return;

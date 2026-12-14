@@ -14,15 +14,16 @@ namespace dspcore
         virtual ~FxEngine() = default;
 
         virtual void prepare (const juce::dsp::ProcessSpec&) = 0;
-        virtual void reset() noexcept = 0;
+        virtual void reset() noexcept DSPCORE_NONBLOCKING = 0;
 
-        /** The slot's six smoothed values, normalised 0..1, and the tempo. Called about every 32 samples. */
+        /** The slot's six smoothed values, normalised 0..1, and the tempo. Called every sample while any value glides,
+            every 32 samples when all are still (spec Amendment 11). */
         virtual void setParams (const std::array<float, numFxParams>& p01, double bpm) noexcept DSPCORE_NONBLOCKING = 0;
 
         /** In place. The wet signal only; the slot mixes the dry back in. */
         virtual void process (juce::dsp::AudioBlock<float> block) noexcept DSPCORE_NONBLOCKING = 0;
 
         /** Samples of delay this engine adds. Fixed once prepare() has run. */
-        virtual int latencySamples() const noexcept { return 0; }
+        virtual int latencySamples() const noexcept DSPCORE_NONBLOCKING { return 0; }
     };
 }

@@ -2,7 +2,7 @@ namespace dspcore
 {
     namespace
     {
-        constexpr double tapBlockSeconds = 0.100;   // spec 3.6: block power and true peak every 100 ms
+        constexpr double tapBlockSeconds = 0.010;   // Amendment 10: sub-block power and true peak every 10 ms
         constexpr double tapMonoSeconds = 0.5;      // mono FIFO capacity between reads
     }
 
@@ -41,14 +41,14 @@ namespace dspcore
 
     void AnalysisTap::finishBlock() noexcept DSPCORE_NONBLOCKING
     {
-        const auto record = BlockRecord { (blockSquares[0] + blockSquares[1]) / blockLength, blockTruePeak };
+        const auto record = BlockRecord { (blockSquares[0] + blockSquares[1]) / blockLength, blockTruePeak, audioEpoch };
         records.write (1, [&] (int) { return record; });
         blockSquares = {};
         blockTruePeak = 0.0f;
         blockFill = 0;
     }
 
-    /** `count` samples that do not cross a 100 ms block boundary. */
+    /** `count` samples that do not cross a 10 ms sub-block boundary. */
     void AnalysisTap::pushSegment (const juce::AudioBuffer<float>& audio, int offset, int count, int channels) noexcept DSPCORE_NONBLOCKING
     {
         for (int ch = 0; ch < channels; ++ch)
@@ -87,6 +87,7 @@ namespace dspcore
 
     void AnalysisTap::push (const juce::AudioBuffer<float>& audio) noexcept DSPCORE_NONBLOCKING
     {
+        followReset();
         const auto channels = juce::jmin (2, audio.getNumChannels());
         const auto total = audio.getNumSamples();
 
@@ -107,13 +108,41 @@ namespace dspcore
         samplesPushed.fetch_add (total, std::memory_order_release);
     }
 
+    void AnalysisTap::resetCapture()
+    {
+        resetEpoch.fetch_add (1, std::memory_order_release);
+        loudness.resetCapture();
+    }
+
+    /** Audio side, start of push(): after a resetCapture() the half-built 10 ms sub-block and the filter states hold
+        audio from before it; drop them. Records from earlier pushes are dropped by read() (their epoch is old). */
+    void AnalysisTap::followReset() noexcept DSPCORE_NONBLOCKING
+    {
+        const auto epoch = resetEpoch.load (std::memory_order_acquire);
+
+        if (epoch == audioEpoch)
+            return;
+
+        audioEpoch = epoch;
+        blockSquares = {};
+        blockTruePeak = 0.0f;
+        blockFill = 0;
+        kWeighting.reset();
+        truePeak.reset();   // clears the oversampler's buffers and filters, no allocation (juce_Oversampling.cpp:696-705)
+    }
+
     AnalysisReadout AnalysisTap::read()
     {
         const auto now = samplesPushed.load (std::memory_order_acquire);
         const auto elapsed = (double) (now - samplesAtLastRead) / fs;
         samplesAtLastRead = now;
 
-        records.drain ([this] (const BlockRecord& r) { loudness.addBlock (r.power, r.truePeak); });
+        const auto epoch = resetEpoch.load (std::memory_order_acquire);
+        records.drain ([this, epoch] (const BlockRecord& r)
+        {
+            if (r.epoch == epoch)   // older records hold audio from before a resetCapture()
+                loudness.addSubBlock (r.power, r.truePeak);
+        });
         mono.drain ([this] (float x) { spectrum.push (x); });
 
         AnalysisReadout out;

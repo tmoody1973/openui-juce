@@ -127,3 +127,12 @@ MEASUREMENTS.update(MASTER_MEASUREMENTS)
 
 from lib.analysis_measure import ANALYSIS_MEASUREMENTS  # noqa: E402
 MEASUREMENTS.update(ANALYSIS_MEASUREMENTS)
+
+from lib.loudness_measure import LOUDNESS_MEASUREMENTS  # noqa: E402
+MEASUREMENTS.update(LOUDNESS_MEASUREMENTS)
+
+from lib.cross_measure import CROSS_MEASUREMENTS  # noqa: E402
+MEASUREMENTS.update(CROSS_MEASUREMENTS)
+
+from lib.click_measure import CLICK_MEASUREMENTS  # noqa: E402
+MEASUREMENTS.update(CLICK_MEASUREMENTS)

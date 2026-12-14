@@ -13,6 +13,8 @@ namespace dspcore
         virtual ~PadSource() = default;
         virtual StereoFrame next() noexcept DSPCORE_NONBLOCKING = 0;
         virtual bool finished() const noexcept DSPCORE_NONBLOCKING = 0;
+        /** Output samples left before the source runs out, at its current rate (the sample-end fade). */
+        virtual double remaining() const noexcept DSPCORE_NONBLOCKING = 0;
     };
 
     /** Reads a SampleBuffer forwards with 4-point 3rd-order Hermite interpolation. The read direction
@@ -28,6 +30,7 @@ namespace dspcore
 
         StereoFrame next() noexcept DSPCORE_NONBLOCKING override;
         bool finished() const noexcept DSPCORE_NONBLOCKING override;
+        double remaining() const noexcept DSPCORE_NONBLOCKING override;
 
     private:
         const SampleBuffer* buf = nullptr;
@@ -54,7 +57,7 @@ namespace dspcore
     class PadVoice
     {
     public:
-        static constexpr double releaseSeconds = 0.005;   // choke and mute release (spec 3.1)
+        static constexpr double releaseSeconds = 0.005;   // choke and mute release; also the sample-end fade (spec 3.1, Amendment 12)
         static constexpr float stealFadeSeconds = 0.003f; // spec 3.1: third hit
 
         void prepare (double sampleRate, int maxBlock, SampleStore& store, int readerIndex);
@@ -87,6 +90,7 @@ namespace dspcore
         double fs = 48000.0, fileRatio = 1.0;
         int readerIndex = 0;
         int fadeSteps = 144;
+        double endFadeSamples = 240.0;   // releaseSeconds x fs
         float velocityGain = 1.0f, fadeGain = 1.0f, cutoffCeiling = 21600.0f;
         int fadeCounter = 0;
         bool isActive = false, isFading = false, isReleasing = false, heardEnvelope = false;

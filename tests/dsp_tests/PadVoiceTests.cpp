@@ -101,6 +101,46 @@ struct PadVoiceTests final : public juce::UnitTest
         sampleSwap();
         choke();
         reclamationWhileStopped();
+        sampleEndFade();
+    }
+
+    /** Spec Amendment 12: a voice that reaches the end of its sample before its envelope ends fades out over the
+        last 5 ms (240 samples at 48 kHz), raised cosine, instead of stopping at full level. G7's 440 Hz sine at
+        -6 dBFS (10 s), started at 98.7 %: the pad plays the last 130 ms and the file ends mid-cycle. */
+    void sampleEndFade()
+    {
+        beginTest ("sample end: the last 5 ms fade out with a raised cosine, no step at the end (Amendment 12)");
+        {
+            PadVoiceRig rig;
+            const auto amp = std::pow (10.0, -6.0 / 20.0);
+            rig.load (0, padVoiceWav ((int) (10 * padVoiceFs), padVoiceFs, [amp] (int i)
+                                      { return (float) (amp * std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * i / padVoiceFs)); }));
+            rig.set (rig.refs.pad[0].start, 98.7f);
+            rig.device->trigger (0, 127);
+            const auto y = rig.run (12000);
+
+            int end = 0;   // one past the last sample the voice wrote
+            for (int i = 0; i < (int) y.size(); ++i)
+                if (y[(size_t) i] != 0.0f)
+                    end = i + 1;
+
+            auto peak = [&y] (int from, int to)
+            {
+                float m = 0.0f;
+                for (int i = juce::jmax (0, from); i < to; ++i)
+                    m = juce::jmax (m, std::abs (y[(size_t) i]));
+                return m;
+            };
+
+            const auto fadeLen = (int) std::lround (dspcore::PadVoice::releaseSeconds * padVoiceFs);   // 240
+            const auto full = peak (end - 3 * fadeLen, end - 2 * fadeLen);
+            expect (end > 4 * fadeLen && end < 7000, "the voice played the sample's last 130 ms, then stopped");
+            expect (full > 0.1f, "full level before the fade");
+            expectWithinAbsoluteError (peak (end - 2 * fadeLen, end - fadeLen) / full, 1.0f, 0.02f);   // fade not started
+            expectLessThan (std::abs (y[(size_t) end - 1]) / full, 1.0e-3f);                         // ends at ~0, no step
+            expectLessThan (peak (end - fadeLen / 10, end) / full, 0.03f);   // raised cosine: last 10 % below 2.5 %
+            expectGreaterThan (peak (end - fadeLen / 2 - 20, end - fadeLen / 2 + 20) / full, 0.4f);   // ~50 % at mid-fade
+        }
     }
 
     void velocity()

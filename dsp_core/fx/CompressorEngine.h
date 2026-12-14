@@ -8,7 +8,8 @@ namespace dspcore
     class CompressorEngine final : public FxEngine
     {
     public:
-        /** The make-up gain glides over one 32-sample control step, so a p5 move has no steps
+        /** The make-up gain ramps over 32 samples between updates (every sample while p5 glides, every 32 when
+            still; spec Amendment 11), so a p5 move has no steps
             (setRampDurationSeconds, juce_Gain.h:63-70, only re-snaps a SmoothedValue: juce_Gain.h:90-94,
             juce_SmoothedValue.h:268-281; no allocation). */
         void prepare (const juce::dsp::ProcessSpec& spec) override
@@ -19,7 +20,7 @@ namespace dspcore
             fresh = true;
         }
 
-        void reset() noexcept override
+        void reset() noexcept DSPCORE_NONBLOCKING override
         {
             compressor.reset();   // fills the detector state (juce_BallisticsFilter.cpp, reset)
             makeUp.reset();

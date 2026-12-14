@@ -107,6 +107,31 @@ public:
 
         expectNone ("(d) ten 4096-sample host blocks into an engine prepared for 512", rig.run (std::vector<int> (10, 4096)));
         expectNone ("(e) random again after the big blocks", rig.run (allocRandomSizes (100, 78)));
+
+        // Parked 3b: FxSlot::reset() -> initialiseState() -> DryWetMixer::reset(), which resizes its buffer
+        // (juce_DryWetMixer.cpp:96-104). After prepare() the size is already right, so nothing is allocated.
+        // reset() runs on the message thread only (Device::reset; DeviceNode does not forward AudioProcessor::reset),
+        // so it carries no DSPCORE_NONBLOCKING; this checks it would be safe anyway.
+        dspcore::FxSlot slot (rig.refs.fx[0]);
+        slot.prepare (allocTestFs, 512);
+        alloccounter::begin();
+        slot.reset();
+        const auto slotCount = alloccounter::end();   // read before the message String is built
+        expectNone ("(f) FxSlot::reset() after prepare()", slotCount);
+
+        // FxEngine::reset() is on the audio path: FxSlot::switchType resets the incoming engine (FxSlot.cpp:133).
+        const std::array<float, dspcore::numFxParams> params { 0.3f, 0.6f, 0.2f, 0.8f, 0.5f, 0.4f };
+
+        for (const auto& row : dspcore::fxKindTable)
+        {
+            auto engine = row.make();
+            engine->prepare ({ allocTestFs, 512, 2 });
+            alloccounter::begin();
+            engine->reset();
+            engine->setParams (params, 120.0);   // a fresh engine applies at once: Reverb prepare()s again here
+            const auto engineCount = alloccounter::end();
+            expectNone ("(g) " + juce::String (row.name) + " engine reset() + setParams() after prepare()", engineCount);
+        }
     }
 
 private:

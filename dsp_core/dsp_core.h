@@ -33,6 +33,7 @@
 #include "Nonblocking.h"
 #include "Device.h"
 #include "common/LinearEnvelope.h"
+#include "common/FadeShape.h"
 #include "params/ParamIds.h"
 #include "params/Parameters.h"
 #include "fx/FxEngine.h"

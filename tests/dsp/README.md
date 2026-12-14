@@ -25,3 +25,20 @@ every block, as the UI timer would, and writes them into the report's `meters`: 
 `meter_rms_l/r`, `loudness_momentary/shortterm/integrated` and `true_peak` (null for silence), `spectrum`
 (64 bands)), `kweighting` (the K-weighting the tap uses at this rate) and `kweighting_derived` (the
 bilinear-transform path at any rate, for A3).
+
+## RealtimeSanitizer gate (`tests/rt/`)
+
+Configure a build with LLVM clang (Apple clang has no RTSan) and `-fsanitize=realtime`, build `dsp_tests` and
+`dsp_render`, then run the gate (registered as ctest `dsp_rtsan_gate` in that build only):
+
+    cmake -S . -B build/rtsan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+      -DCMAKE_C_COMPILER=$(brew --prefix llvm)/bin/clang -DCMAKE_CXX_COMPILER=$(brew --prefix llvm)/bin/clang++ \
+      -DCMAKE_CXX_FLAGS=-fsanitize=realtime -DDSP_PYTHON=$PWD/build/dev/dsp-venv/bin/python
+    cmake --build build/rtsan -j4 --target dsp_tests dsp_render
+    ctest --test-dir build/rtsan -R dsp_rtsan_gate -V
+
+The gate runs both programs with no suppressions (`RTSAN_OPTIONS=halt_on_error=false:print_stats_on_exit=true`)
+and passes only if every unique report is the AudioProcessorGraph node callback lock
+(`juce_AudioProcessorGraph.cpp:922` lock, `:924` unlock, reached through `juce::CriticalSection` and
+`GenericScopedLock` frames only). Any other site fails it. `tests/rt/rtsan.supp` is a convenience for reading
+other output: it hides every `CriticalSection` lock, so it is never the gate.

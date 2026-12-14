@@ -9,7 +9,7 @@ namespace dspcore
     {
     public:
         void prepare (const juce::dsp::ProcessSpec&) override;
-        void reset() noexcept override;
+        void reset() noexcept DSPCORE_NONBLOCKING override;
         void setParams (const std::array<float, numFxParams>& p01, double bpm) noexcept DSPCORE_NONBLOCKING override;
         void process (juce::dsp::AudioBlock<float> block) noexcept DSPCORE_NONBLOCKING override;
 
@@ -24,6 +24,9 @@ namespace dspcore
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> delaySamples;
         double fs = 48000.0;
         float feedback = 0.0f, dampingHz = -1.0f;
+        int dampingFade = 480;   // both 10 ms fades below, in samples
+        int dampingPos = 0;      // the damping filter's share of the loop: 0 (out) ... dampingFade (in)
+        int crossPos = 0;        // the crossed echo's share of the feedback (ping-pong): 0 ... dampingFade
         bool dampingOn = false, pingPong = false, fresh = true;   // fresh: the next setParams jumps, no glide
     };
 }

@@ -24,7 +24,7 @@ namespace dspcore
         static KWeightingCoefficients derive (double sampleRate) noexcept;
 
         void prepare (const KWeightingCoefficients& c) noexcept { coeffs = c; reset(); }
-        void reset() noexcept { state = {}; }
+        void reset() noexcept DSPCORE_NONBLOCKING { state = {}; }
 
         /** Filters one sample of `channel` (0 or 1) through both stages, in double. */
         double process (int channel, double x) noexcept DSPCORE_NONBLOCKING;

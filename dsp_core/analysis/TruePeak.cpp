@@ -13,7 +13,7 @@ namespace dspcore
         reset();
     }
 
-    void TruePeak::reset() noexcept
+    void TruePeak::reset() noexcept DSPCORE_NONBLOCKING
     {
         if (oversampler != nullptr)
             oversampler->reset();                                                                                  // juce_Oversampling.h:135

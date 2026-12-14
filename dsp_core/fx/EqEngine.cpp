@@ -25,7 +25,7 @@ namespace dspcore
         fresh = true;
     }
 
-    void EqEngine::reset() noexcept
+    void EqEngine::reset() noexcept DSPCORE_NONBLOCKING
     {
         for (auto& channel : filters)
             for (auto& f : channel)

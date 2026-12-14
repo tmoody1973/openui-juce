@@ -8,6 +8,13 @@ namespace
     /** The power whose loudness is `lufs` (inverse of BS.1770-5 eq. 2 with one channel). */
     double analysisTestPower (double lufs) { return std::pow (10.0, (lufs + 0.691) / 10.0); }
 
+    /** One 100 ms block fed as its ten 10 ms sub-blocks (Amendment 10). */
+    void analysisTestBlock (dspcore::LoudnessMeter& meter, double power, float truePeak)
+    {
+        for (int i = 0; i < dspcore::LoudnessMeter::subBlocksPerBlock; ++i)
+            meter.addSubBlock (power, truePeak);
+    }
+
     /** Pushes a stereo signal (same on both channels) through the tap in 512-sample blocks, reading after each. */
     dspcore::AnalysisReadout analysisTestRun (dspcore::AnalysisTap& tap, const std::vector<float>& x)
     {
@@ -51,8 +58,11 @@ public:
         testAbsoluteGate();
         testRelativeGate();
         testTapLoudness();
+        testMomentaryTenMillisecondStep();
+        testAbsoluteGateFloorsRelativeGate();
         testResetCapture();
         testResetCaptureClearsBlockTruePeak();
+        testTapResetDropsQueuedBlocks();
         testSuggestedGain();
         testLoudestMoments();
         testTruePeak();
@@ -153,6 +163,35 @@ private:
         expectWithinAbsoluteError (r.integrated, -25.804295, 0.01);
     }
 
+    void testMomentaryTenMillisecondStep()
+    {
+        beginTest ("momentary on a 10 ms step (Amendment 10): a 400 ms tone 40 ms off the 100 ms grid reads its full level");
+
+        // 1.04 s of silence, 400 ms of 997 Hz at -20 dBFS, 1 s of silence. The tone fills one 400 ms window that
+        // starts on a 10 ms step, so max momentary = -20 LUFS (+0.000014, testTapLoudness). On the 100 ms grid no
+        // window holds it whole: best 360 of 400 ms = -20 + 10 log10(0.9) = -20.46. Tolerance 0.1 LU, as row A5.
+        dspcore::AnalysisTap tap;
+        tap.prepare (48000.0, 512);
+        std::vector<float> x ((size_t) 49920, 0.0f);
+        analysisTestSine (x, -20.0, 0.4);
+        x.resize (x.size() + 48000, 0.0f);
+
+        analysisTestRun (tap, x);
+        expectWithinAbsoluteError (tap.capture (dspcore::Standard::ebuR128).maxMomentary, -20.0, 0.1);
+    }
+
+    void testAbsoluteGateFloorsRelativeGate()
+    {
+        beginTest ("integrated: when Gamma_r < -70 the second stage still gates at -70 (jmax of the two gates)");
+
+        // 10 blocks at -65 and 10 at -72 LUFS. Stage 1 keeps the -65 blocks: Gamma_r = -75. Gating at -75 alone
+        // would let the -72 blocks back in: mean power (1 + 10^-0.7) / 2 relative to -65 LUFS = -67.2202 LUFS.
+        // Gating at max(-70, -75) = -70 keeps only the -65 blocks: I = -65.0.
+        std::vector<double> blocks (10, analysisTestPower (-65.0));
+        blocks.insert (blocks.end(), 10, analysisTestPower (-72.0));
+        expectWithinAbsoluteError (LoudnessMeter::gatedLoudness (blocks), -65.0, 1e-9);
+    }
+
     void testResetCapture()
     {
         beginTest ("resetCapture: loud audio, reset, quiet audio -> the capture shows only the quiet level");
@@ -161,12 +200,12 @@ private:
         meter.prepare();
 
         for (int i = 0; i < 30; ++i)
-            meter.addBlock (analysisTestPower (-10.0), 1.0f);
+            analysisTestBlock (meter, analysisTestPower (-10.0), 1.0f);
 
         meter.resetCapture();
 
         for (int i = 0; i < 35; ++i)
-            meter.addBlock (analysisTestPower (-40.0), 0.01f);
+            analysisTestBlock (meter, analysisTestPower (-40.0), 0.01f);
 
         const auto r = meter.capture (dspcore::Standard::ebuR128);
         expectWithinAbsoluteError (r.integrated, -40.0, 1e-9);
@@ -185,11 +224,45 @@ private:
 
         LoudnessMeter meter;
         meter.prepare();
-        meter.addBlock (analysisTestPower (-10.0), 0.9f);
+        analysisTestBlock (meter, analysisTestPower (-10.0), 0.9f);
         expectWithinAbsoluteError (meter.blockTruePeakDb(), 20.0 * std::log10 (0.9), 1e-6);
 
         meter.resetCapture();
         expect (std::isinf (meter.blockTruePeakDb()) && meter.blockTruePeakDb() < 0.0, "-inf after reset");
+    }
+
+    void testTapResetDropsQueuedBlocks()
+    {
+        beginTest ("resetCapture through the tap: queued sub-blocks and the half-built one before the reset are dropped");
+
+        dspcore::AnalysisTap tap;
+        tap.prepare (48000.0, 512);
+        std::vector<float> loud;
+        // 2.055 s = 205 whole 10 ms sub-blocks, queued (no read() in between), plus half a sub-block (240 samples)
+        // still being built when the reset comes: the partial-block path of followReset().
+        analysisTestSine (loud, -6.0, 2.055);
+
+        for (size_t pos = 0; pos < loud.size(); pos += 512)
+        {
+            const auto n = (int) std::min<size_t> (512, loud.size() - pos);
+            juce::AudioBuffer<float> buf (2, n);
+
+            for (int ch = 0; ch < 2; ++ch)
+                buf.copyFrom (ch, 0, loud.data() + pos, n);
+
+            tap.push (buf);
+        }
+
+        tap.resetCapture();
+        std::vector<float> quiet;
+        analysisTestSine (quiet, -36.0, 3.0);
+        const auto r = analysisTestRun (tap, quiet);
+        const auto c = tap.capture (dspcore::Standard::ebuR128);
+
+        // The quiet sine runs 3 s, so S covers only it; I agrees with S unless a loud queued block leaked in.
+        expectWithinAbsoluteError (r.integrated, r.shortTerm, 0.05);
+        expectLessThan (c.maxMomentary, -30.0);
+        expectLessThan (c.maxTruePeakDb, -30.0);
     }
 
     void testSuggestedGain()

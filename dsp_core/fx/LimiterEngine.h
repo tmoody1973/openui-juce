@@ -15,7 +15,7 @@ namespace dspcore
             threshold = release = -1.0f;
         }
 
-        void reset() noexcept override
+        void reset() noexcept DSPCORE_NONBLOCKING override
         {
             limiter.reset();   // compressor state and make-up snap (juce_Limiter.cpp:70-76)
         }

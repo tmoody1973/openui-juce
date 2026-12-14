@@ -59,6 +59,11 @@ namespace dspcore
     {
         recent.fill (0.0);   // blocks before the reset count as silence, so M and S restart with the capture
         recentPos = 0;
+        recentSub.fill (0.0);
+        subPos = subFill = 0;
+        subBlocksSinceReset = 0;
+        subSum = 0.0;
+        subPeak = 0.0f;
         blocksSinceReset = 0;
         gating.clear();
         integratedLufs = maxMomentaryLufs = maxShortTermLufs = loudSilence;
@@ -77,6 +82,37 @@ namespace dspcore
     }
 
 
+    double LoudnessMeter::momentary() const noexcept
+    {
+        double sum = 0.0;
+
+        for (auto p : recentSub)
+            sum += p;
+
+        return lufs (sum / momentarySubBlocks);
+    }
+
+    /** Amendment 10: M moves every 10 ms; every 10th sub-block closes a 100 ms block for S and the gating. */
+    void LoudnessMeter::addSubBlock (double channelSumPower, float truePeak)
+    {
+        recentSub[(size_t) subPos] = channelSumPower;
+        subPos = (subPos + 1) % momentarySubBlocks;
+
+        if (++subBlocksSinceReset >= momentarySubBlocks)   // a whole 400 ms since the reset
+            maxMomentaryLufs = juce::jmax (maxMomentaryLufs, momentary());
+
+        subSum += channelSumPower;
+        subPeak = juce::jmax (subPeak, truePeak);
+
+        if (++subFill < subBlocksPerBlock)
+            return;
+
+        addBlock (subSum / subBlocksPerBlock, subPeak);
+        subSum = 0.0;
+        subPeak = 0.0f;
+        subFill = 0;
+    }
+
     void LoudnessMeter::addBlock (double channelSumPower, float truePeak)
     {
         recent[(size_t) recentPos] = channelSumPower;
@@ -92,7 +128,6 @@ namespace dspcore
         if (blocksSinceReset < 4)   // the first gating block needs 4 sub-blocks since the reset
             return;
 
-        maxMomentaryLufs = juce::jmax (maxMomentaryLufs, momentary());
         gating.push_back (windowMean (4));
         integratedLufs = gatedLoudness (gating);   // ponytail: O(blocks) per 100 ms; a histogram if hours matter
     }

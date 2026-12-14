@@ -15,7 +15,7 @@ namespace dspcore
             fresh = true;
         }
 
-        void reset() noexcept override
+        void reset() noexcept DSPCORE_NONBLOCKING override
         {
             phaser.reset();
             fresh = true;

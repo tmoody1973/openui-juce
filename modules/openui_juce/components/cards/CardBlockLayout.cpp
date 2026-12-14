@@ -1,0 +1,567 @@
+#include "CardBlockLayout.h"
+#include "../IconSet.h"
+#include "../Shared.h"
+
+#include <cmath>
+
+// CardBlockLayout (Task 3.5; research sections 24 and 25): the grid or strip that lays out a card block's items, the row
+// configuration, the item context a click adds to the block's action, and the clickable card the items derive from.
+//
+// Grid: rows from rowConfiguration; under 768 px of the block's OWN width two columns (an odd last card spans both), under 480 px one
+// column (`responsive: false` keeps the configuration). Every card in a row is as tall as the tallest, and the gap applies to both axes.
+// Carousel (Overview only): fixed-width cards in a row inside a Viewport, 4 px above and below, 48 px edge fades where more is hidden.
+// ponytail: the fade is a gradient from the panel ground painted over the strip (JUCE has no mask-image); a card that is not
+// on the plain ground shows the edge. The hover scale and shadow of the reference are skipped.
+
+namespace openui::render::cards
+{
+    //==========================================================================
+    std::vector<int> rowConfiguration (int count, int maxPerRow)
+    {
+        if (count <= 0)
+            return {};
+
+        if (count == 1)   // the n % 3 == 1 formula below would count -1 rows of 3 (Ruling 9)
+            return { 1 };
+
+        std::vector<int> rows;
+
+        if (maxPerRow <= 2)
+        {
+            for (int left = count; left > 0; left -= 2)
+                rows.push_back (left >= 2 ? 2 : 1);
+
+            return rows;
+        }
+
+        switch (count % 3)
+        {
+            case 0:
+                rows.assign ((size_t) (count / 3), 3);
+                break;
+
+            case 2:   // rows of 3 with one pair spliced in at the middle; n = 2 is just that pair (Ruling 9)
+                rows.assign ((size_t) (count / 3), 3);
+                rows.insert (rows.begin() + (std::ptrdiff_t) ((rows.size() + 1) / 2), 2);
+                break;
+
+            default:  // n % 3 == 1, n >= 4: no row of one; the last two rows are pairs
+                rows.assign ((size_t) ((count - 4) / 3), 3);
+                rows.push_back (2);
+                rows.push_back (2);
+                break;
+        }
+
+        return rows;
+    }
+
+    //==========================================================================
+    namespace
+    {
+        /** JavaScript's JSON.stringify for a var: no spaces after separators. */
+        juce::String cblCompactJson (const juce::var& v)
+        {
+            return juce::JSON::toString (v, juce::JSON::FormatOptions{}.withSpacing (juce::JSON::Spacing::none));
+        }
+
+        /** The context without its undefined keys; `count` says how many were kept. */
+        juce::var cblWithoutVoid (const juce::var& context, int& count)
+        {
+            auto* kept = new juce::DynamicObject();
+            count = 0;
+
+            if (auto* object = context.getDynamicObject())
+                for (const auto& p : object->getProperties())
+                    if (! p.value.isVoid())
+                    {
+                        kept->setProperty (p.name, p.value);
+                        ++count;
+                    }
+
+            return juce::var (kept);
+        }
+
+        bool cblTruthy (const juce::var& v)
+        {
+            if (v.isVoid() || v.isUndefined())  return false;
+            if (v.isString())                   return v.toString().isNotEmpty();
+            if (v.isBool())                     return (bool) v;
+            if (v.isInt() || v.isInt64())       return (juce::int64) v != 0;
+            if (v.isDouble())                   return ! juce::exactlyEqual ((double) v, 0.0) && ! std::isnan ((double) v);
+            return true;
+        }
+
+        const juce::String cblContinue = "continue_conversation";
+    }
+
+    juce::var withItemContext (const juce::var& action, const juce::var& context)
+    {
+        int count = 0;
+        const auto item = cblWithoutVoid (context, count);
+
+        if (const auto* plan = lang::asAction (action))
+        {
+            if (count == 0)
+                return action;
+
+            const auto suffix = "Selected item: " + cblCompactJson (item);
+            auto* copy = new lang::ActionValue();
+            copy->steps = plan->steps;
+
+            for (auto& step : copy->steps)
+            {
+                if (step.action != "ToAssistant")
+                    continue;
+
+                while (step.args.size() < 2)
+                    step.args.add (juce::var());
+
+                const auto existing = step.args[1];
+                juce::String next = suffix;
+
+                if (existing.isString())
+                    next = existing.toString() + "\n" + suffix;
+                else if (! existing.isVoid() && ! existing.isUndefined())
+                    next = cblCompactJson (existing) + "\n" + suffix;
+
+                step.args.set (1, next);
+            }
+
+            return juce::var (copy);
+        }
+
+        auto* result = new juce::DynamicObject();
+        const auto* legacy = action.getDynamicObject();
+
+        if (legacy == nullptr)   // no action: continue the conversation with the item as the parameters
+        {
+            result->setProperty ("type", cblContinue);
+            result->setProperty ("params", item);
+            return juce::var (result);
+        }
+
+        auto* params = new juce::DynamicObject();
+
+        if (auto* old = legacy->getProperty ("params").getDynamicObject())
+            for (const auto& p : old->getProperties())
+                params->setProperty (p.name, p.value);
+
+        if (const auto url = legacy->getProperty ("url"); ! url.isVoid())
+            params->setProperty ("url", url);
+
+        if (const auto text = legacy->getProperty ("context"); cblTruthy (text))
+            params->setProperty ("context", text);
+
+        if (auto* itemObject = item.getDynamicObject())
+            for (const auto& p : itemObject->getProperties())
+                params->setProperty (p.name, p.value);
+
+        const auto type = legacy->getProperty ("type");
+        result->setProperty ("type", type.isVoid() ? juce::var (cblContinue) : type);
+        result->setProperty ("params", juce::var (params));
+        return juce::var (result);
+    }
+
+    //==========================================================================
+    CardItemBase::CardItemBase()
+    {
+        setWantsKeyboardFocus (false);
+    }
+
+    bool CardItemBase::clickable() const
+    {
+        return lang::asAction (click.action) != nullptr && ! streaming;
+    }
+
+    void CardItemBase::setBlockClick (const CardBlockClick& next)
+    {
+        const bool actionChanged = ! (next.action == click.action);
+        click = next;
+
+        if (actionChanged)
+            interactionChanged();
+    }
+
+    void CardItemBase::takeContext (const RenderContext& ctx)
+    {
+        const bool changed = streaming != ctx.streaming;
+        runtime = ctx.runtime;
+        formName = ctx.formName;
+        streaming = ctx.streaming;
+
+        if (changed)
+            interactionChanged();
+    }
+
+    void CardItemBase::interactionChanged()
+    {
+        setWantsKeyboardFocus (clickable());
+        setMouseCursor (clickable() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        resized();
+        repaint();
+    }
+
+    juce::String CardItemBase::actionLabel() const
+    {
+        if (titleVar.isString())  return titleVar.toString();
+        if (idVar.isString())     return idVar.toString();
+        return click.fallbackLabel;
+    }
+
+    juce::var CardItemBase::itemContext() const
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("itemIndex", click.index);
+        object->setProperty ("itemId", idVar);
+        addContext (*object);
+        return juce::var (object);
+    }
+
+    bool CardItemBase::activate()
+    {
+        if (! clickable() || runtime == nullptr)
+            return false;
+
+        // trigger() may delete the Panel and this card: copies on the stack, no member read after it (as Button does).
+        auto* rt = runtime;
+        const auto label = actionLabel();
+        const auto form = formName;
+        const auto act = withItemContext (click.action, itemContext());
+        rt->trigger (label, form, act);
+        return true;
+    }
+
+    void CardItemBase::mountSlot (std::vector<juce::Component::SafePointer<juce::Component>>& into,
+                                  const std::vector<juce::Component*>& children)
+    {
+        remountSlot (*this, into, children);
+
+        for (auto* child : children)
+            if (child != nullptr && dynamic_cast<juce::Button*> (child) == nullptr)
+                child->setInterceptsMouseClicks (false, true);   // a click on the text is the card's; a Button inside keeps its own
+    }
+
+    void CardItemBase::paint (juce::Graphics& g)
+    {
+        const auto& t = theme::themeOf (*this);
+        const bool live = clickable();
+        auto box = getLocalBounds().toFloat().reduced (0.5f);
+
+        g.setColour (live ? t.panel : t.ground);
+        g.fillRoundedRectangle (box, 14.0f);
+        g.setColour (live && hovered ? theme::secondaryInkOf (*this) : t.border);
+        g.drawRoundedRectangle (box, 14.0f, 1.0f);
+
+        if (! chevronShown())
+            return;
+
+        if (chevron == nullptr)
+        {
+            chevron = IconSet::find ("chevron-right");
+            chevronInk = IconSet::currentColourStandIn();
+        }
+
+        if (chevron != nullptr)
+        {
+            const auto ink = theme::secondaryInkOf (*this);
+
+            if (ink != chevronInk)
+            {
+                chevron->replaceColour (chevronInk, ink);
+                chevronInk = ink;
+            }
+
+            chevron->drawWithin (g, chevronBox().toFloat(), juce::RectanglePlacement::centred, 1.0f);
+        }
+    }
+
+    void CardItemBase::paintOverChildren (juce::Graphics& g)
+    {
+        if (! hasKeyboardFocus (false) || ! clickable())
+            return;
+
+        const auto& t = theme::themeOf (*this);
+        g.setColour (t.focus);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (t.focusWidth * 0.5f), 14.0f, t.focusWidth);
+    }
+
+    void CardItemBase::mouseEnter (const juce::MouseEvent&)
+    {
+        hovered = true;
+        repaint();
+    }
+
+    void CardItemBase::mouseExit (const juce::MouseEvent&)
+    {
+        hovered = false;
+        repaint();
+    }
+
+    void CardItemBase::mouseUp (const juce::MouseEvent& e)
+    {
+        if (! clickable())
+            return;
+
+        for (auto* c = e.originalComponent; c != nullptr && c != this; c = c->getParentComponent())
+            if (dynamic_cast<juce::Button*> (c) != nullptr)
+                return;   // a mouse-up that belongs to a Button inside the card runs that Button's own action only
+
+        if (! e.mouseWasDraggedSinceMouseDown() && getLocalBounds().contains (e.getEventRelativeTo (this).getPosition()))
+            activate();
+    }
+
+    bool CardItemBase::keyPressed (const juce::KeyPress& key)
+    {
+        if (clickable() && (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey))
+        {
+            activate();
+            return true;
+        }
+
+        return false;
+    }
+
+    //==========================================================================
+    struct CardBlockLayout::Plan
+    {
+        std::vector<int> rows;
+        std::vector<juce::Rectangle<int>> rects;
+        int height = 0, stripWidth = 0;
+    };
+
+    struct CardBlockLayout::Scroller final : juce::Viewport
+    {
+        std::function<void()> onScroll;
+
+        void visibleAreaChanged (const juce::Rectangle<int>&) override
+        {
+            if (onScroll)
+                onScroll();
+        }
+    };
+
+    namespace
+    {
+        /** `gap`: a number is pixels; a string is a number with px, rem or em (16 px). Anything else is the default. */
+        int cblParseGap (const juce::var& v)
+        {
+            if (v.isInt() || v.isInt64() || v.isDouble())
+                return std::max (0, juce::roundToInt ((double) v));
+
+            if (! v.isString())
+                return cardBlockDefaultGap;
+
+            const auto text = v.toString().trim();
+            auto number = text.getCharPointer();
+            const auto digits = text.initialSectionContainingOnly ("0123456789.-");
+            const auto unit = text.substring (digits.length()).trim();
+
+            if (digits.isEmpty() || (unit != "" && unit != "px" && unit != "rem" && unit != "em"))
+                return cardBlockDefaultGap;
+
+            juce::ignoreUnused (number);
+            const auto scale = (unit == "rem" || unit == "em") ? 16.0 : 1.0;
+            return std::max (0, juce::roundToInt (digits.getDoubleValue() * scale));
+        }
+    }
+
+    CardBlockLayout::CardBlockLayout (const CardBlockConfig& c)
+        : config (c), strip (std::make_unique<juce::Component>()), scroller (std::make_unique<Scroller>())
+    {
+        scroller->setViewedComponent (strip.get(), false);
+        scroller->setScrollBarsShown (false, false);
+        scroller->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::nonHover);
+        scroller->onScroll = [this] { repaint(); };
+        addChildComponent (scroller.get());
+        setWantsKeyboardFocus (false);
+    }
+
+    CardBlockLayout::~CardBlockLayout() = default;
+
+    void CardBlockLayout::update (const ComponentProps& p, const RenderContext&)
+    {
+        const auto& props = p.props;
+        action = props["action"];
+        responsive = ! (props["responsive"].isBool() && ! (bool) props["responsive"]);
+        gap = cblParseGap (props["gap"]);
+
+        const bool wantCarousel = config.carouselAllowed && props["layout"].toString() == "carousel";
+
+        if (wantCarousel != carousel)
+        {
+            carousel = wantCarousel;
+            auto& parent = carousel ? *strip : static_cast<juce::Component&> (*this);
+
+            for (auto& m : mounted)
+                if (m != nullptr)
+                    parent.addAndMakeVisible (m.getComponent());
+        }
+
+        scroller->setVisible (carousel);
+        tellItems();
+        resized();
+        invalidatePreferredSize();
+    }
+
+    void CardBlockLayout::setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children)
+    {
+        remountSlot (carousel ? *strip : static_cast<juce::Component&> (*this), mounted, children);
+        tellItems();
+        resized();
+        invalidatePreferredSize();
+    }
+
+    std::vector<RenderedComponent*> CardBlockLayout::liveItems() const
+    {
+        std::vector<RenderedComponent*> items;
+
+        for (const auto& m : mounted)
+            if (m != nullptr)
+                if (auto* item = dynamic_cast<RenderedComponent*> (m.getComponent()))
+                    items.push_back (item);
+
+        return items;
+    }
+
+    void CardBlockLayout::tellItems()
+    {
+        int index = 0;
+
+        for (auto* item : liveItems())
+        {
+            if (auto* card = dynamic_cast<CardItemBase*> (item))
+                card->setBlockClick ({ action, index, juce::String (config.label) + " " + juce::String (index + 1) });
+
+            ++index;
+        }
+    }
+
+    CardBlockLayout::Plan CardBlockLayout::plan (int width) const
+    {
+        Plan out;
+        const auto items = liveItems();
+        const int n = (int) items.size();
+
+        if (n == 0)
+            return out;
+
+        if (carousel)
+        {
+            const int w = responsive && width < cardBlockNarrowPx ? config.carouselNarrowPx : config.carouselWidePx;
+            int h = 0;
+
+            for (auto* item : items)
+                h = std::max (h, item->getPreferredHeight (w));
+
+            for (int i = 0; i < n; ++i)
+                out.rects.emplace_back (i * (w + gap), 4, w, h);
+
+            out.rows = { n };
+            out.stripWidth = n * w + (n - 1) * gap;
+            out.height = h + 8;
+            return out;
+        }
+
+        if (responsive && width < cardBlockNarrowPx)         out.rows.assign ((size_t) n, 1);
+        else if (responsive && width < cardBlockMediumPx)    out.rows = rowConfiguration (n, 2);
+        else                                                 out.rows = rowConfiguration (n, config.maxPerRow);
+
+        int next = 0, y = 0;
+
+        for (int row = 0; row < (int) out.rows.size(); ++row)
+        {
+            const int cells = out.rows[(size_t) row];
+            const int cellWidth = std::max (0, (width - gap * (cells - 1)) / cells);
+            int rowHeight = 0;
+
+            for (int c = 0; c < cells; ++c)
+            {
+                const int w = c == cells - 1 ? width - c * (cellWidth + gap) : cellWidth;
+                rowHeight = std::max (rowHeight, items[(size_t) (next + c)]->getPreferredHeight (std::max (0, w)));
+            }
+
+            for (int c = 0; c < cells; ++c)
+            {
+                const int w = c == cells - 1 ? width - c * (cellWidth + gap) : cellWidth;
+                out.rects.emplace_back (c * (cellWidth + gap), y, std::max (0, w), rowHeight);
+            }
+
+            next += cells;
+            y += rowHeight + (row + 1 < (int) out.rows.size() ? gap : 0);
+        }
+
+        out.height = y;
+        return out;
+    }
+
+    void CardBlockLayout::resized()
+    {
+        const auto laid = plan (getWidth());
+        const auto items = liveItems();
+
+        if (carousel)
+        {
+            scroller->setBounds (getLocalBounds());
+            strip->setSize (std::max (1, laid.stripWidth), std::max (1, laid.height));
+        }
+
+        for (size_t i = 0; i < items.size() && i < laid.rects.size(); ++i)
+            items[i]->setBounds (laid.rects[i]);
+
+        if (carousel)
+            setScrollX (scrollX());
+
+        repaint();
+    }
+
+    int CardBlockLayout::getPreferredHeight (int width)
+    {
+        return plan (width).height;
+    }
+
+    std::vector<int> CardBlockLayout::rowsNow() const  { return plan (getWidth()).rows; }
+
+    std::vector<juce::Rectangle<int>> CardBlockLayout::itemBounds() const  { return plan (getWidth()).rects; }
+
+    int CardBlockLayout::stripWidth() const  { return plan (getWidth()).stripWidth; }
+
+    int CardBlockLayout::scrollX() const  { return carousel ? scroller->getViewPositionX() : 0; }
+
+    void CardBlockLayout::setScrollX (int x)
+    {
+        if (! carousel)
+            return;
+
+        const int furthest = std::max (0, strip->getWidth() - scroller->getMaximumVisibleWidth());
+        scroller->setViewPosition (juce::jlimit (0, furthest, x), 0);
+    }
+
+    bool CardBlockLayout::fadeLeft() const  { return carousel && scrollX() > 0; }
+
+    bool CardBlockLayout::fadeRight() const
+    {
+        return carousel && scrollX() + scroller->getMaximumVisibleWidth() < strip->getWidth();
+    }
+
+    void CardBlockLayout::paintOverChildren (juce::Graphics& g)
+    {
+        if (! carousel)
+            return;
+
+        const auto ground = findColour (juce::ResizableWindow::backgroundColourId);
+        const float fade = (float) std::min (cardBlockFadePx, getWidth() / 2);
+
+        if (fadeLeft())
+        {
+            g.setGradientFill (juce::ColourGradient (ground, 0.0f, 0.0f, ground.withAlpha (0.0f), fade, 0.0f, false));
+            g.fillRect (0.0f, 0.0f, fade, (float) getHeight());
+        }
+
+        if (fadeRight())
+        {
+            const float right = (float) getWidth();
+            g.setGradientFill (juce::ColourGradient (ground, right, 0.0f, ground.withAlpha (0.0f), right - fade, 0.0f, false));
+            g.fillRect (right - fade, 0.0f, fade, (float) getHeight());
+        }
+    }
+}

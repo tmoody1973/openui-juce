@@ -74,3 +74,19 @@ reading of JUCE's metrics, not a measurement of a browser; the test holds it bet
 Ruling 8 addendum (fix round 1): the strike is drawn per wrapped line (one line per baseline of the previousValue
 layout), each from the first to the last glyph of that line and clamped to the label's box. Wrapped rows of the metric
 row are separated by the same gap as items within a row (CSS gap applies on both axes).
+
+## Ruling 9: row configuration edge cases, and where the carousel strip lives (Task 3.5, MOO-951)
+
+**Ruling.** `rowConfiguration (n, maxPerRow)` returns no rows for n <= 0 and `[1]` for n = 1, whatever maxPerRow is. The early return is needed: the
+reference formula for n % 3 == 1 counts floor ((n - 4) / 3) rows of three, which is -1 for n = 1. With three per row, n = 2 is `[2]`: the n % 3 == 2
+branch inserts a pair at index ceil (len / 2) of zero rows of three. Verified values for 3 per row, n = 1 to 10: 1; 2; 3; 2,2; 3,2; 3,3; 3,2,2; 3,2,3;
+3,3,3; 3,3,2,2. For 2 per row: pairs, with a lone last card when n is odd.
+
+**Carousel placement.** The fixed-width strip with 48 px edge fades lives in `CardBlockLayout` (its own `juce::Viewport`), not in `Carousel.cpp`. The plain
+Carousel pages one slide at a time with buttons (Ruling 26 of M4); the card strip scrolls freely and has no buttons, so the two share no behaviour and the
+Carousel tests are untouched. The fade is a gradient from the panel ground painted over the strip (JUCE has no mask-image); the reference's hover scale
+and shadow are skipped.
+
+**Chevron and clicks.** A Snippet card shows the chevron only when it is clickable and has no rhs (the reference shows rhs or chevron). An Overview card shows it
+in the top row whenever it is clickable. Slot children of a card pass their clicks to the card; a Button inside keeps its own, and a mouse-up that began
+in one never runs the card's action. The legacy action shape is only exercised by `withItemContext`; a card is clickable only when the action is an action plan.

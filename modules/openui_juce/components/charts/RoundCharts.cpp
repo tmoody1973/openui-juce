@@ -164,8 +164,21 @@ namespace openui::render::charts
         if (! row.raw)
             return missingValueLabel();
 
-        const auto total = visibleTotal();
-        return juce::String (total > 0.0 ? std::max (0.0, row.value) / total * 100.0 : 0.0, 1) + "%";   // formatStackedValue
+        if (! sorted)   // the single bar's DefaultLegend shows each segment's share, which segmentedBarGeometry.ts:25-28 clamps
+        {
+            const auto total = visibleTotal();
+            return juce::String (total > 0.0 ? std::max (0.0, row.value) / total * 100.0 : 0.0, 1) + "%";
+        }
+
+        // StackedLegendView.tsx:95-97 sums the raw values, negatives and all, and formatStackedValue (stackedLegendLayout.ts:28)
+        // is value / total, so a negative value shows a negative share. The wedge angle is clamped separately (R-C21).
+        double total = 0.0;
+
+        for (auto i : visibleSlices())
+            if (rows[(size_t) i].raw)
+                total += rows[(size_t) i].value;
+
+        return juce::String (total > 0.0 ? row.value / total * 100.0 : 0.0, 1) + "%";
     }
 
     void SliceFrame::readRows (const juce::var& labels, const juce::var& values)
@@ -189,7 +202,7 @@ namespace openui::render::charts
             // the legacy form: Slice elements, whose value may be missing (helpers.ts buildSliceData)
             for (const auto& item : labelList)
             {
-                if (lang::asComponent (item) == nullptr || ! item["category"].isString())
+                if (lang::asComponent (item) == nullptr)   // helpers.ts:64-69 buildSliceData filters on nothing else
                     continue;
 
                 const auto raw = toChartNumber (item["value"]);
@@ -377,14 +390,18 @@ namespace openui::render::charts
             if (opacity < 1.0f)
                 g.beginTransparencyLayer (opacity);
 
+            // PieSlices.tsx:198-212: the track and the band share one translated <g>, and getSliceStyle brightens both
+            const bool hovered = hoverTarget().index == w.entry;
+            const auto lift = hovered ? rndLift (w.band) : juce::Point<float>();
+            const auto brightness = hovered ? frameHoverBrightness : 1.0f;
+
             if (donut)
             {
-                g.setColour (k.hairline);   // the reference's "sunk" fill; we have no such token (R-C25)
-                g.fillPath (pathAt (w.track, geo));
+                g.setColour (frameBrightened (k.hairline, brightness));   // the reference's "sunk" fill; we have no such token (R-C25)
+                g.fillPath (rndTranslated (pathAt (w.track, geo), lift));
             }
 
-            const auto lift = hoverTarget().index == w.entry ? rndLift (w.band) : juce::Point<float>();
-            fillSeries (g, rndTranslated (pathAt (w.band, geo), lift), w.entry);
+            fillSeries (g, rndTranslated (pathAt (w.band, geo), lift), w.entry, brightness);
 
             if (opacity < 1.0f)
                 g.endTransparencyLayer();
@@ -464,7 +481,7 @@ namespace openui::render::charts
             if (opacity < 1.0f)
                 g.beginTransparencyLayer (opacity);
 
-            fillSeries (g, barIn (i, geo), i);
+            fillSeries (g, barIn (i, geo), i, hoverTarget().index == i ? frameHoverBrightness : 1.0f);   // getSliceStyle: brightness(1.08)
 
             if (opacity < 1.0f)
                 g.endTransparencyLayer();

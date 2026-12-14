@@ -138,16 +138,24 @@ namespace openui::render::charts
     class SingleStackedBarChart final : public SliceFrame
     {
     public:
-        static constexpr float trackHeight = 20.0f;      // segmentedBar.scss, brief
+        // dist/components/Charts/SegmentedBar/segmentedBar.css:1 (one minified line): .openui-segmented-bar height 20px, padding
+        // --openui-space-2xs (4px), gap --openui-space-3xs (2px); .openui-segmented-bar-segment min-width 2px;
+        // .openui-segmented-bar-segment-line height 1px, left 5px, width calc(100% - 10px), centred.
+        static constexpr float trackHeight = 20.0f;
+        static constexpr float padding = 4.0f, gap = 2.0f;
         static constexpr float minSegmentWidth = 2.0f;
+        static constexpr float lineHeight = 1.0f, lineInset = 5.0f;
         static constexpr float dimmedOpacity = 0.5f;     // SegmentedBar.tsx:195
 
         SingleStackedBarChart();
 
         /** The bar's track: the full width, 20 px tall. */
         juce::Rectangle<float> trackBounds() const;
-        /** Segment `entry`'s rectangle: its share of the total of the track's width, at least 2 px; empty for no data. */
+        /** Segment `entry`'s rectangle: inside the 4 px padding (so 12 px tall), its share of the width left after the 2 px gaps
+            between the segments that have data, at least 2 px; empty for no data. */
         juce::Rectangle<float> segmentBounds (int entry) const;
+        /** The 1 px line across segment `entry`'s middle, 5 px in from each side (at least 2 px long); empty for no data. */
+        juce::Rectangle<float> segmentLineBounds (int entry) const;
         float opacityOf (int entry) const;   ///< 1, or 0.5 for every segment but the hovered one while one is hovered
         /** "{value}" then "{percentage}%" as the tooltip's Value and Percentage rows read. */
         juce::String percentageText (int entry) const;
@@ -156,6 +164,7 @@ namespace openui::render::charts
         void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) override;
         HoverTarget targetAt (juce::Point<float>, juce::Rectangle<float> plot) const override;
         std::vector<TooltipItem> tooltipItems (HoverTarget) const override;
+        std::optional<juce::Point<float>> tooltipAnchor (HoverTarget) const override;   // the segment's top centre
     };
 
     //==================================================================================================================
@@ -169,6 +178,7 @@ namespace openui::render::charts
         static constexpr float strokeWidth = 2.0f;
         static constexpr float dotRadius = 4.0f;       // dotRadius default: a lone present vertex
         static constexpr float activeDotRadius = 4.0f, activeDotInnerRadius = 2.0f;
+        static constexpr float dotStroke = 1.5f;       // .openui-radar-chart-dot stroke-width
 
         RadarChart();
 

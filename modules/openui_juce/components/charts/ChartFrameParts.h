@@ -22,6 +22,13 @@ namespace openui::render::charts::frameparts
     inline constexpr float frameTipShift = 8.0f, frameTipRowGap = 4.0f;
     inline constexpr size_t frameTipCollapseOver = 10, frameTipCollapsedRows = 5;
     inline constexpr float frameHiddenOpacity = 0.3f;
+    inline constexpr float frameHoverBrightness = 1.08f;   // polarUtils.ts:18-29 getSliceStyle: filter brightness(1.08)
+    inline constexpr float frameSeparatorHeight = 1.0f;    // separator.css: .openui-separator[data-orientation=horizontal] height 1px
+
+    /** CSS filter: brightness(f): every channel times f. Done as the HSB brightness times f, which is the same scaling of the
+        channels (hue and saturation stay) except that it clamps the brightness, not each channel, at 1. Derived from a theme colour
+        at paint time, never stored. */
+    inline juce::Colour frameBrightened (juce::Colour c, float f)  { return c.withMultipliedBrightness (f); }
 
     /** The legend and tooltip swatch width: a plain square, or a line with the series marker (high contrast). */
     inline float frameSwatchWidth (bool plain)  { return plain ? frameSwatch : frameMarkedSwatch; }

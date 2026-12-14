@@ -100,6 +100,9 @@ namespace openui::render::charts
         virtual HoverTarget targetAt (juce::Point<float> p, juce::Rectangle<float> plot) const = 0;
         /** One row per visible series at `target`. */
         virtual std::vector<TooltipItem> tooltipItems (HoverTarget target) const = 0;
+        /** Where the tooltip hangs for `target`: set, it sits centred above this point (floating-ui placement "top", offset 20,
+            flipping below when there is no room); none, it follows the pointer at the right (placement "right-start"). */
+        virtual std::optional<juce::Point<float>> tooltipAnchor (HoverTarget) const  { return std::nullopt; }
         /** The tooltip's heading: by default the category at `target.index`. */
         virtual juce::String tooltipTitle (HoverTarget target) const;
         /** The legend rows: by default one per series, by name. */
@@ -128,7 +131,8 @@ namespace openui::render::charts
         // Series marks (brief: every chart strokes and marks series i with seriesMarks[paletteIndices[i]]).
         void strokeSeries (juce::Graphics&, const juce::Path&, int series, float thickness) const;
         void drawMarker (juce::Graphics&, juce::Point<float> centre, int series, float radius) const;
-        void fillSeries (juce::Graphics&, const juce::Path& shape, int series) const;
+        /** `brightness` multiplies every channel of the series colour (the polar charts' hover filter); 1 leaves it as is. */
+        void fillSeries (juce::Graphics&, const juce::Path& shape, int series, float brightness = 1.0f) const;
         void paintSwatch (juce::Graphics&, juce::Rectangle<float> area, int series) const;
 
         LegendStyle legendStyle = LegendStyle::row;
@@ -136,6 +140,7 @@ namespace openui::render::charts
         bool includeZero = true;               ///< the y domain includes 0 (Scatter opts out)
         bool compactInCompositeBody = false;   ///< Area, Bar and Line take compositeBodyHeight in a composite body
         bool legendToggles = true;             ///< a legend click hides the entry; the single stacked bar only highlights (SegmentedBar.tsx:28-29)
+        bool legendSeparator = false;          ///< a 1 px rule, 12 px clear each side, between the chart and its row legend (SegmentedBar.tsx:228-240)
         bool paletteInOrder = false;           ///< colour i is chart[i % 11], not the distributed palette (SegmentedBar.tsx:65-68)
 
     private:

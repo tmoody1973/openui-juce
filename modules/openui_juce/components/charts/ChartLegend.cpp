@@ -114,6 +114,12 @@ namespace openui::render::charts
         const auto font = chartLabelFont();
         g.setFont (font);
 
+        if (legendSeparator && ! entries.empty())
+        {
+            g.setColour (theme::themeOf (*this).hairline);   // --openui-border-default: the faint rule token
+            g.fillRect (0.0f, l.legend.getY() - frameLegendGap - frameSeparatorHeight, l.legend.getWidth(), frameSeparatorHeight);
+        }
+
         for (int i = 0; i < (int) rects.size(); ++i)
         {
             const auto r = rects[(size_t) i].toFloat();

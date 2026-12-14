@@ -90,6 +90,19 @@ namespace openui::render::charts
         const auto w = std::min (W, juce::jlimit (frameTipMin, frameTipMax, std::ceil (widest) + frameTipPad * 2.0f));
         const auto h = std::min (H, std::ceil (height));
 
+        if (const auto anchor = hover.valid() ? tooltipAnchor (hover) : std::nullopt)
+        {
+            // placement "top", offset 20: centred over the anchor, flipped below it when it would leave the top; then shifted inside
+            auto y = std::floor (anchor->y - frameTipOffset - h);
+
+            if (y < 0.0f)
+                y = std::ceil (anchor->y + frameTipOffset);
+
+            const auto x = juce::jlimit (0.0f, W - w, std::floor (anchor->x - w / 2.0f));
+            const auto margin = H - h >= 2.0f * frameTipShift ? frameTipShift : 0.0f;
+            return juce::Rectangle<float> (x, juce::jlimit (margin, H - h - margin, y), w, h).toNearestInt();
+        }
+
         // placement right-start, offset 20; flip to the left when it does not fit; then shift inside, 8 px clear of the edges
         auto x = std::ceil (hoverPoint.x + frameTipOffset);
 

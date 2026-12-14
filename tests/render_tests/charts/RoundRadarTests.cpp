@@ -108,6 +108,30 @@ private:
             chart->hoverAt ({ c.x, c.y - 50.0f });
             expect (chart->tooltipText() == std::vector<juce::String> { "N", "A 10" }, "a hidden series is not listed");
         }
+
+        // charts.css .openui-radar-chart-dot: a 1.5 px stroke in the foreground colour; RadarSeries.tsx:160-164 r 4 over r 2
+        beginTest ("radar: the active dot has a 1.5 px foreground ring at radius 4 around a series-coloured centre");
+        {
+            const auto chart = rcBuild<RadarChart> (radarProps (rcStrings ({ "N", "E", "S", "W" }), ccList ({ ccSeries ("A", rcNumbers ({ 10, 20, 30, 40 })) })), 600);
+            const auto& k = theme::themeOf (*chart);
+            expect (rcDistance (k.ink, k.border) > 40.0, "the test needs the foreground to differ from the border token");
+            const auto v = chart->vertex (0, 2);
+            expect (v.has_value());
+
+            if (! v)
+                return;
+
+            chart->hoverAt ({ v->x, v->y + 2.0f });
+            expectEquals (chart->hoverTarget().index, 2);
+            const auto img = ccPaint (*chart);
+            double best = 1.0e9;
+
+            for (float dx = 3.5f; dx <= 4.5f; dx += 0.25f)
+                best = std::min (best, rcDistance (img.getPixelAt ((int) std::floor (v->x + dx), (int) std::floor (v->y)), k.ink));
+
+            expect (best <= 0.5 * rcDistance (k.ink, k.panel), "the 1.5 px ring is mostly the foreground colour on its best pixel, got distance " + juce::String (best));
+            expect (rcDistance (img.getPixelAt ((int) v->x, (int) v->y), chart->seriesColour (0)) <= 24.0, "inside is the series colour");
+        }
     }
 
     //==================================================================================================================

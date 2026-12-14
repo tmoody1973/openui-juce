@@ -210,8 +210,8 @@ namespace openui::render::charts
         const auto& k = theme::themeOf (*this);
         g.setColour (k.panel);
         g.fillEllipse (at.x - activeDotRadius, at.y - activeDotRadius, 2.0f * activeDotRadius, 2.0f * activeDotRadius);
-        g.setColour (k.border);
-        g.drawEllipse (at.x - activeDotRadius, at.y - activeDotRadius, 2.0f * activeDotRadius, 2.0f * activeDotRadius, 1.0f);
+        g.setColour (k.ink);   // charts.css .openui-radar-chart-dot: a 1.5 px foreground stroke
+        g.drawEllipse (at.x - activeDotRadius, at.y - activeDotRadius, 2.0f * activeDotRadius, 2.0f * activeDotRadius, dotStroke);
         g.setColour (seriesColour (series));
         g.fillEllipse (at.x - activeDotInnerRadius, at.y - activeDotInnerRadius, 2.0f * activeDotInnerRadius, 2.0f * activeDotInnerRadius);
     }

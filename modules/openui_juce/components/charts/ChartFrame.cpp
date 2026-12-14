@@ -177,7 +177,7 @@ namespace openui::render::charts
         if (stackedBeside (width))
             l.legend = { chartW + frameBesideGap, l.chart.getY(), w - chartW - frameBesideGap, 1.0e6f };
         else if (legendStyle != LegendStyle::none)
-            l.legend = { 0.0f, y + frameLegendGap, w, 1.0e6f };
+            l.legend = { 0.0f, y + frameLegendGap + (legendSeparator ? frameSeparatorHeight + frameLegendGap : 0.0f), w, 1.0e6f };
 
         if (! cartesian || data.empty())
         {
@@ -322,9 +322,9 @@ namespace openui::render::charts
         }
     }
 
-    void ChartFrame::fillSeries (juce::Graphics& g, const juce::Path& shape, int series) const
+    void ChartFrame::fillSeries (juce::Graphics& g, const juce::Path& shape, int series, float brightness) const
     {
-        g.setColour (seriesColour (series));
+        g.setColour (frameBrightened (seriesColour (series), brightness));
         g.fillPath (shape);
 
         if (markIsPlain (series))

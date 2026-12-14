@@ -52,14 +52,18 @@ private:
             expect (chart->barPath (0).isEmpty(), "the hidden one draws nothing");
 
             const auto zero = rcBuild<RadialChart> (rcProps (rcStrings ({ "A", "B" }), rcNumbers ({ 0, 0 })), 600);
-            ccPaint (*zero);
+            expect (! ccPaint (*zero).isNull());
+            expectEquals (zero->legendValue (0), juce::String ("0.0%"));
+            expect (std::isfinite (zero->geometry().thickness) && std::isfinite (zero->geometry().centre.x));
+            expect (zero->barPath (0).getBounds().isEmpty() || std::isfinite (zero->barPath (0).getBounds().getWidth()), "no NaN geometry");
             zero->hoverAt (rcAt (zero->geometry().centre, 70.0, 10.0));
             expect (! zero->hoverTarget().valid());
 
             const auto missing = rcBuild<RadialChart> (rcProps (juce::Array<juce::var> { rcSlice ("A", 2), rcSlice ("B", juce::var()) }, juce::Array<juce::var>()), 600);
             expectEquals (missing->legendValue (1), juce::String ("No data"));
             expectEquals (missing->legendValue (0), juce::String ("100.0%"));
-            ccPaint (*missing);
+            expect (missing->barPath (1).isEmpty() || missing->barPath (1).getBounds().isEmpty(), "a value without data has no bar");
+            expect (! ccPaint (*missing).isNull());
         }
 
         beginTest ("radial theme: one instance follows light and dark and high contrast marks bars apart");
@@ -81,7 +85,46 @@ private:
             expect (rcDistance (seen[0], seen[1]) > 12.0);
             chart->setLookAndFeel (&contrast);
             expect (! chart->markIsPlain (0) || ! chart->markIsPlain (1) || ! chart->markIsPlain (2), "a bar is told apart by more than colour");
+
+            // pixels: a marked bar carries a pattern over its colour, away from its edge (three full sweeps)
+            int marked = -1;
+
+            for (int i = 0; i < 3; ++i)
+                if (! chart->markIsPlain (i))
+                    marked = i;
+
+            if (marked >= 0)
+            {
+                const auto img = ccPaint (*chart);
+                const auto bar = chart->barPath (marked);
+                const auto bounds = bar.getBounds();
+                int patterned = 0;
+
+                for (int y = (int) bounds.getY(); y < (int) bounds.getBottom(); ++y)
+                    for (int x = (int) bounds.getX(); x < (int) bounds.getRight(); ++x)
+                        if (bar.contains ((float) x - 3.0f, (float) y) && bar.contains ((float) x + 3.0f, (float) y)
+                            && bar.contains ((float) x, (float) y - 3.0f) && bar.contains ((float) x, (float) y + 3.0f)
+                            && rcDistance (img.getPixelAt (x, y), chart->seriesColour (marked)) > 40.0)
+                            ++patterned;
+
+                expect (patterned > 5, "the bar carries a pattern over its colour");
+            }
+
             chart->setLookAndFeel (nullptr);
+        }
+
+        beginTest ("radial: the hovered bar is its colour times 1.08 (polarUtils.ts:18-29)");
+        {
+            const auto chart = rcBuild<RadialChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 3, 3, 3 })), 600);
+            const auto g = chart->geometry();
+            const auto p = rcAt (g.centre, g.minRadius + g.thickness * 0.5 + 1.0, 90.0);
+            const auto base = chart->seriesColour (0);
+            const auto scale = [] (juce::uint8 v) { return (juce::uint8) std::min (255, (int) std::lround (v * 1.08)); };
+            const auto want = juce::Colour (scale (base.getRed()), scale (base.getGreen()), scale (base.getBlue()));
+            expect (rcDistance (want, base) > 12.0);
+            chart->hoverAt (p);
+            expectEquals (chart->hoverTarget().index, 0);
+            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) p.x, (int) p.y), want) <= 6.0);
         }
 
         beginTest ("radialPanel: the chart keeps one instance as its labels and values land (forward references) and are edited");
@@ -119,39 +162,82 @@ private:
     //==================================================================================================================
     void singleBar()
     {
-        beginTest ("singleBar: a 20 px track across the width, each segment its share of the total (SegmentedBar.tsx:79-87, segmentedBarGeometry.ts:25-28)");
+        // segmentedBar.css:1 (one minified line), rule by rule: `.openui-segmented-bar` height 20px, padding var(--openui-space-2xs) = 4px,
+        // gap var(--openui-space-3xs) = 2px; `.openui-segmented-bar-segment` min-width 2px, height 100% of the 12 px inside the padding.
+        // A flex row whose children total 100% of the content plus the gaps shrinks each in proportion to its basis, so a segment is
+        // its share of (content width - (n - 1) * 2).
+        beginTest ("singleBar: a 20 px track, 4 px padding, 2 px gaps, segments 12 px tall sharing the width left over (segmentedBar.css:1)");
         {
             const auto wide = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 1, 1, 2 })), 600);
             const auto track = wide->trackBounds();
             expectWithinAbsoluteError (track.getWidth(), 600.0f, 0.01f);
             expectWithinAbsoluteError (track.getHeight(), 20.0f, 0.01f);
-            expectWithinAbsoluteError (wide->segmentBounds (0).getWidth(), 150.0f, 0.01f);
-            expectWithinAbsoluteError (wide->segmentBounds (1).getX(), 150.0f, 0.01f);
-            expectWithinAbsoluteError (wide->segmentBounds (2).getX(), 300.0f, 0.01f);
-            expectWithinAbsoluteError (wide->segmentBounds (2).getWidth(), 300.0f, 0.01f);
+            // content 600 - 8 = 592, less 2 gaps of 2 = 588 to share 1 : 1 : 2, so 147, 147, 294
+            expectWithinAbsoluteError (wide->segmentBounds (0).getX(), 4.0f, 0.01f);
+            expectWithinAbsoluteError (wide->segmentBounds (0).getWidth(), 147.0f, 0.01f);
+            expectWithinAbsoluteError (wide->segmentBounds (0).getHeight(), 12.0f, 0.01f, "20 - 2 * 4");
+            expectWithinAbsoluteError (wide->segmentBounds (0).getY(), track.getY() + 4.0f, 0.01f);
+            expectWithinAbsoluteError (wide->segmentBounds (1).getX(), 4.0f + 147.0f + 2.0f, 0.01f);
+            expectWithinAbsoluteError (wide->segmentBounds (2).getX(), 4.0f + 147.0f + 2.0f + 147.0f + 2.0f, 0.01f);
+            expectWithinAbsoluteError (wide->segmentBounds (2).getWidth(), 294.0f, 0.01f);
+            expectWithinAbsoluteError (wide->segmentBounds (2).getRight(), 596.0f, 0.01f, "the last segment ends at the padding");
 
             const auto narrow = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 1, 1, 2 })), 320);
-            expectWithinAbsoluteError (narrow->segmentBounds (0).getWidth(), 80.0f, 0.01f);
-            expectWithinAbsoluteError (narrow->segmentBounds (2).getWidth(), 160.0f, 0.01f);
+            expectWithinAbsoluteError (narrow->segmentBounds (0).getWidth(), 77.0f, 0.01f, "(320 - 8 - 4) / 4");
+            expectWithinAbsoluteError (narrow->segmentBounds (2).getWidth(), 154.0f, 0.01f);
             expectEquals (narrow->legendValue (2), juce::String ("50.0%"));
         }
 
         beginTest ("singleBar: a negative value is 0, a segment is at least 2 px wide, a value that is not a number draws no segment and says No data");
         {
             const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 1, -3, 1 })), 600);
-            expectWithinAbsoluteError (chart->segmentBounds (0).getWidth(), 300.0f, 0.01f, "the -3 counts as 0 in the total of 2");
-            expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 2.0f, 0.01f, "min width 2");
+            expectWithinAbsoluteError (chart->segmentBounds (0).getWidth(), 294.0f, 0.01f, "the -3 counts as 0 in the total of 2: half of 588");
+            expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 2.0f, 0.01f, "min-width 2px");
 
             const auto zero = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B" }), rcNumbers ({ 0, 0 })), 600);
             expectWithinAbsoluteError (zero->segmentBounds (0).getWidth(), 2.0f, 0.01f);
-            ccPaint (*zero);
+            expectWithinAbsoluteError (zero->segmentBounds (1).getX(), 4.0f + 2.0f + 2.0f, 0.01f, "no NaN: the second sits after the first and a gap");
+            expect (std::isfinite (zero->segmentBounds (1).getX()) && std::isfinite (zero->segmentBounds (1).getWidth()));
+            expectEquals (zero->legendValue (0), juce::String ("0.0%"));
+            expect (! ccPaint (*zero).isNull());
 
             const auto missing = rcBuild<SingleStackedBarChart> (rcProps (juce::Array<juce::var> { rcSlice ("A", 1), rcSlice ("B", juce::var()), rcSlice ("C", 3) }, juce::Array<juce::var>()), 600);
             expect (missing->segmentBounds (1).isEmpty(), "no segment");
             expectEquals (missing->legendValue (1), juce::String ("No data"));
-            expectWithinAbsoluteError (missing->segmentBounds (2).getWidth(), 450.0f, 0.01f, "3 of the 4 that have data");
+            expectWithinAbsoluteError (missing->segmentBounds (2).getWidth(), 442.5f, 0.01f, "3 of the 4 that have data, of 592 - 2");
+            expectWithinAbsoluteError (missing->segmentBounds (2).getX(), 4.0f + 147.5f + 2.0f, 0.01f, "one gap: the missing segment is not rendered");
             expect (missing->slices()[1].label == "B", "written order, not sorted");
-            ccPaint (*missing);
+            expect (! ccPaint (*missing).isNull());
+        }
+
+        beginTest ("singleBar: paints the stylesheet: a ground track with a rounded corner, the gap and padding are the track, a 1 px line on each segment (segmentedBar.css:1)");
+        {
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 1, 1, 2 })), 600);
+            const auto& k = theme::themeOf (*chart);
+            expect (rcDistance (k.ground, k.panel) > 12.0, "the test needs a ground that differs from the panel");
+            const auto img = ccPaint (*chart);
+            const auto s0 = chart->segmentBounds (0), s1 = chart->segmentBounds (1);
+            const auto at = [&] (float x, float y) { return img.getPixelAt ((int) x, (int) y); };
+
+            expect (rcDistance (at (2.0f, s0.getCentreY()), k.ground) <= 6.0, "the 4 px padding is the track (--openui-background)");
+            expect (rcDistance (at (s0.getRight() + 1.0f, s0.getCentreY()), k.ground) <= 6.0, "so is the 2 px gap");
+            expect (rcDistance (at (s0.getCentreX(), 1.0f), k.ground) <= 6.0, "and the strip above the segments");
+            expect (rcDistance (at (0.0f, 0.0f), k.ground) > 6.0, "the track's own corner is rounded off (radius-s)");
+            expect (rcDistance (at (s0.getX() + 0.5f, s0.getY() + 0.5f), chart->seriesColour (0)) > 12.0, "the first segment's outer corner is rounded (radius-xs)");
+            expect (rcDistance (at (s0.getRight() - 0.5f, s0.getY() + 0.5f), chart->seriesColour (0)) <= 12.0, "its inner corner is square");
+            expect (rcDistance (at (s1.getCentreX(), s1.getCentreY()), k.panel) <= 12.0, "the 1 px line across a segment's middle (--openui-border-accent-emphasis)");
+            expect (rcDistance (at (s1.getCentreX(), s1.getCentreY() - 3.0f), chart->seriesColour (1)) <= 12.0, "and the colour just above it");
+            expect (rcDistance (at (s1.getX() + 2.0f, s1.getCentreY()), chart->seriesColour (1)) <= 12.0, "the line starts 5 px in from the segment's edge");
+            expect (rcDistance (at (s1.getX() + 6.0f, s1.getCentreY()), k.panel) <= 12.0);
+        }
+
+        beginTest ("singleBar: the separator sits between the bar and the default legend, 12 px each side (SegmentedBar.tsx:228-240, --gap space-m)");
+        {
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B" }), rcNumbers ({ 1, 1 })), 600);
+            const auto& k = theme::themeOf (*chart);
+            const auto img = ccPaint (*chart);
+            expect (rcDistance (img.getPixelAt (300, 32), k.hairline) <= 6.0, "a 1 px line at 20 + 12");
+            expect (chart->legendEntryBounds (0).getY() >= 45, "the legend starts at 20 + 12 + 1 + 12");
         }
 
         beginTest ("singleBar: hover shows Value and Percentage and dims the others to 0.5; the legend does not hide; colours go in order");
@@ -163,6 +249,12 @@ private:
             expectEquals (chart->opacityOf (0), 0.5f);
             expectEquals (chart->opacityOf (2), 1.0f);
             expect (chart->tooltipText() == std::vector<juce::String> { "C", "Value 2", "Percentage 50.0%" });
+
+            // the tooltip is anchored at the segment's top centre, not at the pointer (SegmentedBar.tsx:35-45, placement "top")
+            chart->hoverAt ({ r.getX() + 3.0f, r.getCentreY() });
+            expectEquals (chart->hoverTarget().index, 2);
+            expectWithinAbsoluteError ((float) chart->tooltipBounds().getCentreX(), r.getCentreX(), 1.0f, "centred on the segment, not at the pointer");
+            chart->hoverAt (r.getCentre());
 
             chart->handleClick (chart->legendEntryBounds (0).getCentre().toFloat());
             expect (! chart->isHidden (0), "the single bar only highlights: a legend click hides nothing (SegmentedBar.tsx:28-29)");
@@ -178,7 +270,7 @@ private:
         {
             theme::OpenUILookAndFeel light (theme::Theme::light), dark (theme::Theme::dark), contrast (theme::Theme::highContrast);
             const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B" }), rcNumbers ({ 1, 1 })), 600);
-            const auto p = chart->segmentBounds (0).getCentre();
+            const auto p = chart->segmentBounds (0).getCentre() - juce::Point<float> (0.0f, 3.0f);   // clear of the 1 px line
             juce::Array<juce::Colour> seen;
 
             for (auto* look : { (juce::LookAndFeel*) &light, (juce::LookAndFeel*) &dark })
@@ -191,6 +283,19 @@ private:
             expect (rcDistance (seen[0], seen[1]) > 12.0);
             chart->setLookAndFeel (&contrast);
             expect (! chart->markIsPlain (0) || ! chart->markIsPlain (1), "a segment is told apart by more than colour");
+
+            int marked = chart->markIsPlain (0) ? 1 : 0;
+            const auto img = ccPaint (*chart);
+            const auto box = chart->segmentBounds (marked);
+            int patterned = 0;
+
+            for (int y = (int) box.getY() + 2; y < (int) box.getBottom() - 2; ++y)
+                for (int x = (int) box.getX() + 2; x < (int) box.getRight() - 2; ++x)
+                    if (std::abs ((float) y - box.getCentreY()) > 2.0f   // clear of the 1 px line
+                        && rcDistance (img.getPixelAt (x, y), chart->seriesColour (marked)) > 40.0)
+                        ++patterned;
+
+            expect (patterned > 5, "the segment carries a pattern over its colour");
             chart->setLookAndFeel (nullptr);
         }
 
@@ -213,14 +318,14 @@ private:
             expect (dynamic_cast<SingleStackedBarChart*> (panel.reconciler().find ("root")) == chart);
             expectEquals ((int) chart->slices().size(), 2);
             expectEquals (chart->slices()[0].label, juce::String ("Web"), "written order");
-            expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 0.75f * 600.0f, 0.01f);
+            expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 0.75f * 590.0f, 0.01f, "3 of 4 of (592 - one gap of 2)");
 
             panel.beginPatch();
             panel.pushPatch ("nums = [3, 3]\n");
             panel.endPatch();
             panel.flushForTesting();
             expect (dynamic_cast<SingleStackedBarChart*> (panel.reconciler().find ("root")) == chart);
-            expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 300.0f, 0.01f, "the edit is read in place");
+            expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 295.0f, 0.01f, "the edit is read in place: half of 590");
             expectEquals ((int) panel.diagnostics().size(), 0);
         }
     }

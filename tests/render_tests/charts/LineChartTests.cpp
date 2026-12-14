@@ -560,7 +560,10 @@ private:
                 {
                     case theme::MarkerShape::cross:  probes = { { x - 2, y - 2 }, { x + 2, y - 2 }, { x - 2, y + 2 }, { x + 2, y + 2 } }; break;
                     case theme::MarkerShape::plus:   probes = { { x, y - 3 }, { x, y + 3 } }; break;
-                    default:                         probes = { { x, y - 3 }, { x, y + 2 } }; break;
+                    case theme::MarkerShape::circle:
+                    case theme::MarkerShape::square:
+                    case theme::MarkerShape::triangle:
+                    case theme::MarkerShape::diamond: probes = { { x, y - 3 }, { x, y + 2 } }; break;
                 }
 
                 double best = 0.0;

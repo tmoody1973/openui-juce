@@ -10,6 +10,7 @@ public:
     {
         pieGeometry();
         pieHits();
+        pieHover();
         pieData();
         pieTheme();
         registered();
@@ -134,6 +135,40 @@ private:
     }
 
     //==================================================================================================================
+    void pieHover()
+    {
+        // PieSlices.tsx:198-212: the track and the band sit in one translated <g>, so the whole wedge moves out on hover.
+        beginTest ("pie: on hover a donut's track moves out with its band (PieSlices.tsx:198-212)");
+        {
+            const auto chart = rcBuild<PieChart> (rcProps (rcStrings ({ "A", "B", "C", "D" }), rcNumbers ({ 4, 3, 2, 1 }), "donut"), 600);
+            const auto& k = theme::themeOf (*chart);
+            const auto g = chart->geometry();
+            expect (rcDistance (k.hairline, k.panel) > 12.0, "the test needs a track colour that differs from the panel");
+            // 3 px past the hole along slice A's bisector: the track at rest, the hole once the track has lifted 8 px outward
+            const auto probe = rcAt (g.centre, g.hole + 3.0, 72.0);
+            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) probe.x, (int) probe.y), k.hairline) <= 8.0, "at rest it is track");
+            chart->hoverAt (rcAt (g.centre, 0.95 * g.outer, 72.0));
+            expectEquals (chart->hoverTarget().index, 0);
+            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) probe.x, (int) probe.y), k.panel) <= 8.0, "hovered, the track has moved on and the hole shows");
+        }
+
+        // polarUtils.ts:18-29 getSliceStyle: the hovered slice gets filter brightness(1.08), every channel times 1.08.
+        beginTest ("pie and radial: the hovered slice is its colour times 1.08 and the others are not brightened (polarUtils.ts:18-29)");
+        {
+            const auto chart = rcBuild<PieChart> (rcProps (rcStrings ({ "A", "B", "C", "D" }), rcNumbers ({ 4, 3, 2, 1 })), 600);
+            const auto c = chart->geometry().centre;
+            const auto p = rcAt (c, 0.6 * chart->geometry().outer, 72.0);
+            const auto base = chart->seriesColour (0);
+            const auto scale = [] (juce::uint8 v) { return (juce::uint8) std::min (255, (int) std::lround (v * 1.08)); };
+            const auto want = juce::Colour (scale (base.getRed()), scale (base.getGreen()), scale (base.getBlue()));
+            expect (rcDistance (want, base) > 12.0, "the colour is far enough from white for 1.08 to show");
+            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) p.x, (int) p.y), base) <= 6.0, "at rest it is the series colour");
+            chart->hoverAt (p);
+            expect (rcDistance (ccPaint (*chart).getPixelAt ((int) p.x, (int) p.y), want) <= 6.0, "hovered it is brighter by 8 percent");
+        }
+    }
+
+    //==================================================================================================================
     void pieData()
     {
         beginTest ("pie: equal values keep their written order, hiding by label re-spreads the rest and percentages are over the visible set");
@@ -177,6 +212,29 @@ private:
             const auto empty = rcBuild<PieChart> (rcProps (juce::Array<juce::var>(), juce::Array<juce::var>()), 600);
             expect (empty->showsEmptyState());
             ccPaint (*empty);
+        }
+
+        // StackedLegendView.tsx:95-97 sums the raw values, so a negative one counts in the total and shows a negative share;
+        // formatStackedValue (stackedLegendLayout.ts:28) is value / total. The wedge angle is clamped at 0 (d3 pie).
+        beginTest ("pie: the legend total includes a negative value; the wedge angle for it is 0");
+        {
+            const auto chart = rcBuild<PieChart> (rcProps (rcStrings ({ "A", "B" }), rcNumbers ({ 3, -1 })), 600);
+            expectEquals (chart->legendValue (0), juce::String ("150.0%"), "3 of a total of 2");
+            expectEquals (chart->legendValue (1), juce::String ("-50.0%"));
+            expect (chart->slicePath (1).isEmpty() || chart->slicePath (1).getBounds().isEmpty(), "no arc for a negative value");
+        }
+
+        // helpers.ts:64-69 buildSliceData: no filter on the category's type
+        beginTest ("pie: a legacy Slice whose category is not a string is still a row");
+        {
+            auto* c = new lang::ComponentValue ("Slice", "x");
+            c->setProperty ("category", 42);
+            c->setProperty ("value", 5);
+            const auto chart = rcBuild<PieChart> (rcProps (juce::Array<juce::var> { juce::var (c) }, juce::Array<juce::var>()), 600);
+            expectEquals ((int) chart->slices().size(), 1);
+
+            if (! chart->slices().empty())
+                expectEquals (chart->slices()[0].label, juce::String ("42"));
         }
 
         beginTest ("pie: a legend click hides a slice by label and a streamed value keeps the hide");

@@ -28,7 +28,7 @@ namespace openui::render::markdown
         struct Window
         {
             std::vector<juce::TextLayout::Line> lines;  // the kept lines, in window coordinates
-            float droppedY = 0.0f;                       // baseline of the line the next window starts with
+            float droppedTop = 0.0f;                     // top (baseline - ascent) of the line the next window starts with
             int consumed = 0;                            // characters of the window the kept lines cover
         };
 
@@ -65,16 +65,30 @@ namespace openui::render::markdown
             for (int i = 0; i < piece.getNumAttributes(); ++i)
             {
                 const auto& a = piece.getAttribute (i);
-                k << '|' << a.range.getStart() << ',' << a.range.getEnd() << ',' << a.font.toString() << ',' << (int) a.colour.getARGB();
+                // Full font identity (Track 2 re-review N-4): toString holds only the family, height and style, so two fonts that
+                // differ in metrics kind, horizontal scale, kerning or underline would otherwise share a cached layout.
+                const auto& f = a.font;
+                k << '|' << a.range.getStart() << ',' << a.range.getEnd() << ',' << f.toString() << ',' << (int) f.getMetricsKind() << ','
+                  << f.getHorizontalScale() << ',' << f.getExtraKerningFactor() << ',' << (int) f.isUnderlined() << ',' << (int) a.colour.getARGB();
             }
 
             return k;
         }
 
+        /** Hebrew to Thaana, NKo, Samaritan, Mandaic, Syriac Supplement and Arabic Extended (0590-08FF), the Hebrew and Arabic
+            presentation forms (FB1D-FDFF, FE70-FEFF), the right to left supplementary scripts (10800-10FFF, 1E800-1EFFF) and the
+            bidi controls RLM, RLE, RLO and RLI. Supplementary emoji and symbols stay left to right. */
+        inline bool isRightToLeft (juce::juce_wchar ch)
+        {
+            return (ch >= 0x0590 && ch <= 0x08FF) || ch == 0x200F || ch == 0x202B || ch == 0x202E || ch == 0x2067
+                   || (ch >= 0xFB1D && ch <= 0xFDFF) || (ch >= 0xFE70 && ch <= 0xFEFF)
+                   || (ch >= 0x10800 && ch <= 0x10FFF) || (ch >= 0x1E800 && ch <= 0x1EFFF);
+        }
+
         inline bool hasRightToLeft (const juce::String& text)
         {
             for (auto c = text.getCharPointer(); ! c.isEmpty();)
-                if (const auto ch = c.getAndAdvance(); ch >= 0x0590 && ch <= 0x08FF)
+                if (isRightToLeft (c.getAndAdvance()))
                     return true;
 
             return false;
@@ -121,7 +135,7 @@ namespace openui::render::markdown
             windows.clear();
 
         std::vector<std::unique_ptr<juce::TextLayout::Line>> composed;
-        float offset = 0.0f, prevDroppedY = 0.0f;
+        float offset = 0.0f, prevDroppedTop = 0.0f;
         int start = 0;
 
         while (start < total)
@@ -151,7 +165,10 @@ namespace openui::render::markdown
                 for (int i = 0; i < keep; ++i)
                     fresh.lines.push_back (layout.getLine (i));
 
-                fresh.droppedY = last ? 0.0f : layout.getLine (n - 1).lineOrigin.y;
+                {
+                    const auto& dropped = layout.getLine (n - 1);
+                    fresh.droppedTop = last ? 0.0f : dropped.lineOrigin.y - dropped.ascent;
+                }
                 fresh.consumed = last ? end - start : layout.getLine (n - 1).stringRange.getStart();
 
                 if (fresh.consumed <= 0)
@@ -160,9 +177,11 @@ namespace openui::render::markdown
                 w = last ? &fresh : &(windows[key] = std::move (fresh));
             }
 
-            // This window's first baseline lands where the previous window's dropped line sat.
+            // This window's first line lands where the previous window's dropped line sat. Compared by line top, not baseline: the
+            // dropped line was cut at the window edge, so its ascent counts only the fonts before the cut, while the first line here
+            // is whole (juce_JustifiedText.cpp:229-326 puts the baseline at line top + the tallest ascent on the line).
             if (start > 0)
-                offset += prevDroppedY - w->lines.front().lineOrigin.y;
+                offset += prevDroppedTop - (w->lines.front().lineOrigin.y - w->lines.front().ascent);
 
             for (const auto& l : w->lines)
             {
@@ -176,7 +195,7 @@ namespace openui::render::markdown
                 composed.push_back (std::move (copy));
             }
 
-            prevDroppedY = w->droppedY;
+            prevDroppedTop = w->droppedTop;
             start += w->consumed;
         }
 

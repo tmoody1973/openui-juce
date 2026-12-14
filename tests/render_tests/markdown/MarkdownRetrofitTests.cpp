@@ -519,6 +519,14 @@ struct MarkdownRetrofitTests : juce::UnitTest
 
                 expect (shownView != nullptr, "the text is drawn by a Markdown view");
 
+                // M-8: the text arrives in the label with its line breaks intact; the view only draws it.
+                if (shownView != nullptr)
+                {
+                    auto* hostLabel = mdHostLabel (*shownView);
+                    expect (hostLabel != nullptr && hostLabel->getText() == text,
+                            "arrives with its line breaks: " + text.replace ("\r", "\\r").replace ("\n", "\\n"));
+                }
+
                 if (viewOut != nullptr && shownView != nullptr)
                 {
                     *viewOut = shownView;
@@ -597,6 +605,21 @@ struct MarkdownRetrofitTests : juce::UnitTest
                     {
                         expect (run == ink, which + "the code text is the host's ink");
                         expectGreaterOrEqual (fmContrast (run, ground), 4.5, which + "and reads on the host ground");
+                    }
+
+                    // M-10: the code ground and the task box come from the host look too, not from the light tokens.
+                    const auto t = shown->activeTokens();
+                    const auto& light = theme::tokensFor (theme::Theme::light);
+                    expect (t.codePlain == ink, which + "codePlain is the host ink");
+                    expect (t.display == ground.interpolatedWith (ink, 0.08f), which + "display is the host ground sunk toward its ink");
+                    expect (t.primary == host.findColour (juce::TextButton::buttonOnColourId), which + "primary is the host's on-button colour");
+                    expect (t.onPrimary == t.primary.contrasting (1.0f), which + "onPrimary is black or white, whichever reads on primary");
+                    expectGreaterOrEqual (fmContrast (t.onPrimary, t.primary), 4.5, which + "and it reads");
+
+                    if (dark)
+                    {
+                        expect (t.display != light.display, which + "display is not the light theme's");
+                        expect (t.primary != light.primary, which + "primary is not the light theme's");
                     }
                 }
 

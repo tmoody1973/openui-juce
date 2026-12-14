@@ -32,14 +32,14 @@ namespace openui::render
     namespace
     {
         constexpr int moPad = 12, moGap = 12, moClose = 28, moTitleGap = 8, moRadius = 12;
-        constexpr float mdMaxWidth = 0.9f, mdMaxHeight = 0.85f;
+        constexpr float moMaxWidth = 0.9f, moMaxHeight = 0.85f;
 
-        int mdWidthFor (const juce::String& size)
+        int moWidthFor (const juce::String& size)
         {
             return size == "sm" ? 400 : size == "lg" ? 720 : 560;
         }
 
-        bool mdIsTrue (const juce::var& v)
+        bool moIsTrue (const juce::var& v)
         {
             return v.isBool() ? (bool) v : v.isString() && v.toString() == "true";
         }
@@ -96,9 +96,9 @@ namespace openui::render
                     return;
 
                 const auto area = parent->getLocalBounds();
-                const auto w = std::max (0, std::min (widthLimit, juce::roundToInt ((float) area.getWidth() * mdMaxWidth)));
+                const auto w = std::max (0, std::min (widthLimit, juce::roundToInt ((float) area.getWidth() * moMaxWidth)));
                 const auto wanted = headerHeight (w) + moPad + body.getPreferredHeight (std::max (0, w - 2 * moPad)) + moPad;
-                const auto h = std::min (wanted, juce::roundToInt ((float) area.getHeight() * mdMaxHeight));
+                const auto h = std::min (wanted, juce::roundToInt ((float) area.getHeight() * moMaxHeight));
                 setBounds (juce::Rectangle<int> (w, h).withCentre (area.getCentre()));
                 layout();   // setBounds lays out only when the size changed; a child may have changed at the same size
             }
@@ -155,7 +155,7 @@ namespace openui::render
             }
 
             juce::Viewport scroller;
-            int widthLimit = mdWidthFor ({});
+            int widthLimit = moWidthFor ({});
         };
 
         //======================================================================
@@ -177,7 +177,7 @@ namespace openui::render
             {
                 const auto& title = p.props["title"];
                 card.setHeading (title.isString() ? title.toString() : juce::String());
-                card.setWidthLimit (mdWidthFor (p.props["size"].toString()));
+                card.setWidthLimit (moWidthFor (p.props["size"].toString()));
                 runtime = ctx.runtime;
                 statementOpen = ctx.statementOpen;
 
@@ -194,7 +194,7 @@ namespace openui::render
                     if (closeHeld && ! statementOpen)
                         queueClosedWrite();
 
-                    wanted = ! closeHeld && mdIsTrue (p.props["open"]);
+                    wanted = ! closeHeld && moIsTrue (p.props["open"]);
                 }
                 else
                 {
@@ -204,7 +204,7 @@ namespace openui::render
                     if (! literal.equalsWithSameType (lastLiteral))
                     {
                         lastLiteral = literal;
-                        localOpen = mdIsTrue (literal);
+                        localOpen = moIsTrue (literal);
                     }
 
                     wanted = localOpen;

@@ -206,6 +206,13 @@ namespace openui::render::markdown
             return layout.textColours();
         }
 
+        /** The tokens the layout reads now, for tests: a host look's are derived from its own colours, not the light theme's. */
+        theme::Tokens activeTokens()
+        {
+            placeNow();
+            return host.valid ? host.tokens : theme::themeOf (*this);
+        }
+
         std::vector<juce::Font> textFonts()
         {
             placeNow();

@@ -209,3 +209,10 @@ Tests (`MarkdownStreamingTests.cpp`, group "Markdown streaming"): `windowedLayou
 baselines, left edges, run ranges, glyph counts, height and width against a single `createLayout`, three lengths at three widths);
 `shortAndRightToLeftTextIsOnePiece`; `streamingCostIsFlat` (median chunk at 6,000 characters under 3x the median at 1,500, for
 MarkDownRenderer and TextContent; no wall-clock bound). The scaling test failed with the windows off (ratio 4.07) and passes with them.
+
+Amendment (Track 2 re-review, fix round "seams"): the windows are stitched by line top (baseline minus ascent), not by baseline. The
+line a window drops is cut at the window edge, so its ascent counts only the fonts before the cut; stitching on baselines left every later
+line up to a few points too high when a taller font (inline code, a fallback glyph) sat after the cut. The equality claim above is now
+tested over mono code, emoji and CJK spans and hard newlines around the cuts, at widths that really take the windowed path
+(windowedLayoutEqualsOneShot, windowedLayoutEqualsOneShotAcrossSeams). The cache key carries the full font identity, and right to left
+detection covers the presentation forms, supplementary right to left scripts and the bidi controls.

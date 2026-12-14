@@ -2,6 +2,7 @@
 #include "MdParse.h"
 #include "MdLayout.h"
 #include "MdInlines.cpp"
+#include "MdFlatten.cpp"
 #include "MdParse.cpp"
 #include "MdLayout.cpp"
 #include "MarkDownRenderer.cpp"

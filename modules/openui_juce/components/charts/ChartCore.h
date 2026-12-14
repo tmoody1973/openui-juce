@@ -50,6 +50,8 @@ namespace openui::render::charts
     /** Charts/utils/paletteUtils.ts getDistributedColors over the 11-colour palette: which palette index series `i` of
         `seriesCount` takes. 1 gives {5}; 2 gives {4, 6}; 3 or more `wrap (5 + i - floor ((n - 1) / 2))`. */
     std::vector<int> paletteIndices (int seriesCount);
+    /** paletteIndices (n)[i] without building the list: -1 for an i outside 0 to n - 1. */
+    int paletteIndexAt (int i, int n);
 
     /** Charts/utils/styleUtils.ts numberTickFormatter: K, M, B, T from 1e3, 1e6, 1e9, 1e12 with one decimal while the
         scaled value is below 10 (JavaScript toFixed rounding); below 1000 a non-integer shows two decimals. */

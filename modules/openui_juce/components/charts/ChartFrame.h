@@ -83,6 +83,11 @@ namespace openui::render::charts
         bool markIsPlain (int index) const;
 
         int chartHeight() const;
+        /** How many times a legend was built (legendEntries) since construction: a paint builds it a few times, never once per mark. */
+        int legendBuilds() const noexcept  { return legendBuildCount; }
+        /** How many times the base layout (axes, plot, legend rectangle) was worked out since construction: once per width and state,
+            not once per call. */
+        int layoutRuns() const noexcept  { return layoutCount; }
         int getPreferredHeight (int width) override;
 
         //==============================================================================================================
@@ -92,6 +97,8 @@ namespace openui::render::charts
         void mouseUp (const juce::MouseEvent&) override;
         void lookAndFeelChanged() override;
         void parentHierarchyChanged() override;
+        /** Every chart has one slot of data parts (Series, ScatterSeries): mounted, then hidden, for they draw nothing. */
+        void setSlotChildren (const juce::String&, const std::vector<juce::Component*>&) override;
 
     protected:
         /** For a chart whose hover key moves when its data does: put the hover back, or pass an invalid target to drop it. */
@@ -108,12 +115,19 @@ namespace openui::render::charts
         /** The tooltip's heading: by default the category at `target.index`. */
         virtual juce::String tooltipTitle (HoverTarget target) const;
         /** The legend rows: by default one per series, by name. */
-        virtual std::vector<LegendEntry> legendEntries() const;
+        virtual std::vector<LegendEntry> legendEntries() const;   // an override counts itself in legendBuildCount
+        /** How many legend entries there are and what entry `i` is called, without building them: hidden-state and palette lookups
+            run once per mark, and must not build the legend each time. They agree with legendEntries(). */
+        virtual int legendCount() const;
+        virtual juce::String legendName (int i) const;
+        /** The series that are drawn (not hidden), as indexes into the data. */
+        std::vector<int> visibleSeries() const;
         /** The y domain before nice(): by default the visible series' values (a hidden series rescales the axis, useChartData.ts:30-33),
             missing as 0, with 0 included when `includeZero` (research 0.3, utils/yDomain.ts). */
         virtual std::pair<double, double> valueExtent() const;
         /** Whether the legend entry called `name` is hidden. For legendEntries() overrides: isHidden asks legendEntries, so
             an override that needs the hidden state (the slice charts' percentages) must not call it. */
+        void countLegendBuild() const noexcept  { ++legendBuildCount; }
         bool isHiddenName (const juce::String& name) const  { return hidden.count (name) > 0; }
         /** Drop every path, gradient, font or colour the subclass built from the theme (JIVE lesson 1). */
         virtual void dropThemeCaches() {}
@@ -131,11 +145,15 @@ namespace openui::render::charts
         virtual float categoryCentre (int index, juce::Rectangle<float> plot) const;
 
         // Series marks (brief: every chart strokes and marks series i with seriesMarks[paletteIndices[i]]).
-        void strokeSeries (juce::Graphics&, const juce::Path&, int series, float thickness) const;
+        // `alpha` multiplies every colour a mark is drawn in (the reference's fill-opacity and stroke-opacity): a dimmed or faded mark,
+        // whose marks do not overlap, needs no transparency layer, which is an offscreen image the size of the clip.
+        void strokeSeries (juce::Graphics&, const juce::Path&, int series, float thickness, float alpha = 1.0f) const;
         void drawMarker (juce::Graphics&, juce::Point<float> centre, int series, float radius, float ringWidth = 1.0f, float alpha = 1.0f) const;
         /** `brightness` multiplies every channel of the series colour (the polar charts' hover filter); 1 leaves it as is. */
-        void fillSeries (juce::Graphics&, const juce::Path& shape, int series, float brightness = 1.0f) const;
-        void paintSwatch (juce::Graphics&, juce::Rectangle<float> area, int series) const;
+        void fillSeries (juce::Graphics&, const juce::Path& shape, int series, float brightness = 1.0f, float alpha = 1.0f) const;
+        void paintSwatch (juce::Graphics&, juce::Rectangle<float> area, int series, float alpha = 1.0f) const;
+        /** One grid line in the theme's border colour: dashed 3 on 3, or solid (a zero line when the domain spans negatives). */
+        void paintGridLine (juce::Graphics&, juce::Line<float> line, bool solid) const;
 
         LegendStyle legendStyle = LegendStyle::row;
         bool cartesian = true;                 ///< false for Radar, Pie and Radial: no y axis, grid or x labels
@@ -163,7 +181,12 @@ namespace openui::render::charts
             float x = 0.0f;
         };
 
-        Layout layoutFor (int width) const;
+        /** The layout at `width`, kept until the data, the hidden set, a title, the height rules or the theme change. The reference is
+            good until the next call that could change it: do not hold it across a call that asks for another width. */
+        const Layout& layoutFor (int width) const;
+        Layout buildLayout (int width) const;
+        void invalidateLayout() noexcept  { layoutCache.valid = false; }
+        int shownEntries() const;   ///< the legend entries that are not hidden
         int paletteSlot (int index) const;
         std::vector<XLabel> xLabelsFor (const Layout&) const;
         /** The hovered x label when its text is cut, so its tooltip shows the full text. */
@@ -171,8 +194,8 @@ namespace openui::render::charts
         /** The tooltip box for content `widest` by `height` px, placed at the hover point as the data tooltip is. */
         juce::Rectangle<int> placeTooltip (float widest, float height) const;
         int legendHeightFor (int width) const;
-        std::vector<juce::Rectangle<int>> legendRects (juce::Rectangle<float> area) const;
-        int visibleStackedRows() const;
+        std::vector<juce::Rectangle<int>> legendRects (juce::Rectangle<float> area, const std::vector<LegendEntry>& entries) const;
+        int visibleStackedRows (int entryCount) const;
         bool stackedBeside (int width) const;
 
         void paintEmpty (juce::Graphics&);
@@ -184,8 +207,18 @@ namespace openui::render::charts
         template <typename Change>
         void changing (Change&& change);
 
+        struct LayoutCache
+        {
+            bool valid = false;
+            int width = 0;
+            Layout layout;
+        };
+
         ChartData data;
+        mutable LayoutCache layoutCache;
+        std::vector<juce::Component::SafePointer<juce::Component>> dataParts;
         std::set<juce::String> hidden;
+        mutable int legendBuildCount = 0, layoutCount = 0;
         HoverTarget hover;
         int labelHover = -1;   // the category whose cut x label is under the pointer
         juce::Point<float> hoverPoint;

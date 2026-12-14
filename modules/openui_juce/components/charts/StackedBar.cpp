@@ -179,27 +179,21 @@ namespace openui::render::charts
             if (box.isEmpty())
                 continue;
 
-            const auto opacity = opacityOf (i);
-
-            if (opacity < 1.0f)
-                g.beginTransparencyLayer (opacity);
+            const auto opacity = opacityOf (i);   // in the colours, not a layer: the segments do not overlap (R-C32)
 
             // radius-xs on the outer corners of the first and last segment only (:first-child, :last-child)
             juce::Path segment;
             segment.addRoundedRectangle (box.getX(), box.getY(), box.getWidth(), box.getHeight(), k.radiusSmall, k.radiusSmall,
                                          i == first, i == last, i == first, i == last);
-            fillSeries (g, segment, i);
+            fillSeries (g, segment, i, 1.0f, opacity);
 
             {
                 juce::Graphics::ScopedSaveState state (g);   // the segment is overflow: hidden
                 g.reduceClipRegion (segment);
                 const auto dark = k.ink.getBrightness() > k.panel.getBrightness();
-                g.setColour (k.link.withAlpha (dark ? lineAlphaDark : lineAlphaLight));   // --openui-border-accent-emphasis, R-C25
+                g.setColour (k.link.withAlpha ((dark ? lineAlphaDark : lineAlphaLight) * opacity));   // --openui-border-accent-emphasis, R-C25
                 g.fillRect (segmentLineBounds (i));
             }
-
-            if (opacity < 1.0f)
-                g.endTransparencyLayer();
         }
     }
 

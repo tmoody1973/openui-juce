@@ -2,12 +2,12 @@
 
 // Milestone 5, task 1.2 review round 1 (MOO-949): the series mark in the stacked legend and the tooltip, the full text of a
 // cut x label on hover (CondensedXAxis.tsx), the label kept at its category centre, and a theme switch that wraps the row
-// legend telling the parent. Registered under the same name as ChartCoreTests, so `--test "Chart core"` runs both.
+// legend telling the parent. Its own group, "Chart frame review"; ChartCoreTests keeps "Chart core".
 // Everything paints into a juce::Image; no test opens a window.
 class ChartFrameReviewTests final : public juce::UnitTest
 {
 public:
-    ChartFrameReviewTests() : juce::UnitTest ("Chart core", "render") {}
+    ChartFrameReviewTests() : juce::UnitTest ("Chart frame review", "render") {}
 
     void runTest() override  { fixRoundOneTests(); }
 

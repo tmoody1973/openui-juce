@@ -34,7 +34,6 @@ namespace openui::render::charts
         std::vector<BarMark> barMarks() const  { return marksIn (plotBounds()); }
 
         void update (const ComponentProps&, const RenderContext&) override;
-        void setSlotChildren (const juce::String&, const std::vector<juce::Component*>&) override;
 
     protected:
         explicit BarFrame (bool horizontalBars);
@@ -46,8 +45,6 @@ namespace openui::render::charts
         std::pair<double, double> valueExtent() const override;
         std::vector<TooltipItem> tooltipItems (HoverTarget) const override;
 
-        /** The series that are drawn (not hidden), as indexes into the data. */
-        std::vector<int> visibleSeries() const;
         /** The segments of row `row` for the visible series, in value space: grouped bars run from 0 to the value; stacked
             ones from the running total of their sign. Only the outermost non-zero segment of each sign is `rounded`. */
         struct Segment
@@ -65,7 +62,6 @@ namespace openui::render::charts
 
     private:
         bool stacked = false;
-        std::vector<juce::Component::SafePointer<juce::Component>> seriesParts;
     };
 
     class BarChart final : public BarFrame
@@ -118,6 +114,19 @@ namespace openui::render::charts
         float rowTop (int row, const Rows&) const;
         LinearScale valueScale (juce::Rectangle<float> plot) const;
 
+        /** The category labels cut to the plot width: measuring text is the dear part of a paint, and neither the width nor the
+            labels change between two frames of a hover or a scroll. Kept until the width, the labels or the theme change. */
+        const std::vector<juce::String>& truncatedLabels (float width, const juce::Font&) const;
+        void dropThemeCaches() override  { labelCache.valid = false; }
+
+        struct LabelCache
+        {
+            bool valid = false;
+            float width = 0.0f;
+            std::vector<juce::String> source, cut;
+        };
+
+        mutable LabelCache labelCache;
         float scroll = 0.0f, wheelAccum = 0.0f;
         juce::String xTitleText, yTitleText;
     };

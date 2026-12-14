@@ -237,24 +237,29 @@ namespace openui::render::charts
         return buildChartData (labels, inputs);
     }
 
-    std::vector<int> paletteIndices (int n)
+    int paletteIndexAt (int i, int n)
     {
         constexpr int mid = corePaletteSize / 2;
 
-        if (n <= 0)
-            return {};
+        if (n <= 0 || i < 0 || i >= n)
+            return -1;
 
         if (n == 1)
-            return { mid };
+            return mid;
 
         if (n == 2)
-            return { std::max (mid - 1, 0), std::min (mid + 1, corePaletteSize - 1) };
+            return i == 0 ? std::max (mid - 1, 0) : std::min (mid + 1, corePaletteSize - 1);
 
-        std::vector<int> out;
         const auto offset = (n - 1) / 2;
+        return ((mid + i - offset) % corePaletteSize + corePaletteSize) % corePaletteSize;
+    }
+
+    std::vector<int> paletteIndices (int n)
+    {
+        std::vector<int> out;
 
         for (int i = 0; i < n; ++i)
-            out.push_back (((mid + i - offset) % corePaletteSize + corePaletteSize) % corePaletteSize);
+            out.push_back (paletteIndexAt (i, n));
 
         return out;
     }

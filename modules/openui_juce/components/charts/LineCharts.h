@@ -39,7 +39,6 @@ namespace openui::render::charts
         std::vector<std::pair<float, float>> clipRuns (int series) const;
 
         void update (const ComponentProps&, const RenderContext&) override;
-        void setSlotChildren (const juce::String&, const std::vector<juce::Component*>&) override;
 
     protected:
         explicit LineAreaFrame (bool areaChart);
@@ -57,19 +56,26 @@ namespace openui::render::charts
             double base = 0.0;           ///< what the area is filled down to
         };
 
-        std::vector<int> visibleSeries() const;
+        /** The two scales of one paint or query, found once: the value extent behind the y scale is a walk over the data. */
+        struct Scales
+        {
+            PointScale x;
+            LinearScale y;
+        };
+
         std::vector<int> loneRowsOf (const std::vector<juce::Point<double>>& points) const;
-        std::vector<std::pair<float, float>> runsIn (int series, juce::Rectangle<float> plot) const;
-        juce::Path unbrokenEdge (int series, juce::Rectangle<float> plot) const;
+        // the helpers take the levels and scales already worked out, so a paint finds each once per series, not once per helper
+        std::vector<std::pair<float, float>> runsIn (const std::vector<Level>& levels, const Scales&) const;
+        juce::Path unbrokenEdge (const std::vector<Level>& levels, const Scales&) const;
+        std::vector<juce::Point<double>> pointsIn (const std::vector<Level>& levels, const Scales&) const;
+        std::vector<juce::Path> fillsIn (const std::vector<Level>& levels, const std::vector<std::pair<float, float>>& runs, const Scales&) const;
+        Scales scalesFor (juce::Rectangle<float> plot) const;
         void drawActiveDot (juce::Graphics&, juce::Point<float> centre, int series) const;
         std::vector<Level> levelsFor (int series) const;
-        std::vector<juce::Point<double>> pointsIn (int series, juce::Rectangle<float> plot) const;
-        std::vector<juce::Path> fillsIn (int series, juce::Rectangle<float> plot) const;
         PointScale xScale (juce::Rectangle<float> plot) const;
 
         const bool area;
         Curve curveKind = Curve::monotoneX;
-        std::vector<juce::Component::SafePointer<juce::Component>> seriesParts;
     };
 
     class LineChart final : public LineAreaFrame

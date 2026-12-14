@@ -205,6 +205,28 @@ namespace charttest
             n += a[i] != b[i] ? 1 : 0;
         return n + (int) std::max (a.size(), b.size()) - (int) std::min (a.size(), b.size());
     }
+
+    /** Counts the transparency layers a paint opens: each one is an offscreen image the size of the clip. */
+    struct LayerSpy final : public juce::LowLevelGraphicsSoftwareRenderer
+    {
+        using juce::LowLevelGraphicsSoftwareRenderer::LowLevelGraphicsSoftwareRenderer;
+        void beginTransparencyLayer (float opacity) override
+        {
+            ++layers;
+            juce::LowLevelGraphicsSoftwareRenderer::beginTransparencyLayer (opacity);
+        }
+        int layers = 0;
+    };
+
+    /** Paints `c` through a LayerSpy and returns how many transparency layers that opened. */
+    inline int ccLayers (juce::Component& c)
+    {
+        juce::Image img (juce::Image::ARGB, c.getWidth(), c.getHeight(), true);
+        LayerSpy spy (img);
+        juce::Graphics g (spy);
+        c.paintEntireComponent (g, false);
+        return spy.layers;
+    }
 }
 
 using namespace charttest;

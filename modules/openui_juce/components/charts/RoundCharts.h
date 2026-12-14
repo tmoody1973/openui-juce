@@ -44,6 +44,8 @@ namespace openui::render::charts
         explicit SliceFrame (bool sortDescending);
 
         std::vector<LegendEntry> legendEntries() const override;
+        int legendCount() const override  { return (int) rows.size(); }
+        juce::String legendName (int i) const override  { return i >= 0 && i < (int) rows.size() ? rows[(size_t) i].label : juce::String(); }
         std::vector<TooltipItem> tooltipItems (HoverTarget) const override;
         juce::String tooltipTitle (HoverTarget) const override;
 
@@ -51,6 +53,11 @@ namespace openui::render::charts
         static juce::Rectangle<float> chartRectOf (juce::Rectangle<float> plot)  { return plot.withTop (plot.getY() - 10.0f); }
 
     private:
+        /** The two totals the legend takes percentages of: the visible values with a negative one counted as 0 (the single bar), and
+            the raw sum (the pie and the radial chart, which show a negative share). Found once per legend, not once per row. */
+        struct Totals { double clamped = 0.0, raw = 0.0; };
+        Totals totals() const;
+        juce::String legendValueIn (int entry, const Totals&) const;
         void readRows (const juce::var& labels, const juce::var& values);
 
         const bool sorted;
@@ -134,8 +141,16 @@ namespace openui::render::charts
         HoverTarget targetAt (juce::Point<float>, juce::Rectangle<float> plot) const override;
 
     private:
+        /** What every bar reads: the visible entries in order and the largest of their values. Found once per paint or hit test. */
+        struct Bars
+        {
+            std::vector<int> shown;
+            double maxValue = 0.0;
+        };
+
         Geometry geometryIn (juce::Rectangle<float> chart) const;
-        juce::Path barIn (int entry, const Geometry&) const;
+        Bars barsNow() const;
+        juce::Path barIn (int entry, const Geometry&, const Bars&) const;
     };
 
     //==================================================================================================================
@@ -231,7 +246,6 @@ namespace openui::render::charts
         float labelBudget (int axis) const;
 
         void update (const ComponentProps&, const RenderContext&) override;
-        void setSlotChildren (const juce::String&, const std::vector<juce::Component*>&) override;
 
     protected:
         void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) override;
@@ -244,11 +258,8 @@ namespace openui::render::charts
         juce::Rectangle<float> chartArea() const;
         juce::Rectangle<float> chartAreaIn (juce::Rectangle<float> plot) const;
         Anchor anchorFor (int axis) const;
-        std::vector<int> visibleSeries() const;
-        std::optional<juce::Point<float>> vertexIn (int series, int axis, juce::Point<float> centre, float size) const;
+        std::optional<juce::Point<float>> vertexIn (int series, int axis, juce::Point<float> centre, float size, double top) const;
         void drawActiveDot (juce::Graphics&, juce::Point<float>, int series) const;
-
-        std::vector<juce::Component::SafePointer<juce::Component>> seriesParts;
     };
 
     /** Registers RadarChart, PieChart, RadialChart, SingleStackedBarChart and Slice. */

@@ -22,6 +22,7 @@ namespace openui::render::charts
     {
         const auto before = getPreferredHeight (getWidth());
         change();
+        invalidateLayout();   // the data, the hidden set, a title or the height rules may have moved the layout
 
         if (before != getPreferredHeight (getWidth()))
             invalidatePreferredSize();
@@ -41,36 +42,55 @@ namespace openui::render::charts
             if (labelHover >= data.rows())
                 labelHover = -1;
 
-            const auto entries = legendEntries();
-            const bool anyShown = std::any_of (entries.begin(), entries.end(), [&] (const LegendEntry& e) { return hidden.count (e.name) == 0; });
-
-            if (! anyShown)
+            if (shownEntries() == 0)
                 hidden.clear();   // never every series hidden: the last shown one stays
         });
     }
 
+    int ChartFrame::shownEntries() const
+    {
+        int shown = 0;
+
+        for (int i = 0, n = legendCount(); i < n; ++i)
+            shown += hidden.count (legendName (i)) == 0 ? 1 : 0;
+
+        return shown;
+    }
+
     bool ChartFrame::isHidden (int entry) const
     {
-        const auto entries = legendEntries();
-        return entry >= 0 && entry < (int) entries.size() && hidden.count (entries[(size_t) entry].name) > 0;
+        return entry >= 0 && entry < legendCount() && hidden.count (legendName (entry)) > 0;
+    }
+
+    std::vector<int> ChartFrame::visibleSeries() const
+    {
+        std::vector<int> out;
+
+        for (int s = 0; s < data.seriesCount(); ++s)
+            if (! isHidden (s))
+                out.push_back (s);
+
+        return out;
+    }
+
+    void ChartFrame::setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children)
+    {
+        remountSlot (*this, dataParts, children);
+
+        for (auto& part : dataParts)
+            if (part != nullptr)
+                part->setVisible (false);   // a Series, ScatterSeries or the like draws nothing
     }
 
     bool ChartFrame::toggleSeries (int entry)
     {
-        const auto entries = legendEntries();
-
-        if (entry < 0 || entry >= (int) entries.size())
+        if (entry < 0 || entry >= legendCount())
             return false;
 
-        const auto& name = entries[(size_t) entry].name;
+        const auto name = legendName (entry);
 
-        if (hidden.count (name) == 0)
-        {
-            const auto shown = std::count_if (entries.begin(), entries.end(), [&] (const LegendEntry& e) { return hidden.count (e.name) == 0; });
-
-            if (shown <= 1)
-                return false;   // useSeriesVisibility.ts:17-18
-        }
+        if (hidden.count (name) == 0 && shownEntries() <= 1)
+            return false;   // useSeriesVisibility.ts:17-18
 
         changing ([&] { if (hidden.erase (name) == 0) hidden.insert (name); });
         return true;
@@ -78,7 +98,8 @@ namespace openui::render::charts
 
     void ChartFrame::hoverAt (juce::Point<float> p)
     {
-        const auto labels = xLabelsFor (layoutFor (getWidth()));
+        const auto& base = layoutFor (getWidth());
+        const auto labels = xLabelsFor (base);
         const auto cut = std::find_if (labels.begin(), labels.end(), [&] (const XLabel& x) { return x.drawn != x.full && x.box.contains (p); });
 
         if (cut != labels.end())
@@ -122,7 +143,7 @@ namespace openui::render::charts
             return;
         }
 
-        const auto count = (int) legendEntries().size();
+        const auto count = legendCount();
 
         for (int i = 0; i < count; ++i)
             if (legendEntryBounds (i).toFloat().contains (p))
@@ -165,8 +186,21 @@ namespace openui::render::charts
     //==================================================================================================================
     // Layout
 
-    ChartFrame::Layout ChartFrame::layoutFor (int width) const
+    const ChartFrame::Layout& ChartFrame::layoutFor (int width) const
     {
+        if (! layoutCache.valid || layoutCache.width != width)
+        {
+            layoutCache.layout = buildLayout (width);
+            layoutCache.width = width;
+            layoutCache.valid = true;
+        }
+
+        return layoutCache.layout;
+    }
+
+    ChartFrame::Layout ChartFrame::buildLayout (int width) const
+    {
+        ++layoutCount;
         Layout l;
         const auto w = (float) width;
         float y = yTitle.isNotEmpty() && ! data.empty() ? frameYTitleBlock : 0.0f;
@@ -249,12 +283,20 @@ namespace openui::render::charts
 
     std::vector<LegendEntry> ChartFrame::legendEntries() const
     {
+        countLegendBuild();
         std::vector<LegendEntry> out;
 
         for (const auto& name : data.series)
             out.push_back ({ name, {} });
 
         return out;
+    }
+
+    int ChartFrame::legendCount() const  { return data.seriesCount(); }
+
+    juce::String ChartFrame::legendName (int i) const
+    {
+        return i >= 0 && i < data.seriesCount() ? data.series[(size_t) i] : juce::String();
     }
 
     juce::String ChartFrame::tooltipTitle (HoverTarget t) const
@@ -269,10 +311,10 @@ namespace openui::render::charts
         if (data.empty())
             return lastPreferredHeight = chartHeight();
 
-        const auto l = layoutFor (width);
+        const auto& l = layoutFor (width);
         auto bottom = l.chart.getBottom() + (xTitle.isNotEmpty() ? frameXTitleBlock : 0.0f);
 
-        if (legendStyle != LegendStyle::none && ! legendEntries().empty())
+        if (legendStyle != LegendStyle::none && legendCount() > 0)
             bottom = std::max (bottom, l.legend.getY() + (float) legendHeightFor (width));
 
         return lastPreferredHeight = (int) std::ceil (bottom);
@@ -283,7 +325,7 @@ namespace openui::render::charts
 
     int ChartFrame::paletteSlot (int index) const
     {
-        return paletteInOrder ? ((index % 11) + 11) % 11 : framePaletteSlot (index, (int) legendEntries().size());
+        return paletteInOrder ? ((index % 11) + 11) % 11 : framePaletteSlot (index, legendCount());
     }
 
     juce::Colour ChartFrame::seriesColour (int index) const
@@ -302,9 +344,9 @@ namespace openui::render::charts
         return m.dash.empty() && m.marker == theme::MarkerShape::circle;
     }
 
-    void ChartFrame::strokeSeries (juce::Graphics& g, const juce::Path& path, int series, float thickness) const
+    void ChartFrame::strokeSeries (juce::Graphics& g, const juce::Path& path, int series, float thickness, float alpha) const
     {
-        g.setColour (seriesColour (series));
+        g.setColour (seriesColour (series).withMultipliedAlpha (alpha));
         g.fillPath (frameStroked (path, seriesMark (series).dash, thickness));
     }
 
@@ -322,9 +364,10 @@ namespace openui::render::charts
         }
     }
 
-    void ChartFrame::fillSeries (juce::Graphics& g, const juce::Path& shape, int series, float brightness) const
+    void ChartFrame::fillSeries (juce::Graphics& g, const juce::Path& shape, int series, float brightness, float alpha) const
     {
-        g.setColour (brightness == 1.0f ? seriesColour (series) : frameBrightened (seriesColour (series), brightness));   // 1: the exact palette colour, no HSB round trip
+        const auto base = juce::exactlyEqual (brightness, 1.0f) ? seriesColour (series) : frameBrightened (seriesColour (series), brightness);   // 1: the exact palette colour, no HSB round trip
+        g.setColour (base.withMultipliedAlpha (alpha));
         g.fillPath (shape);
 
         if (markIsPlain (series))
@@ -342,11 +385,30 @@ namespace openui::render::charts
 
         juce::Graphics::ScopedSaveState state (g);
         g.reduceClipRegion (shape);
-        g.setColour (theme::themeOf (*this).panel);
+        g.setColour (theme::themeOf (*this).panel.withMultipliedAlpha (alpha));   // a dimmed mark dims its pattern with it
         g.fillPath (tiles);
 
         if (! mark.dash.empty())
             g.fillPath (frameStroked (shape, mark.dash, 1.5f));
+    }
+
+    void ChartFrame::paintGridLine (juce::Graphics& g, juce::Line<float> line, bool solid) const
+    {
+        juce::Path path;
+        path.startNewSubPath (line.getStart());
+        path.lineTo (line.getEnd());
+        g.setColour (theme::themeOf (*this).border);
+
+        if (solid)
+        {
+            g.strokePath (path, juce::PathStrokeType (1.0f));
+            return;
+        }
+
+        const float dash[] { 3.0f, 3.0f };   // charts.css: stroke-dasharray 3 3
+        juce::Path dashed;
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, path, dash, 2);
+        g.fillPath (dashed);
     }
 
     //==================================================================================================================
@@ -360,7 +422,7 @@ namespace openui::render::charts
             return;
         }
 
-        const auto l = layoutFor (getWidth());
+        const auto l = layoutFor (getWidth());   // a copy: paintPlot may ask for another width, which would replace the cached one
 
         if (cartesian)
             paintAxes (g, l);
@@ -383,28 +445,14 @@ namespace openui::render::charts
 
     void ChartFrame::paintAxes (juce::Graphics& g, const Layout& l)
     {
-        const auto& k = theme::themeOf (*this);
         const auto font = chartLabelFont();
         const bool spansNegative = l.scale.domain[0] < 0.0;
-        const float dash[] { 3.0f, 3.0f };
         g.setFont (font);
 
         for (auto t : l.ticks)
         {
             const auto y = std::round ((float) l.scale (t)) + 0.5f;
-            juce::Path line;
-            line.startNewSubPath (l.plot.getX(), y);
-            line.lineTo (l.plot.getRight(), y);
-            g.setColour (k.border);
-
-            if (spansNegative && std::fpclassify (t) == FP_ZERO)
-                g.strokePath (line, juce::PathStrokeType (1.0f));   // the zero line, solid only when the domain spans negatives
-            else
-            {
-                juce::Path dashed;
-                juce::PathStrokeType (1.0f).createDashedStroke (dashed, line, dash, 2);
-                g.fillPath (dashed);
-            }
+            paintGridLine (g, { l.plot.getX(), y, l.plot.getRight(), y }, spansNegative && std::fpclassify (t) == FP_ZERO);   // the zero line, solid only when the domain spans negatives
 
             g.setColour (theme::secondaryInkOf (*this));
             g.drawText (formatTick (t), juce::Rectangle<float> (l.chart.getX(), y - frameLine / 2.0f, l.yAxisWidth - 8.0f, frameLine),
@@ -487,7 +535,8 @@ namespace openui::render::charts
 
     void ChartFrame::lookAndFeelChanged()
     {
-        dropThemeCaches();   // the base caches nothing from the theme: colours, marks and fonts are read in paint
+        dropThemeCaches();   // colours, marks and fonts are read in paint; the layout measures text, so it goes too
+        invalidateLayout();
 
         // High contrast widens the row legend's swatches, which can wrap the legend: tell the parent so it lays out again.
         // Ask at the width the component has now (the parent may have probed at another one), else at the last probe.
@@ -503,6 +552,7 @@ namespace openui::render::charts
     void ChartFrame::parentHierarchyChanged()
     {
         dropThemeCaches();   // a new parent may carry another theme
+        invalidateLayout();
         repaint();
     }
 }

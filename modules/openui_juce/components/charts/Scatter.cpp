@@ -79,7 +79,11 @@ namespace openui::render::charts
 
     void ScatterChart::update (const ComponentProps& p, const RenderContext& ctx)
     {
-        const auto hoveredBefore = hoverTarget().valid() ? pointOf (hoverTarget()) : std::make_pair (-1, -1);   // (dataset, point), not the flat index
+        // (dataset name, point), not the flat index: the reference compares dataset names (ScatterDots.tsx isHoveredDataset), so a dataset
+        // that moved, or a first one with the same name, keeps the hover
+        const auto before = hoverTarget().valid() ? pointOf (hoverTarget()) : std::make_pair (-1, -1);
+        const auto hoveredName = before.first >= 0 ? sets[(size_t) before.first].name : juce::String();
+        const auto hoveredPoint = before.second;
         sets = scReadDatasets (p.props["datasets"]);
         xLabel = p.props["xLabel"].isString() ? std::optional<juce::String> (p.props["xLabel"].toString()) : std::nullopt;
         yLabel = p.props["yLabel"].isString() ? std::optional<juce::String> (p.props["yLabel"].toString()) : std::nullopt;
@@ -102,22 +106,23 @@ namespace openui::render::charts
         setData (std::move (d));
 
         // The base keeps the flat index, which moves when an earlier dataset gains or loses a point: put the hover back on the same dot, or drop it.
-        if (hoveredBefore.first >= 0)
+        if (before.first >= 0)
         {
-            const auto [s, i] = hoveredBefore;
-            setHoverTarget (s < (int) sets.size() && i < (int) sets[(size_t) s].points.size() ? HoverTarget { flatIndex (s, i), s } : HoverTarget {});
+            HoverTarget restored;
+
+            for (int s = 0; s < (int) sets.size(); ++s)
+                if (sets[(size_t) s].name == hoveredName)
+                {
+                    if (hoveredPoint < (int) sets[(size_t) s].points.size())
+                        restored = { flatIndex (s, hoveredPoint), s };
+
+                    break;   // the first dataset of that name, as a name lookup finds it
+                }
+
+            setHoverTarget (restored);
         }
 
         repaint();
-    }
-
-    void ScatterChart::setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children)
-    {
-        remountSlot (*this, parts, children);
-
-        for (auto& part : parts)
-            if (part != nullptr)
-                part->setVisible (false);   // a ScatterSeries draws nothing
     }
 
     //==================================================================================================================
@@ -190,50 +195,38 @@ namespace openui::render::charts
         return point >= 0 && point < (int) sets[(size_t) t.series].points.size() ? std::make_pair (t.series, point) : std::make_pair (-1, -1);
     }
 
+    float ScatterChart::radiusFor (bool hovered)  { return hovered ? dotRadius * hoverScale : dotRadius; }   // ScatterDots.tsx:20
+
     float ScatterChart::radiusOf (int set, int point) const
     {
         const auto h = hoverTarget();
-        return h.valid() && pointOf (h) == std::make_pair (set, point) ? dotRadius * hoverScale : dotRadius;   // ScatterDots.tsx:20
+        return radiusFor (h.valid() && pointOf (h) == std::make_pair (set, point));
     }
 
     float ScatterChart::opacityOf (int set) const
     {
         const auto h = hoverTarget();
-        return h.valid() && h.series != set ? dimmedOpacity : 1.0f;   // ScatterDots.tsx: hasHover && ! isHoveredDataset ? 0.3 : 1
+
+        if (! h.valid() || h.series < 0 || h.series >= (int) sets.size() || set < 0 || set >= (int) sets.size())
+            return 1.0f;
+
+        // ScatterDots.tsx: hasHover && ! isHoveredDataset ? 0.3 : 1, and isHoveredDataset compares names
+        return sets[(size_t) h.series].name != sets[(size_t) set].name ? dimmedOpacity : 1.0f;
     }
 
     //==================================================================================================================
     void ScatterChart::paintPlot (juce::Graphics& g, juce::Rectangle<float> plot)
     {
-        const auto& k = theme::themeOf (*this);
         const auto geo = geometryIn (plot);
         const auto area = geo.plot;
         const auto hovered = hoverTarget().valid() ? pointOf (hoverTarget()) : std::make_pair (-1, -1);
-        const float dash[] { 3.0f, 3.0f };   // charts.css .openui-scatter-chart-grid line: stroke-dasharray 3 3
         const auto spansNegative = geo.y.domain[0] < 0.0;
         g.setFont (chartLabelFont());
-
-        auto stroked = [&] (juce::Line<float> line, bool solid)
-        {
-            juce::Path path;
-            path.startNewSubPath (line.getStart());
-            path.lineTo (line.getEnd());
-            g.setColour (k.border);
-
-            if (solid)
-                g.strokePath (path, juce::PathStrokeType (1.0f));
-            else
-            {
-                juce::Path dashed;
-                juce::PathStrokeType (1.0f).createDashedStroke (dashed, path, dash, 2);
-                g.fillPath (dashed);
-            }
-        };
 
         for (auto t : geo.yTicks)
         {
             const auto y = std::round (area.getY() + (float) geo.y (t)) + 0.5f;
-            stroked ({ area.getX(), y, area.getRight(), y }, spansNegative && std::fpclassify (t) == FP_ZERO);   // Grid.tsx: solid zero line
+            paintGridLine (g, { area.getX(), y, area.getRight(), y }, spansNegative && std::fpclassify (t) == FP_ZERO);   // Grid.tsx: solid zero line
             g.setColour (theme::secondaryInkOf (*this));
             g.drawText (formatTick (t), juce::Rectangle<float> (plot.getX(), y - frameLine / 2.0f, geo.yAxisWidth - 8.0f, frameLine),
                         juce::Justification::centredRight, false);   // YAxis.tsx: anchor end at width - 8
@@ -242,7 +235,7 @@ namespace openui::render::charts
         for (auto t : geo.xTicks)
         {
             const auto x = std::round (area.getX() + (float) geo.x (t)) + 0.5f;
-            stroked ({ x, area.getY(), x, area.getBottom() }, false);
+            paintGridLine (g, { x, area.getY(), x, area.getBottom() }, false);   // charts.css scatter grid: dasharray 3 3
             g.setColour (theme::secondaryInkOf (*this));
             g.drawText (formatTick (t), juce::Rectangle<float> (x - (float) minTickSpacing / 2.0f, area.getBottom(), (float) minTickSpacing, xAxisHeight),
                         juce::Justification::centred, false);   // NumericXAxis.tsx: centred in the band
@@ -267,7 +260,7 @@ namespace openui::render::charts
 
             for (int i = 0; i < (int) sets[(size_t) s].points.size(); ++i)
                 drawMarker (g, dotCentreIn (geo, sets[(size_t) s].points[(size_t) i]), s,
-                            hovered == std::make_pair (s, i) ? dotRadius * hoverScale : dotRadius, ringWidth, alpha);
+                            radiusFor (hovered == std::make_pair (s, i)), ringWidth, alpha);
         }
     }
 
@@ -321,6 +314,7 @@ namespace openui::render::charts
 
     std::vector<LegendEntry> ScatterChart::legendEntries() const
     {
+        countLegendBuild();
         std::vector<LegendEntry> out;
 
         for (const auto& s : sets)

@@ -215,8 +215,10 @@ private:
                 longTime.ms = std::min (longTime.ms, buildAt320 (longOnes[i], run == 0).ms);
             }
 
-            // A ratio, not wall-clock, so machine load cancels. The linear word cut this guards against took about 300 times as long.
-            expect (longTime.ms <= 25.0 * shortTime.ms + 100.0, longOnes[i].name + ": long labels took " + juce::String (longTime.ms, 0) + " ms against "
+            // A ratio, not wall-clock, so machine load cancels. The linear word cut this guards against took about 300 times as long;
+            // 10 times and 50 ms leave room for the real extra work of long text and fail a quadratic regression. The legend and layout
+            // counters in "Chart paint cost" cover the other quadratic cases without a clock.
+            expect (longTime.ms <= 10.0 * shortTime.ms + 50.0, longOnes[i].name + ": long labels took " + juce::String (longTime.ms, 0) + " ms against "
                                                               + juce::String (shortTime.ms, 0) + " ms with short labels");
         }
     }

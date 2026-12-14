@@ -43,7 +43,6 @@ namespace openui::render::charts
         ScatterChart();
 
         void update (const ComponentProps&, const RenderContext&) override;
-        void setSlotChildren (const juce::String& slot, const std::vector<juce::Component*>& children) override;
 
         const std::vector<Dataset>& datasets() const noexcept  { return sets; }
         Geometry geometry() const;
@@ -55,6 +54,8 @@ namespace openui::render::charts
         int geometryRuns() const noexcept  { return geometryCount; }
         /** The radius it is drawn with now: 4, or 6 when it is the hovered dot. */
         float radiusOf (int set, int point) const;
+        /** The one place the dot radius is decided: paint and hover both ask it. */
+        static float radiusFor (bool hovered);
         /** The opacity dataset `set` is drawn with: 0.3 while a dot of another dataset is hovered, else 1. */
         float opacityOf (int set) const;
         /** The hover target is (flat index over every dataset's points, dataset); these give the pair back. */
@@ -73,7 +74,6 @@ namespace openui::render::charts
 
         std::vector<Dataset> sets;
         mutable int geometryCount = 0;
-        std::vector<juce::Component::SafePointer<juce::Component>> parts;
         std::optional<juce::String> xLabel, yLabel;   ///< none: the tooltip rows read "X" and "Y"
     };
 

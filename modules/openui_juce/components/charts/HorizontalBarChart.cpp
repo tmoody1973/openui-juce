@@ -11,6 +11,11 @@ namespace openui::render::charts
 {
     using namespace frameparts;
 
+    namespace
+    {
+        constexpr float barScrollEpsilon = 1.0e-3f;   // an offset within a thousandth of a row (or pixel) is on that boundary
+    }
+
     HorizontalBarChart::HorizontalBarChart() : BarFrame (true) {}
 
     void HorizontalBarChart::update (const ComponentProps& p, const RenderContext& ctx)
@@ -74,9 +79,8 @@ namespace openui::render::charts
     {
         const auto r = rows();
         const auto now = scrollOffset() / r.groupHeight;
-        constexpr float eps = 1.0e-3f;   // an offset within a thousandth of a row is on that row
         // down: the next boundary below; up: the next boundary above, so the clamped end (between two rows) steps to its row above
-        const auto from = count > 0 ? std::floor (now + eps) : std::ceil (now - eps);
+        const auto from = count > 0 ? std::floor (now + barScrollEpsilon) : std::ceil (now - barScrollEpsilon);
         scroll = std::clamp ((from + (float) count) * r.groupHeight, 0.0f, r.maxScroll);
         clearHover();
         repaint();
@@ -90,7 +94,7 @@ namespace openui::render::charts
         const auto down = wheel.isReversed ? wheel.deltaY : -wheel.deltaY;
         // the chart uses the event when it can still scroll that way: a sideways swipe (no deltaY), a chart that fits
         // and an end already reached are the parent's
-        const bool atEnd = down > 0.0f ? before >= maxScroll - 0.001f : before <= 0.001f;
+        const bool atEnd = down > 0.0f ? before >= maxScroll - barScrollEpsilon : before <= barScrollEpsilon;
         const bool used = maxScroll > 0.0f && down != 0.0f && ! atEnd;
 
         if (! used)
@@ -118,6 +122,25 @@ namespace openui::render::charts
 
         if (! used)
             BarFrame::mouseWheelMove (e, wheel);   // the panel gets what the chart cannot use
+    }
+
+    const std::vector<juce::String>& HorizontalBarChart::truncatedLabels (float width, const juce::Font& font) const
+    {
+        const auto& categories = chartData().categories;
+
+        if (! labelCache.valid || ! juce::exactlyEqual (labelCache.width, width) || labelCache.source != categories)
+        {
+            labelCache.cut.clear();
+
+            for (const auto& c : categories)
+                labelCache.cut.push_back (truncateToWidth (c, width, font));
+
+            labelCache.source = categories;
+            labelCache.width = width;
+            labelCache.valid = true;
+        }
+
+        return labelCache.cut;
     }
 
     float HorizontalBarChart::rowTop (int row, const Rows& r) const
@@ -188,10 +211,8 @@ namespace openui::render::charts
         const auto layout = rowsFor (plot);
         const auto scale = valueScale (plot);
         const auto ticks = scale.ticks (tickCountFor (plot.getWidth()));
-        const auto& k = theme::themeOf (*this);
         const auto font = chartLabelFont();
         const bool spansNegative = scale.domain[0] < 0.0;
-        const float dash[] { 3.0f, 3.0f };
 
         {
             juce::Graphics::ScopedSaveState state (g);
@@ -200,30 +221,17 @@ namespace openui::render::charts
             for (auto t : ticks)   // the dashed grid, upright this time; the zero line is solid when the domain spans negatives
             {
                 const auto x = std::round ((float) scale (t)) + 0.5f;
-                juce::Path line;
-                line.startNewSubPath (x, layout.body.getY());
-                line.lineTo (x, layout.body.getBottom());
-                g.setColour (k.border);
-
-                if (spansNegative && std::fpclassify (t) == FP_ZERO)
-                {
-                    g.strokePath (line, juce::PathStrokeType (1.0f));
-                }
-                else
-                {
-                    juce::Path dashed;
-                    juce::PathStrokeType (1.0f).createDashedStroke (dashed, line, dash, 2);
-                    g.fillPath (dashed);
-                }
+                paintGridLine (g, { x, layout.body.getY(), x, layout.body.getBottom() }, spansNegative && std::fpclassify (t) == FP_ZERO);
             }
 
             paintBars (g, plot);
 
             g.setFont (font);
             g.setColour (theme::secondaryInkOf (*this));
+            const auto& labels = truncatedLabels (plot.getWidth(), font);
 
             for (int r = 0; r < chartData().rows(); ++r)
-                g.drawText (truncateToWidth (chartData().categories[(size_t) r], plot.getWidth(), font),
+                g.drawText (labels[(size_t) r],
                             juce::Rectangle<float> (plot.getX(), rowTop (r, layout), plot.getWidth(), frameLine),
                             juce::Justification::centredLeft, false);
         }

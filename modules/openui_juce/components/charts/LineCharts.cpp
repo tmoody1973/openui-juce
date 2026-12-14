@@ -37,26 +37,6 @@ namespace openui::render::charts
         repaint();
     }
 
-    void LineAreaFrame::setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children)
-    {
-        remountSlot (*this, seriesParts, children);
-
-        for (auto& part : seriesParts)
-            if (part != nullptr)
-                part->setVisible (false);   // a Series draws nothing
-    }
-
-    std::vector<int> LineAreaFrame::visibleSeries() const
-    {
-        std::vector<int> out;
-
-        for (int s = 0; s < chartData().seriesCount(); ++s)
-            if (! isHidden (s))
-                out.push_back (s);
-
-        return out;
-    }
-
     std::pair<double, double> LineAreaFrame::valueExtent() const
     {
         auto extent = ChartFrame::valueExtent();
@@ -123,29 +103,30 @@ namespace openui::render::charts
         return out;
     }
 
-    std::vector<juce::Point<double>> LineAreaFrame::pointsIn (int series, juce::Rectangle<float> plot) const
+    LineAreaFrame::Scales LineAreaFrame::scalesFor (juce::Rectangle<float> plot) const  { return { xScale (plot), yScale (plot) }; }
+
+    std::vector<juce::Point<double>> LineAreaFrame::pointsIn (const std::vector<Level>& levels, const Scales& sc) const
     {
-        const auto levels = levelsFor (series);
         std::vector<juce::Point<double>> out;
 
-        if (levels.empty())
-            return out;
-
-        const auto x = xScale (plot);
-        const auto y = yScale (plot);
-
         for (int r = 0; r < (int) levels.size(); ++r)
-            out.push_back (levels[(size_t) r].top ? juce::Point<double> { x (r), y (*levels[(size_t) r].top) } : nullPoint());
+            out.push_back (levels[(size_t) r].top ? juce::Point<double> { sc.x (r), sc.y (*levels[(size_t) r].top) } : nullPoint());
 
         return out;
     }
 
-    std::vector<juce::Point<double>> LineAreaFrame::pointsFor (int series) const  { return pointsIn (series, plotBounds()); }
+    std::vector<juce::Point<double>> LineAreaFrame::pointsFor (int series) const  { return pointsIn (levelsFor (series), scalesFor (plotBounds())); }
 
     juce::Path LineAreaFrame::edgePath (int series) const
     {
-        const auto plot = plotBounds();
-        return area ? unbrokenEdge (series, plot) : (pointsIn (series, plot).empty() ? juce::Path() : linePath (pointsIn (series, plot), curveKind));
+        const auto levels = levelsFor (series);
+        const auto sc = scalesFor (plotBounds());
+
+        if (area)
+            return unbrokenEdge (levels, sc);
+
+        const auto points = pointsIn (levels, sc);
+        return points.empty() ? juce::Path() : linePath (points, curveKind);
     }
 
     std::vector<int> LineAreaFrame::loneRowsOf (const std::vector<juce::Point<double>>& points) const
@@ -168,32 +149,27 @@ namespace openui::render::charts
 
     /** An area's edge: the running total of every row through the chart's curve, a missing value adding 0, so the line dips to
         the total below at a gap. It is clipped to the runs when painted (AreaSeries.tsx:85-105, 227-233). */
-    juce::Path LineAreaFrame::unbrokenEdge (int series, juce::Rectangle<float> plot) const
+    juce::Path LineAreaFrame::unbrokenEdge (const std::vector<Level>& levels, const Scales& sc) const
     {
-        const auto levels = levelsFor (series);
-
         if (levels.empty())
             return {};
 
-        const auto x = xScale (plot);
-        const auto y = yScale (plot);
         std::vector<juce::Point<double>> top;
 
         for (int r = 0; r < (int) levels.size(); ++r)
-            top.push_back ({ x (r), y (levels[(size_t) r].top.value_or (levels[(size_t) r].base)) });
+            top.push_back ({ sc.x (r), sc.y (levels[(size_t) r].top.value_or (levels[(size_t) r].base)) });
 
         return linePath (top, curveKind);
     }
 
-    std::vector<std::pair<float, float>> LineAreaFrame::runsIn (int series, juce::Rectangle<float> plot) const
+    std::vector<std::pair<float, float>> LineAreaFrame::runsIn (const std::vector<Level>& levels, const Scales& sc) const
     {
         std::vector<std::pair<float, float>> runs;
 
         if (! area)
             return runs;
 
-        const auto levels = levelsFor (series);
-        const auto x = xScale (plot);
+        const auto& x = sc.x;
         const int last = (int) levels.size() - 1;
         const bool step = curveKind == Curve::step;
         int start = -1;
@@ -227,7 +203,7 @@ namespace openui::render::charts
         return runs;
     }
 
-    std::vector<std::pair<float, float>> LineAreaFrame::clipRuns (int series) const  { return runsIn (series, plotBounds()); }
+    std::vector<std::pair<float, float>> LineAreaFrame::clipRuns (int series) const  { return runsIn (levelsFor (series), scalesFor (plotBounds())); }
 
     juce::Path areaFillPath (const std::vector<juce::Point<double>>& top, const std::vector<juce::Point<double>>& base, Curve curve)
     {
@@ -254,29 +230,31 @@ namespace openui::render::charts
 
     /** One fill per area series: the whole stacked band through every row, as the reference builds it, clipped to the runs when
         painted. None when no run has a drawn band. */
-    std::vector<juce::Path> LineAreaFrame::fillsIn (int series, juce::Rectangle<float> plot) const
+    std::vector<juce::Path> LineAreaFrame::fillsIn (const std::vector<Level>& levels, const std::vector<std::pair<float, float>>& runs, const Scales& sc) const
     {
         std::vector<juce::Path> out;
 
-        if (! area || runsIn (series, plot).empty())
+        if (! area || runs.empty())
             return out;
 
-        const auto levels = levelsFor (series);
-        const auto x = xScale (plot);
-        const auto y = yScale (plot);
         std::vector<juce::Point<double>> top, base;
 
         for (int r = 0; r < (int) levels.size(); ++r)
         {
-            top.push_back ({ x (r), y (levels[(size_t) r].top.value_or (levels[(size_t) r].base)) });
-            base.push_back ({ x (r), y (levels[(size_t) r].base) });
+            top.push_back ({ sc.x (r), sc.y (levels[(size_t) r].top.value_or (levels[(size_t) r].base)) });
+            base.push_back ({ sc.x (r), sc.y (levels[(size_t) r].base) });
         }
 
         out.push_back (areaFillPath (top, base, curveKind));
         return out;
     }
 
-    std::vector<juce::Path> LineAreaFrame::areaFills (int series) const  { return fillsIn (series, plotBounds()); }
+    std::vector<juce::Path> LineAreaFrame::areaFills (int series) const
+    {
+        const auto levels = levelsFor (series);
+        const auto sc = scalesFor (plotBounds());
+        return fillsIn (levels, runsIn (levels, sc), sc);
+    }
 
     //==================================================================================================================
     // Painting and hover
@@ -297,15 +275,17 @@ namespace openui::render::charts
     void LineAreaFrame::paintPlot (juce::Graphics& g, juce::Rectangle<float> plot)
     {
         const auto target = hoverTarget();
+        const auto sc = scalesFor (plot);   // once per paint
 
         for (auto s : visibleSeries())
         {
-            const auto points = pointsIn (s, plot);
+            const auto levels = levelsFor (s);   // once per series: the points, the runs, the fill and the edge all read it
+            const auto points = pointsIn (levels, sc);
 
             if (area)
             {
-                const auto fills = fillsIn (s, plot);
-                const auto runs = runsIn (s, plot);
+                const auto runs = runsIn (levels, sc);
+                const auto fills = fillsIn (levels, runs, sc);
 
                 if (! fills.empty() && ! runs.empty())
                 {
@@ -327,7 +307,7 @@ namespace openui::render::charts
                         g.fillPath (fills.front());
                     }
 
-                    strokeSeries (g, unbrokenEdge (s, plot), s, strokeWidth);
+                    strokeSeries (g, unbrokenEdge (levels, sc), s, strokeWidth);
                 }
             }
             else if (const auto edge = points.empty() ? juce::Path() : linePath (points, curveKind); ! edge.isEmpty())

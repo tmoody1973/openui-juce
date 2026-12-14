@@ -22,6 +22,7 @@ public:
         nonFinite();
         badElements();
         hoveredPaintOpensNoLayers();
+        hoverKeyedByName();
     }
 
 private:
@@ -453,17 +454,25 @@ private:
         }
     }
 
-    /** Counts the transparency layers a paint opens: each one is an offscreen image the size of the clip. */
-    struct LayerSpy final : public juce::LowLevelGraphicsSoftwareRenderer
+    void hoverKeyedByName()
     {
-        using juce::LowLevelGraphicsSoftwareRenderer::LowLevelGraphicsSoftwareRenderer;
-        void beginTransparencyLayer (float opacity) override
-        {
-            ++layers;
-            juce::LowLevelGraphicsSoftwareRenderer::beginTransparencyLayer (opacity);
-        }
-        int layers = 0;
-    };
+        beginTest ("scatter hover is keyed by dataset name, as the reference compares it (ScatterDots.tsx isHoveredDataset)");
+        const auto a = scSet ("A", { { 10, 10 }, { 20, 40 } });
+        const auto b = scSet ("B", { { 70, 80 }, { 90, 95 } });
+        const auto chart = scBuild (scProps ({ a, b }));
+        chart->hoverAt (chart->dotCentre (0, 1));
+        expect (chart->pointOf (chart->hoverTarget()) == std::make_pair (0, 1), "A's second dot is hovered");
+
+        chart->update ({ scProps ({ b, a }), {} }, RenderContext {});   // the datasets swap places
+        expect (chart->pointOf (chart->hoverTarget()) == std::make_pair (1, 1), "the hover moved with A to dataset 1");
+        expectWithinAbsoluteError (chart->opacityOf (1), 1.0f, 0.001f, "A is not dimmed");
+        expectWithinAbsoluteError (chart->opacityOf (0), ScatterChart::dimmedOpacity, 0.001f, "B is");
+
+        const auto twin = scBuild (scProps ({ a, scSet ("A", { { 50, 5 }, { 60, 30 } }) }));
+        twin->hoverAt (twin->dotCentre (0, 0));
+        expect (twin->hoverTarget().valid(), "a dot of the first A is hovered");
+        expectWithinAbsoluteError (twin->opacityOf (1), 1.0f, 0.001f, "a dataset with the hovered one's name is not dimmed");
+    }
 
     void hoveredPaintOpensNoLayers()
     {

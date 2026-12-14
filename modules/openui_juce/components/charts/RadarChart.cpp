@@ -20,15 +20,6 @@ namespace openui::render::charts
         repaint();
     }
 
-    void RadarChart::setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children)
-    {
-        remountSlot (*this, seriesParts, children);
-
-        for (auto& part : seriesParts)
-            if (part != nullptr)
-                part->setVisible (false);   // a Series draws nothing
-    }
-
     juce::Rectangle<float> RadarChart::chartAreaIn (juce::Rectangle<float> plot) const  { return plot.withTop (plot.getY() - frameMarginTop); }
 
     juce::Rectangle<float> RadarChart::chartArea() const  { return chartAreaIn (plotBounds()); }
@@ -47,17 +38,6 @@ namespace openui::render::charts
     }
 
     float RadarChart::maxRadius() const  { return chartSize() * maxShare; }
-
-    std::vector<int> RadarChart::visibleSeries() const
-    {
-        std::vector<int> out;
-
-        for (int s = 0; s < chartData().seriesCount(); ++s)
-            if (! isHidden (s))
-                out.push_back (s);
-
-        return out;
-    }
 
     double RadarChart::maxValue() const
     {
@@ -85,7 +65,7 @@ namespace openui::render::charts
         return 2.0 * rndPi * (double) axis / (double) std::max (1, axes) - rndPi / 2.0;   // polarUtils.ts:36-38
     }
 
-    std::optional<juce::Point<float>> RadarChart::vertexIn (int series, int axis, juce::Point<float> c, float size) const
+    std::optional<juce::Point<float>> RadarChart::vertexIn (int series, int axis, juce::Point<float> c, float size, double top) const
     {
         const auto& d = chartData();
 
@@ -97,13 +77,12 @@ namespace openui::render::charts
         if (axis >= (int) column.size() || ! column[(size_t) axis])
             return std::nullopt;
 
-        const auto top = maxValue();
         const auto r = (float) (*column[(size_t) axis] / (top > 0.0 ? top : 1.0)) * size * maxShare;   // radialScale [0, max || 1]
         const auto a = axisAngle (axis, d.rows());
         return juce::Point<float> { c.x + r * (float) std::cos (a), c.y + r * (float) std::sin (a) };
     }
 
-    std::optional<juce::Point<float>> RadarChart::vertex (int series, int axis) const  { return vertexIn (series, axis, centre(), chartSize()); }
+    std::optional<juce::Point<float>> RadarChart::vertex (int series, int axis) const  { return vertexIn (series, axis, centre(), chartSize(), maxValue()); }
 
     std::vector<std::vector<int>> RadarChart::runsOf (int series) const
     {
@@ -224,6 +203,9 @@ namespace openui::render::charts
         const auto c = centre();
         const auto size = chartSize();
         const auto outer = size * maxShare;
+        const auto peak = maxValue();            // once for the paint: every vertex is scaled by the same maximum
+        const auto shown = visibleSeries();      // and the visible list is found once, not per loop
+        const auto font = chartLabelFont();
 
         // grid: a polygon per level and a spoke per axis (RadarGrid.tsx:42-54)
         g.setColour (k.border);
@@ -254,14 +236,14 @@ namespace openui::render::charts
         }
 
         // series: a closed outline when nothing is missing, else a polyline per run and a dot for a run of one (RadarSeries.tsx)
-        for (auto s : visibleSeries())
+        for (auto s : shown)
         {
             for (const auto& run : runsOf (s))
             {
                 std::vector<juce::Point<float>> points;
 
                 for (auto axis : run)
-                    if (const auto v = vertexIn (s, axis, c, size))
+                    if (const auto v = vertexIn (s, axis, c, size, peak))
                         points.push_back (*v);
 
                 if (points.size() == 1)
@@ -290,13 +272,13 @@ namespace openui::render::charts
         }
 
         if (hoverTarget().valid())
-            for (auto s : visibleSeries())
-                if (const auto v = vertex (s, hoverTarget().index))
+            for (auto s : shown)
+                if (const auto v = vertexIn (s, hoverTarget().index, c, size, peak))
                     drawActiveDot (g, *v, s);
 
         // axis labels (RadarAxisLabels.tsx:70-87)
         g.setColour (theme::secondaryInkOf (*this));
-        g.setFont (chartLabelFont());
+        g.setFont (font);
 
         for (int axis = 0; axis < n; ++axis)
         {
@@ -311,7 +293,7 @@ namespace openui::render::charts
 
             for (int i = 0; i < lines.size(); ++i)
             {
-                const auto w = frameTextWidth (chartLabelFont(), lines[i]) + 2.0f;
+                const auto w = frameTextWidth (font, lines[i]) + 2.0f;
                 const auto left = a.hAlign > 0 ? a.x : a.hAlign < 0 ? a.x - w : a.x - w / 2.0f;
                 g.drawText (lines[i], juce::Rectangle<float> (left, top + (float) i * frameLine, w, frameLine), juce::Justification::centredLeft, false);
             }

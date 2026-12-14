@@ -153,18 +153,23 @@ namespace openui::render::charts
         return out;
     }
 
-    double SliceFrame::visibleTotal() const
+    SliceFrame::Totals SliceFrame::totals() const
     {
-        double total = 0.0;
+        Totals t;
 
-        for (auto i : visibleSlices())
-            if (rows[(size_t) i].raw)
-                total += std::max (0.0, rows[(size_t) i].value);   // R-C21: a negative value counts as 0
+        for (const auto& row : rows)
+            if (row.raw && ! isHiddenName (row.label))
+            {
+                t.clamped += std::max (0.0, row.value);   // R-C21: a negative value counts as 0
+                t.raw += row.value;
+            }
 
-        return total;
+        return t;
     }
 
-    juce::String SliceFrame::legendValue (int entry) const
+    double SliceFrame::visibleTotal() const  { return totals().clamped; }
+
+    juce::String SliceFrame::legendValueIn (int entry, const Totals& t) const
     {
         if (entry < 0 || entry >= (int) rows.size())
             return {};
@@ -175,21 +180,14 @@ namespace openui::render::charts
             return missingValueLabel();
 
         if (! sorted)   // the single bar's DefaultLegend shows each segment's share, which segmentedBarGeometry.ts:25-28 clamps
-        {
-            const auto total = visibleTotal();
-            return juce::String (total > 0.0 ? std::max (0.0, row.value) / total * 100.0 : 0.0, 1) + "%";
-        }
+            return juce::String (t.clamped > 0.0 ? std::max (0.0, row.value) / t.clamped * 100.0 : 0.0, 1) + "%";
 
         // StackedLegendView.tsx:95-97 sums the raw values, negatives and all, and formatStackedValue (stackedLegendLayout.ts:28)
         // is value / total, so a negative value shows a negative share. The wedge angle is clamped separately (R-C21).
-        double total = 0.0;
-
-        for (auto i : visibleSlices())
-            if (rows[(size_t) i].raw)
-                total += rows[(size_t) i].value;
-
-        return juce::String (total > 0.0 ? row.value / total * 100.0 : 0.0, 1) + "%";
+        return juce::String (t.raw > 0.0 ? row.value / t.raw * 100.0 : 0.0, 1) + "%";
     }
+
+    juce::String SliceFrame::legendValue (int entry) const  { return legendValueIn (entry, totals()); }
 
     void SliceFrame::readRows (const juce::var& labels, const juce::var& values)
     {
@@ -246,10 +244,13 @@ namespace openui::render::charts
 
     std::vector<LegendEntry> SliceFrame::legendEntries() const
     {
+        countLegendBuild();
+        const auto t = totals();   // once for the legend: each row's share is taken of the same totals
         std::vector<LegendEntry> out;
+        out.reserve (rows.size());
 
         for (int i = 0; i < (int) rows.size(); ++i)
-            out.push_back ({ rows[(size_t) i].label, legendValue (i) });
+            out.push_back ({ rows[(size_t) i].label, legendValueIn (i, t) });
 
         return out;
     }
@@ -395,10 +396,9 @@ namespace openui::render::charts
 
         for (const auto& w : wedgesFor (geo))
         {
+            // getSliceStyle's opacity goes into the colours: the track and the band of one slice sit side by side and no two slices
+            // overlap, so the result is what a transparency layer gave, without an offscreen image per dimmed slice (R-C32)
             const auto opacity = opacityOf (w.entry);
-
-            if (opacity < 1.0f)
-                g.beginTransparencyLayer (opacity);
 
             // PieSlices.tsx:198-212: the track and the band share one translated <g>, and getSliceStyle brightens both
             const bool hovered = hoverTarget().index == w.entry;
@@ -407,14 +407,11 @@ namespace openui::render::charts
 
             if (donut)
             {
-                g.setColour (frameBrightened (k.ground, brightness));   // the reference's "sunk" fill; we have no such token (R-C25)
+                g.setColour (frameBrightened (k.ground, brightness).withMultipliedAlpha (opacity));   // the reference's "sunk" fill; we have no such token (R-C25)
                 g.fillPath (rndTranslated (pathAt (w.track, geo), lift));
             }
 
-            fillSeries (g, rndTranslated (pathAt (w.band, geo), lift), w.entry, brightness);
-
-            if (opacity < 1.0f)
-                g.endTransparencyLayer();
+            fillSeries (g, rndTranslated (pathAt (w.band, geo), lift), w.entry, brightness, opacity);
         }
     }
 
@@ -448,21 +445,26 @@ namespace openui::render::charts
 
     RadialChart::Geometry RadialChart::geometry() const  { return geometryIn (chartRectOf (plotBounds())); }
 
-    juce::Path RadialChart::barIn (int entry, const Geometry& g) const
+    RadialChart::Bars RadialChart::barsNow() const
     {
-        const auto shown = visibleSlices();
-        const auto at = std::find (shown.begin(), shown.end(), entry);
+        Bars b;
+        b.shown = visibleSlices();
 
-        if (at == shown.end())
+        for (auto i : b.shown)   // RadialChart.tsx: max (visible values, 0)
+            b.maxValue = std::max (b.maxValue, slices()[(size_t) i].value);
+
+        return b;
+    }
+
+    juce::Path RadialChart::barIn (int entry, const Geometry& g, const Bars& bars) const
+    {
+        const auto at = std::find (bars.shown.begin(), bars.shown.end(), entry);
+
+        if (at == bars.shown.end())
             return {};
 
-        double maxValue = 0.0;   // RadialChart.tsx: max (visible values, 0)
-
-        for (auto i : shown)
-            maxValue = std::max (maxValue, slices()[(size_t) i].value);
-
-        const auto index = (int) (at - shown.begin());
-        const auto sweep = maxValue > 0.0 ? std::max (0.0, slices()[(size_t) entry].value) / maxValue * 2.0 * rndPi : 0.0;
+        const auto index = (int) (at - bars.shown.begin());
+        const auto sweep = bars.maxValue > 0.0 ? std::max (0.0, slices()[(size_t) entry].value) / bars.maxValue * 2.0 * rndPi : 0.0;
 
         if (sweep <= 1.0e-9)
             return {};
@@ -476,34 +478,26 @@ namespace openui::render::charts
         return spec.outerRadius > spec.innerRadius ? rndTranslated (arcPath (spec), g.centre) : juce::Path();
     }
 
-    juce::Path RadialChart::barPath (int entry) const  { return barIn (entry, geometry()); }
+    juce::Path RadialChart::barPath (int entry) const  { return barIn (entry, geometry(), barsNow()); }
 
     float RadialChart::opacityOf (int entry) const  { return rndOpacity (hoverTarget(), entry, dimmedOpacity); }
 
     void RadialChart::paintPlot (juce::Graphics& g, juce::Rectangle<float> plot)
     {
         const auto geo = geometryIn (chartRectOf (plot));
+        const auto bars = barsNow();   // once: each bar reads the visible list and its largest value
 
-        for (auto i : visibleSlices())
-        {
-            const auto opacity = opacityOf (i);
-
-            if (opacity < 1.0f)
-                g.beginTransparencyLayer (opacity);
-
-            fillSeries (g, barIn (i, geo), i, hoverTarget().index == i ? frameHoverBrightness : 1.0f);   // getSliceStyle: brightness(1.08)
-
-            if (opacity < 1.0f)
-                g.endTransparencyLayer();
-        }
+        for (auto i : bars.shown)   // the bars never overlap, so a dimmed one is drawn at its alpha, not through a layer (R-C32)
+            fillSeries (g, barIn (i, geo, bars), i, hoverTarget().index == i ? frameHoverBrightness : 1.0f, opacityOf (i));   // getSliceStyle: brightness(1.08)
     }
 
     HoverTarget RadialChart::targetAt (juce::Point<float> p, juce::Rectangle<float> plot) const
     {
         const auto geo = geometryIn (chartRectOf (plot));
+        const auto bars = barsNow();
 
-        for (auto i : visibleSlices())   // the bar carries the mouse handlers (RadialBars.tsx): its own shape is the hit area
-            if (barIn (i, geo).contains (p.x, p.y))
+        for (auto i : bars.shown)   // the bar carries the mouse handlers (RadialBars.tsx): its own shape is the hit area
+            if (barIn (i, geo, bars).contains (p.x, p.y))
                 return { i, -1 };
 
         return {};

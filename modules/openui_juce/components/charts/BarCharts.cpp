@@ -43,26 +43,6 @@ namespace openui::render::charts
         applyCartesianProps (p, ctx);
     }
 
-    void BarFrame::setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children)
-    {
-        remountSlot (*this, seriesParts, children);
-
-        for (auto& part : seriesParts)
-            if (part != nullptr)
-                part->setVisible (false);   // a Series draws nothing
-    }
-
-    std::vector<int> BarFrame::visibleSeries() const
-    {
-        std::vector<int> out;
-
-        for (int s = 0; s < chartData().seriesCount(); ++s)
-            if (! isHidden (s))
-                out.push_back (s);
-
-        return out;
-    }
-
     std::pair<double, double> BarFrame::valueExtent() const
     {
         auto extent = ChartFrame::valueExtent();

@@ -97,7 +97,7 @@ namespace openui::render::charts::frameparts
 
     inline int framePaletteSlot (int index, int count)
     {
-        const auto indices = paletteIndices (std::max (count, 1));
-        return index >= 0 && index < (int) indices.size() ? indices[(size_t) index] : ((index % 11) + 11) % 11;
+        const auto slot = paletteIndexAt (index, std::max (count, 1));   // no list built: a paint asks once per mark
+        return slot >= 0 ? slot : ((index % 11) + 11) % 11;
     }
 }

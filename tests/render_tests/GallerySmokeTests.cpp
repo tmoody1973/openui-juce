@@ -1,6 +1,7 @@
 #include "GalleryWindow.h"
 #include "SwatchSheet.h"
 #include "FormTestHarness.h"
+#include "DefaultRun.h"
 
 using namespace openui;
 using namespace openui::formtest;
@@ -234,6 +235,29 @@ struct GallerySmokeTests : juce::UnitTest
             window.showEntry (window.getNumEntries() - 1);
             galleryWait (window);
             expect (window.getPanel().theme() == theme::Theme::light, "after the third press the next entry opens on light");
+        }
+
+        // A plain run of render_tests skips the "snapshots" category (the contact sheet writes pictures for a person), and Main.cpp
+        // runs exactly this list. `--test "<name>"` still runs any test by name.
+        beginTest ("defaultRunSkipsSnapshotCategory");
+        {
+            int registered = 0, snapshots = 0, inRun = 0, snapshotsInRun = 0;
+
+            for (auto* t : juce::UnitTest::getAllTests())
+            {
+                ++registered;
+                snapshots += t->getCategory() == tests::snapshotsCategory ? 1 : 0;
+            }
+
+            for (auto* t : tests::defaultRunTests())
+            {
+                ++inRun;
+                snapshotsInRun += t->getCategory() == tests::snapshotsCategory ? 1 : 0;
+            }
+
+            expect (snapshots > 0, "a snapshots-category test is registered (else this proves nothing)");
+            expectEquals (snapshotsInRun, 0, "no snapshots test is in the default run");
+            expectEquals (inRun, registered - snapshots, "every other test is");
         }
 
         // Per set: 11 chart + 4 device-kind + 8 role tones + the surfaces and inks (20: ground, panel, field, hairline, border,

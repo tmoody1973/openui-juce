@@ -115,6 +115,7 @@ target_sources(render_tests PRIVATE
     render_tests/ThemeTests.cpp
     render_tests/ThemeSwitchTests.cpp
     render_tests/IntegrationM5Tests.cpp
+    render_tests/ContactSheetTests.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryWindow.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryCatalog.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/SwatchSheet.cpp

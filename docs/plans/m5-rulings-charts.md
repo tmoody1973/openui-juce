@@ -1,0 +1,88 @@
+# Milestone 5 rulings: charts (Track 1)
+
+Decisions made while building the chart family (Milestone 5, Track 1, MOO-949). Each entry gives what was decided, why,
+and what it costs if it turns out wrong. Where the brief and the reference research disagree, the research wins for
+reference behaviour and the brief wins for our own additions (series marks, the theme cache drop). Reference paths are
+under `tools/export-library/node_modules/@openuidev/react-ui/src/`.
+
+## R-C1: the hover hit test is `targetAt`, not `hitTest` (Task 1.2)
+
+**Decided.** The brief names the subclass hook `hitTest (Point) -> HoverTarget`. `juce::Component::hitTest (int, int)` is
+virtual; a second `hitTest` in a subclass hides it and trips `-Woverloaded-virtual`, and a chart that overrode the wrong
+one would stop receiving clicks. The hook is `targetAt (Point<float>, Rectangle<float> plot) const`.
+**Cost if wrong.** A rename in every chart subclass.
+
+## R-C2: x labels never angle under the OpenUI wrappers (Task 1.2)
+
+**Decided.** `planXLabels` ports `layoutXAxisLabels` in full, angled variant included, but angles only when asked
+(`XLabelOptions::angled`). The wrappers render condensed charts with `tickVariant` defaulting to `"singleLine"`
+(`Charts/BarChart/BarChart.tsx:92`), so the reference never angles there; ChartFrame thins and truncates instead. The brief
+says "-45 degrees when widest > slot - 8"; the research wins.
+**Cost if wrong.** One flag in `ChartFrame::paintXLabels`.
+
+## R-C3: data shaping skips two JavaScript quirks (Task 1.2)
+
+**Decided.** `buildChartData` keeps series in first-seen order. JavaScript object key order puts integer-like keys
+(`"2024"`) first, and a series named `category` collides with the row's own category key; neither is reproduced. A label
+list with no series still draws axes (the rows exist); a series with an empty `values` list never appears, as in
+`helpers.ts`, where a key is set only at rows below `values.length`.
+**Cost if wrong.** A series named like a year would sort differently from the web renderer.
+
+## R-C4: the empty state is drawn at chart height (Task 1.2)
+
+**Decided.** With no rows, ChartFrame paints "No data available" centred in secondary ink at the chart's height
+(`chartBase.scss` empty state). The wrappers render nothing for missing props; a native component that vanishes mid-stream
+would make the panel jump, so we keep the space.
+**Cost if wrong.** 296 px of space for a chart the model never fills.
+
+## R-C5: the row legend wraps and shows every entry (Task 1.2)
+
+**Decided.** DefaultLegend wraps entries left to right into rows (swatch 10, gap 6, 12 between entries, 6 between rows)
+and shows all of them; it has no "show more". Its alignment is not settled by the research, so it is left aligned. The
+stacked legend follows `stackedLegendLayout.ts`: more than 6 entries show the first 6 and a "Show more" / "Show less" row;
+6 or fewer show all. The reference's scrollable mode (wide and few) shows all rows too, so the legend grows instead of
+scrolling. Beside the chart from 400 px wide (ChartWithStackedLegend), below it otherwise.
+**Cost if wrong.** A long row legend takes several rows of height.
+
+## R-C6: tooltip numbers are en-US (Task 1.2)
+
+**Decided.** `formatTooltipValue` reproduces `toLocaleString()` in en-US (comma grouping, at most three decimals, half up
+from the shortest decimal form). The host's locale is not consulted, so a snapshot is the same on every machine.
+**Cost if wrong.** A user in another locale sees en-US grouping.
+
+## R-C7: axis titles and the legend sit outside the chart body (Task 1.2)
+
+**Decided.** The chart body (axes, grid, plot, x labels) is exactly `chartHeight()`: 296 by default, the `height` prop when
+given, 180 in a composite card body for Area, Bar and Line (m5-rulings.md Ruling 10; the slot wins over the prop). The y
+title row above it and the x title and legend below it add to the preferred height, as the wrapper's flex column does.
+**Cost if wrong.** A chart with a legend is taller than the reference's 296.
+
+## R-C8: the tooltip collapses to five rows and says so (Task 1.2)
+
+**Decided.** Over 10 items the tooltip shows the first 5 and the line "Click to view all {n-5}"; the line is text only,
+since clicking through to the full list is a portal feature with no native counterpart in this task. Two items or fewer
+stack name over value. The hover tooltip on a truncated x label is not drawn.
+**Cost if wrong.** Rows 6 and on of a dense tooltip are unreadable until a later task adds the full list.
+
+## R-C9: the base caches nothing from the theme (Task 1.2)
+
+**Decided.** ChartFrame reads colours, marks and fonts from `themeOf (*this)` during paint and stores none of them.
+`lookAndFeelChanged` and `parentHierarchyChanged` call the subclass's `dropThemeCaches()` and repaint; hover, hidden series
+and the stacked legend's expanded state are untouched. `seriesColour (i)` is `chart[paletteIndices (n)[i]]` of the theme
+in force, so it equals what the next paint draws.
+**Cost if wrong.** None known; a subclass that forgets to clear a cache in `dropThemeCaches` keeps an old colour.
+
+## R-C10: hidden series are remembered by name (Task 1.2)
+
+**Decided.** The hidden set holds legend entry names, not indices, so a re-parse that inserts a series ahead of a hidden
+one keeps the right one hidden. If new data would leave every entry hidden, the set is cleared, so at least one series
+always shows (`useSeriesVisibility.ts`: the last visible series cannot hide).
+**Cost if wrong.** Two series with the same name hide together.
+
+## R-C11: series marks in the plain themes draw the reference look (Task 1.2)
+
+**Decided.** A mark is "plain" when it is solid with a round marker, which is every light and dark mark. Plain marks draw
+exactly as the reference: solid strokes, plain fills, a 10 x 10 rounded swatch. High contrast marks (`Tokens.seriesMarks`)
+draw dashed strokes, marker shapes on points, a fill patterned with the marker in the panel colour and a dashed edge for
+bars and slices, and a legend swatch of an 18 px dashed line with the marker on it.
+**Cost if wrong.** High contrast charts look busier than the others; that is the point (nothing told by colour alone).

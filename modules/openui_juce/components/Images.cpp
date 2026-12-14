@@ -1,5 +1,6 @@
 #include "Standard.h"
 #include "Shared.h"
+#include "ButtonFace.h"
 
 // Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge (Milestone 4, task 10). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 17-21 (OpenUI react-ui 0.20.3); design 6.4. The unity build lists
@@ -538,9 +539,9 @@ namespace openui::render
                 for (size_t i = 0; i < tiles.size(); ++i)
                     tiles[i]->setBounds (rects[i]);
 
-                // .openui-gallery__show-all-button: absolute, bottom 5px, right 5px; a small Button is buttonSizes[1] high and as wide as its label
+                // .openui-gallery__show-all-button: absolute, bottom 5px, right 5px; a small Button is buttonSizes[1] high and as wide as the Button makes it
                 const auto& small = buttonSizes[1];
-                const auto width = (int) std::ceil (juce::GlyphArrangement::getStringWidth (buttonFont (small.fontPixels), showAll.getButtonText())) + 2 * small.padX + 2;
+                const auto width = buttonPreferredWidth (1, showAll.getButtonText(), getWidth());
                 showAll.setBounds (getWidth() - 5 - width, getHeight() - 5 - small.height, width, small.height);
             }
 

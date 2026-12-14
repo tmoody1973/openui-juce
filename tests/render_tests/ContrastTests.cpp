@@ -14,6 +14,7 @@ namespace
 {
     constexpr double ctBody = 4.5;
     constexpr double ctHighContrast = 7.0;   // the high-contrast theme: body, secondary and faded text alike
+    constexpr int ctFetchDelayMs = 400;      // the canned picture arrives this long after it was asked for (longer than the old 100 ms pump)
     constexpr double ctDisabled = 3.0;       // a disabled control: WCAG exempts it; the floor is the readable minimum (m5-rulings.md)
 
     struct CtText
@@ -144,6 +145,20 @@ namespace
         return different;
     }
 
+    /** True when any pixel of `a` differs from `b` (or their sizes do). */
+    bool ctDiffers (const juce::Image& a, const juce::Image& b)
+    {
+        if (a.getBounds() != b.getBounds())
+            return true;
+
+        for (int y = 0; y < a.getHeight(); ++y)
+            for (int x = 0; x < a.getWidth(); ++x)
+                if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                    return true;
+
+        return false;
+    }
+
     /** Every `T` under `c`, depth first, `c` included. */
     template <typename T>
     std::vector<T*> ctAll (juce::Component* c)
@@ -188,6 +203,9 @@ struct ContrastTests : juce::UnitTest
                 if (sample.chunks.empty())
                     continue;
 
+                juce::Image pendingShot;
+                int pendingAsked = 0;
+
                 // Image cards are measured in both states: the picture still pending (its dark placeholder ground) and decoded.
                 for (const bool loaded : { false, true })
                 {
@@ -197,7 +215,12 @@ struct ContrastTests : juce::UnitTest
                     auto registry = fmRegistry();
                     FmTools tools;
                     render::Panel panel (registry, {}, tools);
-                    panel.setImageFetcher (fmCannedImages());   // no network: a small PNG for every image URL
+                    // No network: a small PNG for every image URL, served after a delay so a picture never lands within one flush.
+                    panel.setImageFetcher ([png = fmPng()] (const juce::URL&)
+                    {
+                        juce::Thread::sleep (ctFetchDelayMs);
+                        return std::optional<juce::MemoryBlock> (png);
+                    });
                     panel.setTheme (th);
                     panel.setSize (480, 3000);
                     panel.setVisible (true);
@@ -205,13 +228,28 @@ struct ContrastTests : juce::UnitTest
                     panel.end();
                     panel.flushForTesting();
 
-                    if (loaded)   // the canned PNG decodes off the message thread: pump until it has landed, then look again
+                    const int asked = panel.pendingImagesForTesting();
+
+                    if (loaded && asked > 0)   // the picture decodes off the message thread: wait until every one has settled, never assume
                     {
-                        fmPump (100);
+                        const bool settled = fmWaitFor ([&] { return panel.pendingImagesForTesting() == 0; }, 5000);
+                        expect (settled, juce::String (ctThemeName (th)) + " " + sample.title + ": " + juce::String (panel.pendingImagesForTesting()) + " of "
+                                           + juce::String (asked) + " images never settled");
                         panel.flushForTesting();
                     }
 
                     const auto image = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+
+                    if (! loaded)
+                    {
+                        pendingShot = image;
+                        pendingAsked = asked;
+                    }
+                    else if (pendingAsked > 0)   // a picture is shown: the loaded snapshot is not the pending one
+                    {
+                        expect (ctDiffers (pendingShot, image), juce::String (ctThemeName (th)) + " " + sample.title + ": no picture is shown after the wait");
+                    }
+
                     std::vector<CtText> texts;
                     ctCollect (&panel, &panel, texts);
                     double lowest = 1000.0;

@@ -129,6 +129,9 @@ namespace openui::render
             closing the Panel blocks the message thread until it returns. */
         void setImageFetcher (ImageLoader::Fetch fetch)  { imageLoader.setFetcher (std::move (fetch)); }
 
+        /** The image URLs still waiting for an answer (tests wait for 0 before they look at a picture). */
+        int pendingImagesForTesting() const  { return imageLoader.pendingCount(); }
+
         /** Switches every control under the Panel to `theme`'s look. Nothing is created and nothing rebuilds; controls repaint.
             A descendant that holds the old theme's look explicitly is cleared first, so none stays on it. The current theme
             does nothing. */

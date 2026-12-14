@@ -52,6 +52,9 @@ namespace openui::render
         /** An https URL with a host. */
         static bool isAllowedUrl (const juce::String&);
 
+        /** The URLs asked for whose answer (an image or a failure) has not been delivered yet. Message thread. */
+        int pendingCount() const  { return (int) inFlight.size(); }
+
         /** Delivers the image at `url` to `onDone` on the message thread, only while `owner` is alive; an invalid image
             means it failed. A cached image, a disabled loader or a refused URL answers before this returns. */
         void request (const juce::String& url, juce::Component& owner, std::function<void (const juce::Image&)> onDone);

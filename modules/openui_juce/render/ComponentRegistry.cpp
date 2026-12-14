@@ -336,6 +336,8 @@ namespace openui::render
         refs.insert ("ActionExpression");
         const auto standardDefs = registryStandardLibrary()["schema"]["$defs"];
         std::set<juce::String> done;
+        const auto standardNames = registryStandardLibrary()["schema"]["properties"];
+        juce::StringArray unregistered;
 
         while (! refs.empty())
         {
@@ -346,6 +348,10 @@ namespace openui::render
                 continue;
 
             definitions->setProperty (name, standardDefs[juce::Identifier (name)].clone());
+
+            if (standardNames.hasProperty (name))   // a standard component nobody registered: still a component to a slot (spec 8.4)
+                unregistered.add (name);
+
             registryCollectRefs (standardDefs[juce::Identifier (name)], refs);
         }
 
@@ -356,6 +362,9 @@ namespace openui::render
         schema->setProperty ("required", juce::var (names));
         schema->setProperty ("additionalProperties", false);
         schema->setProperty ("$defs", juce::var (definitions));
+
+        if (unregistered.size() > 0)   // read by SchemaContext::fromSchema; absent once all 82 are registered
+            schema->setProperty ("x-unregistered-components", juce::var (unregistered));
 
         auto* spec = new juce::DynamicObject();
         spec->setProperty ("root", root);

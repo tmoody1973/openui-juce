@@ -135,28 +135,33 @@ defence. `compositeButtonFiresOnlyItsOwnAction` mounts the real Button through `
 exercises the guard with a mouse-up whose `originalComponent` is the Button (JUCE has no offscreen API for the whole dispatch). **Cost if wrong:** a
 prompt that relies on the card action firing after the Button would need the Button's action to say so.
 
-## Ruling 13: Modal, Button and DatePicker nesting in a Composite card (Task 3.6, Review Focus 4; corrected in fix round 1)
+## Ruling 13: Modal, Button and DatePicker nesting in a Composite card (Task 3.6, Review Focus 4; rewritten to spec 8.4 in fix round 2)
 
-**Decided, by test.** The vendored schema (`vendor/openui-react-ui-0.20.3/library.json`, `CompositeCardItem.body`) allows Text, BoldText,
-MetricIndicatorInline, IconText, Image, AreaChart, BarChart, LineChart, ListBlock, TagBlock and EntityList. It does not allow a Modal or a Button. The brief's
-branch applies: the R9 drop. Measured:
-- `datePickerInModalInCardBlock`: a statically written Modal (and the Form and DatePicker inside it) in a Composite body gives
-  `type-mismatch CompositeCardItem /body/1`; the Modal and DatePicker do not mount, the rest of the card and the other card render, nothing crashes,
-  no desktop window is created.
-- `buttonInCompositeBodyIsDropped`: a Button in the body gives `type-mismatch CompositeCardItem /body/1`; the rest renders.
-- `datePickerDirectlyInModalIsDropped`: a DatePicker written straight in a Modal gives `type-mismatch Modal /children/0` (it must sit in a Form and
-  FormControl).
+**Decided: the spec decides.** `spec/language.md` 8.4: "A slot that takes only components (every option of its schema is a `$ref` to a component)
+accepts any component. Data there (an object, array, string, number, or boolean) is a `type-mismatch`, and the value is left out." The reference
+lang-core agrees (`validateElementPosition` returns false for a `$ref` or `anyOf` slot; only data in a component slot is flagged). So a Modal or a
+Button written in `CompositeCardItem.body`, and a DatePicker written straight in `Modal.children`, are accepted and mount. The vendored schema's list
+of allowed children is a hint to the model, not a filter.
 
-An earlier version of this ruling said the schema accepts a Modal in the body. That was wrong: its test reached the Modal through a reference that
-depends on `$show`, which `ArgCheck` only kind-checks (`dependsOnRuntime` at `ArgCheck.cpp` checkArg; the item is kept unless it is written as a fixed
-wrong kind). That case is kept as `datePickerInModalThroughRuntimeReference` and proves only that such a Modal opens its overlay, with the date popover
-above it, inside a card and without a desktop window. It is a gap in run-time checking, not something the schema permits. I did not compare it with the
-reference lang-core: **open question for the controller** whether the reference also lets a run-time reference through or this is an R9 gap to close.
+**Root cause of the earlier drop (found by printing the slot checks, fix round 2).** `CompositeCardItem.body` lists AreaChart, BarChart and LineChart,
+which no component on this branch registers. `SchemaContext::fromSchema` took the component names from the exported `properties`, so a `$ref` to an
+unregistered chart was not a component ref, the slot was not component-only, and the Modal was matched against the `anyOf` list and failed. It was
+an artefact of a partial registry, not of the schema: with all 82 registered the slot is component-only. **Fix:** the registry export lists the
+standard components it carried over without registering in a top-level `x-unregistered-components` array (absent once all 82 are registered), and
+`fromSchema` adds them to `components`. A host that registers only some components now gets spec 8.4 behaviour.
+
+Tests: `datePickerInModalInCardBlock` (a static Modal, Form and DatePicker in the body mount, no diagnostic, no desktop window),
+`buttonInCompositeBodyIsAccepted`, `datePickerDirectlyInModalIsAccepted`, `dataInAComponentOnlySlotIsDropped` (a string in the body is
+`type-mismatch /body/1`, the rest renders), and `datePickerInModalThroughRuntimeReference` (a `$show`-dependent Modal opens its overlay with the date
+popover above it; this also matches lang-core). Before the fix the first three emitted `type-mismatch CompositeCardItem /body/1` and
+`type-mismatch Modal /children/0` (printed from `itemFits`: `componentOnly=0`, the slot's unregistered refs were AreaChart, BarChart, LineChart).
+Fixture runner and `prefix_stream` still pass (59 of 59).
 
 ## Ruling 14: a card scrolls into view for Tab and for a direct focus move, not for a mouse click (Task 3.6, from the Task 3.5 review; revised in fix round 1)
 
 **Decided.** `CardBlockLayout::focusMovedTo (focused, cause)` scrolls the strip when `cause` is `focusChangedByTabKey` or `focusChangedDirectly`. A mouse
 click (`focusChangedByMouseClick`) does not: a click on a half-visible card used to scroll it from under the pointer, and the click was dropped. A screen
 reader moves focus with `focusChangedDirectly`, so an out-of-view card it lands on is brought into view. Cost: a program that grabs focus on a card
-(`grabKeyboardFocus`) also scrolls it; no component in the renderer does that today. The hook is a `CardBlockView` method so a test can call it
+(`grabKeyboardFocus`) also scrolls it; no component in the renderer does that today. `focusChangedDirectly` also fires when a window is re-activated and focus
+returns to the card that held it, so a card that was scrolled out of view while the window was in the background is brought back into view then. The hook is a `CardBlockView` method so a test can call it
 offscreen; `scrollIntoViewOnlyForKeyboardFocus` checks click (no scroll), direct (scroll), Tab (scroll) and null.

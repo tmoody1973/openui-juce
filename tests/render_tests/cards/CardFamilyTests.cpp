@@ -335,9 +335,9 @@ struct CardFamilyTests : juce::UnitTest
             }
         }
 
-        // Review Focus 4 (m5-rulings-cards.md Ruling 13). The vendored schema's CompositeCardItem body lists Text, BoldText, MetricIndicatorInline,
-        // IconText, Image, the charts, ListBlock, TagBlock and EntityList: no Modal and no Button. A statically written Modal (a reference with no
-        // run-time state) is the R9 drop: a type-mismatch diagnostic, the rest of the card renders, nothing crashes, no desktop window appears.
+        // Spec 8.4 (spec/language.md): a slot whose every option is a $ref to a component accepts any component; only data there is a type-mismatch.
+        // CompositeCardItem.body lists charts nobody registered on this branch, so the registry export lists them in `x-unregistered-components`
+        // and the slot is still component-only (m5-rulings-cards.md Ruling 13). A statically written Modal is therefore kept, not dropped.
         beginTest ("datePickerInModalInCardBlock");
         {
             const auto windowsBefore = juce::Desktop::getInstance().getNumComponents();
@@ -349,36 +349,44 @@ struct CardFamilyTests : juce::UnitTest
                     "fc = FormControl(\"When\", dp)\n"
                     "dp = DatePicker(\"when\", \"single\", {}, \"2026-03-07\")\n"
                     "k1 = CompositeCardItem(\"k1\", Text(\"text\", \"Other\"))\n");
-            expect (cfHasDiag (h, "type-mismatch", "CompositeCardItem", "/body/1"), "the Modal in the body is dropped with a type-mismatch");
-            expect (h.at ("dlg") == nullptr && h.at ("dp") == nullptr, "neither the Modal nor the DatePicker inside it mounts");
+            expect (! cfHasDiag (h, "type-mismatch", "CompositeCardItem", "/body/1"), "a component in a component-only slot is accepted (spec 8.4)");
+            expect (h.at ("dlg") != nullptr && h.at ("dp") != nullptr, "the Modal and the DatePicker inside it mount");
             expect (h.at ("k0") != nullptr && h.at ("k1") != nullptr, "both cards render");
             expect (cfFindLabel (h.at ("k0"), "kept") != nullptr && cfFindLabel (h.at ("k0"), "Header") != nullptr, "the rest of the card renders");
             expectEquals (juce::Desktop::getInstance().getNumComponents(), windowsBefore, "no desktop window was created");
         }
 
-        beginTest ("buttonInCompositeBodyIsDropped");
+        beginTest ("buttonInCompositeBodyIsAccepted");
         {
             FmHarness h;
             h.load ("root = CompositeCardBlock([k0, k1])\n"
                     "k0 = CompositeCardItem(\"k0\", Text(\"text\", \"Header\"), [Text(\"text\", \"kept\"), btn])\n"
                     "btn = Button(\"Go\", @ToAssistant(\"x\"))\n"
                     "k1 = CompositeCardItem(\"k1\", Text(\"text\", \"Other\"))\n");
-            expect (cfHasDiag (h, "type-mismatch", "CompositeCardItem", "/body/1"), "a Button written in the body is dropped");
-            expect (h.at ("btn") == nullptr && cfFindLabel (h.at ("k0"), "kept") != nullptr, "the rest renders");
+            expect (! cfHasDiag (h, "type-mismatch", "CompositeCardItem", "/body/1"), "a Button in the body is a component, so it is accepted");
+            expect (h.at ("btn") != nullptr && cfFindLabel (h.at ("k0"), "kept") != nullptr, "both body children mount");
         }
 
-        beginTest ("datePickerDirectlyInModalIsDropped");
+        beginTest ("dataInAComponentOnlySlotIsDropped");
+        {
+            FmHarness h;
+            h.load ("root = CompositeCardBlock([k0, k1])\n"
+                    "k0 = CompositeCardItem(\"k0\", Text(\"text\", \"Header\"), [Text(\"text\", \"kept\"), \"data\"])\n"
+                    "k1 = CompositeCardItem(\"k1\", Text(\"text\", \"Other\"))\n");
+            expect (cfHasDiag (h, "type-mismatch", "CompositeCardItem", "/body/1"), "a string in a component-only slot is a type-mismatch (spec 8.4)");
+            expect (cfFindLabel (h.at ("k0"), "kept") != nullptr, "the rest renders");
+        }
+
+        beginTest ("datePickerDirectlyInModalIsAccepted");
         {
             FmHarness h;
             h.load ("root = Modal(\"Pick\", false, [dp])\n"
                     "dp = DatePicker(\"when\")\n");
-            expect (cfHasDiag (h, "type-mismatch", "Modal", "/children/0"), "a DatePicker written directly in a Modal is dropped");
-            expect (h.at ("dp") == nullptr && h.at ("root") != nullptr, "the Modal itself renders");
+            expect (! cfHasDiag (h, "type-mismatch", "Modal", "/children/0"), "Modal.children is component-only, so a DatePicker is accepted");
+            expect (h.at ("root") != nullptr, "the Modal renders");
         }
 
-        // What the run-time case measures: a Modal reached through a reference that depends on `$show` is kept, because ArgCheck only kind-checks an
-        // item whose value is known at run time (ArgCheck.cpp checkArg, `dependsOnRuntime`). So this is a gap in run-time checking, not something the
-        // schema permits; it is recorded in Ruling 13 and not compared against the reference lang-core. The test proves the modal still opens its
+        // The run-time case: a Modal reached through a reference that depends on `$show` was always kept (matches lang-core). The test proves the modal still opens its
         // overlay and the DatePicker's popover opens above it inside a card, with no desktop window.
         beginTest ("datePickerInModalThroughRuntimeReference");
         {

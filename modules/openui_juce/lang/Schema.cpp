@@ -298,6 +298,11 @@ namespace openui::lang
             for (const auto& entry : props->getProperties())
                 ctx.components.add (entry.name.toString());
 
+        // A standard component that nobody registered is still a component to a slot that lists it (spec 8.4).
+        if (const auto* extra = librarySchema.getProperty ("x-unregistered-components", juce::var()).getArray())
+            for (const auto& name : *extra)
+                ctx.components.addIfNotAlreadyThere (name.toString());
+
         if (const auto* actions = librarySchema.getProperty ("actions", juce::var()).getDynamicObject())
             for (const auto& entry : actions->getProperties())
                 ctx.actions.add (entry.name.toString());

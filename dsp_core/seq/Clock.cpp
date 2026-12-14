@@ -25,7 +25,7 @@ namespace dspcore
     {
         now = origin = 0;
         q0 = expectedQ0 = 0.0;
-        host = wasHost = wasPlay = started = false;
+        host = wasHost = stepsOn = wasPlay = started = false;
         jump = Jump::none;
         blockLength = 0;
         bpmInUse.store (internalBpm, std::memory_order_relaxed);
@@ -50,6 +50,8 @@ namespace dspcore
         jump = Jump::none;
         host = hostPlaying && hostPpq.has_value() && std::isfinite (*hostPpq)   // spec 3.4: follow the host while it plays
                && std::abs (*hostPpq) <= clockMaxHostPpq;
+        const auto transport = hostPlaying || hostPpq.has_value();   // see running()
+        stepsOn = transport ? hostPlaying : internalPlay;
 
         if (host)
             beginHost();
@@ -57,7 +59,7 @@ namespace dspcore
             beginInternal();
 
         wasHost = host;
-        wasPlay = internalPlay;
+        wasPlay = stepsOn;
         started = true;
     }
 
@@ -85,11 +87,11 @@ namespace dspcore
 
     void Clock::beginInternal() noexcept DSPCORE_NONBLOCKING
     {
-        // Spec 3.4 table: seq_play "starts at step 1". Leaving the host's clock also starts the internal clock
-        // at step 1 (ruling 3), since spec 3.4 says "Otherwise it runs on an internal clock at seq_tempo".
-        // With seq_play off the counter still runs from its origin (the last reset or play start), because
-        // "The repeat uses the sequencer clock even when seq_play is off" (ruling 2).
-        if (! started || wasHost || (internalPlay && ! wasPlay))
+        // Spec 3.4 table: seq_play "starts at step 1"; so does a host that plays with no usable ppq. Leaving the
+        // host's clock restarts the counter at step 1; whether steps then play is running()'s call (a host that
+        // stopped keeps them silent). While nothing plays the counter still runs from its origin (the last reset
+        // or play start), because "The repeat uses the sequencer clock even when seq_play is off" (ruling 2).
+        if (! started || wasHost || (stepsOn && ! wasPlay))
         {
             restartInternal();
         }

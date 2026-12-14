@@ -242,3 +242,24 @@ target_link_libraries(sixteen_state_tests
         juce::juce_recommended_warning_flags)
 add_test(NAME sixteen_state_tests COMMAND sixteen_state_tests)
 set_tests_properties(sixteen_state_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
+# Spec 1's effect layouts (stereo/stereo, mono/mono) through the product: the same sources built as the effect.
+juce_add_console_app(sixteen_fx_tests PRODUCT_NAME sixteen_fx_tests)
+target_compile_definitions(sixteen_fx_tests PRIVATE
+    JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JucePlugin_IsSynth=0 JucePlugin_Name="Sixteen FX")
+target_sources(sixteen_fx_tests PRIVATE
+    dsp_tests/Main.cpp
+    sixteen_tests/SixteenFxTests.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp)
+target_link_libraries(sixteen_fx_tests
+    PRIVATE
+        dsp_core
+        SixteenKit
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+add_test(NAME sixteen_fx_tests COMMAND sixteen_fx_tests)
+set_tests_properties(sixteen_fx_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")

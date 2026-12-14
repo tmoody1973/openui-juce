@@ -35,6 +35,8 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    dspcore::Engine& getEngine() noexcept { return engine; }
+
 private:
     static BusesProperties makeBuses();
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);

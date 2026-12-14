@@ -6,7 +6,7 @@
 // `dsp_tests --test "Fx slot"` runs both files.
 namespace
 {
-    constexpr std::array<double, 4> driveTestRates { 44100.0, 48000.0, 96000.0, 192000.0 };
+    constexpr std::array<double, 5> driveTestRates { 44100.0, 48000.0, 88200.0, 96000.0, 192000.0 };
 
     /** Parameters and one slot over the real table of kinds; feeds a mono signal on both channels. */
     struct DriveTestRig

@@ -329,9 +329,9 @@ GUARD_DB = 1.0
 def _grade(label, peak, moved, floor, source=None):
     """(rule, verdict). Every row not named by Amendment 11 keeps -80 dBFS; a row that moved nothing is INERT."""
     if label in FLOOR_BASES:
-        return "floor reference", "ref"
+        return "floor reference (Amendment 11: reported, not graded)", "ref"
     if label in ONSET_BASES:
-        return "note-onset reference, not graded", "ref"
+        return "note-onset reference (Amendment 11: reported, not graded)", "ref"
     if moved is not None and not moved >= MOVED_DB:
         return "moves output >= -60 dB", "INERT"
     if label in RECORDED:

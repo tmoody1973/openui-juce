@@ -13,11 +13,12 @@ namespace
 
     struct AllocRig
     {
-        AllocRig()
+        /** `channels` 1 is the effect target's mono layout (spec 1). */
+        explicit AllocRig (bool effect = false, int channels = 2) : numChannels (channels)
         {
             juce::MessageManager::getInstance();   // this thread is the message thread
             refs = dspcore::addParameters (all);
-            engine = std::make_unique<Engine> (refs, false);
+            engine = std::make_unique<Engine> (refs, effect);
             const auto kit = juce::File (__FILE__).getParentDirectory().getChildFile ("../../samples/factory/kit");
             engine->loadFile (0, kit.getChildFile ("kick_deep.wav"));
             engine->loadFile (6, kit.getChildFile ("hat_closed.wav"));
@@ -29,7 +30,7 @@ namespace
             engine->sequencer().setPattern (6, steps);
             refs.seq.play->setValueNotifyingHost (1.0f);
             engine->prepare (allocTestFs, 512);
-            host.setSize (2, 4096);
+            host.setSize (numChannels, 4096);
             midi.ensureSize (4096);
         }
 
@@ -37,7 +38,12 @@ namespace
         alloccounter::Counts block (int n)
         {
             host.clear();
-            juce::AudioBuffer<float> audio (host.getArrayOfWritePointers(), 2, 0, n);   // refers: no allocation
+            juce::AudioBuffer<float> audio (host.getArrayOfWritePointers(), numChannels, 0, n);   // refers: no allocation
+
+            for (int ch = 0; ch < numChannels; ++ch)   // an effect input: a ramp the engine has to carry
+                for (int i = 0; i < n; ++i)
+                    audio.setSample (ch, i, 0.25f * (float) ((i % 64) - 32) / 32.0f);
+
             midi.clear();
             midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100), 0);
             midi.addEvent (juce::MidiMessage::noteOn (1, 60 + (count++ % 12), (juce::uint8) 90), n / 2);
@@ -69,6 +75,7 @@ namespace
         juce::AudioBuffer<float> host;
         juce::MidiBuffer midi;
         int count = 0;
+        const int numChannels;
     };
 
     std::vector<int> allocRandomSizes (int howMany, juce::int64 seed)
@@ -107,6 +114,11 @@ public:
 
         expectNone ("(d) ten 4096-sample host blocks into an engine prepared for 512", rig.run (std::vector<int> (10, 4096)));
         expectNone ("(e) random again after the big blocks", rig.run (allocRandomSizes (100, 78)));
+
+        AllocRig mono (true, 1);   // spec 1: the effect target's mono in and out (stereo scratch from prepare)
+        expectNone ("(h) effect target, mono: 400 blocks of random size 1..512", mono.run (allocRandomSizes (400, 90)));
+        expectNone ("(i) effect target, mono: ten 4096-sample host blocks into an engine prepared for 512",
+                    mono.run (std::vector<int> (10, 4096)));
 
         // Parked 3b: FxSlot::reset() -> initialiseState() -> DryWetMixer::reset(), which resizes its buffer
         // (juce_DryWetMixer.cpp:96-104). After prepare() the size is already right, so nothing is allocated.

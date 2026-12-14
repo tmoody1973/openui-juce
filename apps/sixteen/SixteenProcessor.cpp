@@ -90,15 +90,17 @@ void SixteenProcessor::releaseResources()
     engine.releaseResources();
 }
 
+/** Spec 1: the instrument has no input and stereo out (mono out refused); the effect is stereo in and out, or mono
+    in and out (the engine feeds mono to both channels and returns (L+R)/2). */
 bool SixteenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
-        return false;
+    const auto out = layouts.getMainOutputChannelSet();
 
    #if JucePlugin_IsSynth
-    return layouts.getMainInputChannelSet().isDisabled();
+    return out == juce::AudioChannelSet::stereo() && layouts.getMainInputChannelSet().isDisabled();
    #else
-    return layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo();
+    return (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono())
+           && layouts.getMainInputChannelSet() == out;
    #endif
 }
 
@@ -113,11 +115,17 @@ juce::AudioProcessorEditor* SixteenProcessor::createEditor()
     return new SixteenEditor (*this);
 }
 
-/** Saved state: the engine's Sixteen tree (Rack, Pads, Patterns, Panel, Connections) plus Params. */
+/** Saved state: the engine's Sixteen tree (Rack, Pads, Patterns, Panel, Connections) plus Params. Any thread; under
+    the engine's writer lock, so it never sees half of a restore. */
 void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    auto tree = engine.saveState();
-    tree.addChild (apvts.copyState(), -1, nullptr);
+    juce::ValueTree tree;
+
+    {
+        const juce::ScopedLock lock (engine.writerLock());
+        tree = engine.saveState();
+        tree.addChild (apvts.copyState(), -1, nullptr);
+    }
 
     juce::MemoryOutputStream stream (destData, false);
     tree.writeToStream (stream);
@@ -130,10 +138,18 @@ void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (! restored.hasType (dspcore::savedstate::root))
         return;
 
-    if (const auto parameters = restored.getChildWithName (apvts.state.getType()); parameters.isValid())
-        apvts.replaceState (parameters.createCopy());   // fx types keep their saved p-values: only setEffectType writes defaults
+    // Hosts call this on any thread. The engine's writer lock makes parameters and rack one step against every
+    // other writer (setActive, setPattern, setEffectType, a save); the graph rewiring itself goes to the message
+    // thread (Engine::rebuildConnections). replaceState is thread-safe (juce_AudioProcessorValueTreeState.h:396-404).
+    {
+        const juce::ScopedLock lock (engine.writerLock());
 
-    engine.restoreState (restored);
+        if (const auto parameters = restored.getChildWithName (apvts.state.getType()); parameters.isValid())
+            apvts.replaceState (parameters.createCopy());   // fx types keep their saved p-values: only setEffectType writes defaults
+
+        engine.restoreState (restored);
+    }
+
     loadPadsInBackground();
 }
 

@@ -90,9 +90,19 @@ namespace dspcore
             n.inputId = graph.addNode (std::make_unique<EngineIO> (EngineIO::audioInputNode), std::nullopt, EngineUpdate::none)->nodeID;
     }
 
-    /** Level 1 (spec 2.3): every active source to the master; synth voices always feed their filter. */
+    /** Level 1 (spec 2.3): every active source to the master; synth voices always feed their filter.
+        AudioProcessorGraph's connection list is not thread-safe, and off the message thread its rebuild() is
+        itself posted there (juce_AudioProcessorGraph.cpp:1958-1976), where it reads that list. So the graph is
+        only changed on the message thread; anywhere else the rewiring is posted. */
     void Engine::rebuildConnections()
     {
+        if (! juce::MessageManager::getInstance()->isThisTheMessageThread())   // the graph's own test (cpp:1965)
+        {
+            rewire.triggerAsyncUpdate();
+            return;
+        }
+
+        const juce::ScopedLock lock (writers);
         auto& n = *nodes;
 
         for (const auto& c : graph.getConnections())
@@ -123,12 +133,16 @@ namespace dspcore
         graph.rebuild();   // immediate on the message thread (juce_AudioProcessorGraph.cpp:1958-1976)
     }
 
+    /** Hosts may call this off the message thread; the graph's prepare rebuilds at once on any thread
+        (RebuildKind::immediate), so it holds the writer lock against a concurrent rewiring. */
     void Engine::prepare (double sampleRate, int maxBlock)
     {
+        const juce::ScopedLock lock (writers);
         prepared = false;
         fs = sampleRate;
         blockCapacity = juce::jmax (1, maxBlock);
         router.prepare();
+        monoScratch.setSize (2, blockCapacity);
 
         for (auto& stage : notes)
             stage.prepare();
@@ -141,6 +155,7 @@ namespace dspcore
     /** The pads device set the store active in its prepare; this is the matching end (ruling 2a). */
     void Engine::releaseResources()
     {
+        const juce::ScopedLock lock (writers);
         prepared = false;
         graph.releaseResources();
         store.setAudioActive (false);
@@ -174,8 +189,14 @@ namespace dspcore
     void Engine::processChunk (juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi, int start, int length,
                                const Position& position) noexcept DSPCORE_NONBLOCKING
     {
-        // Refers to the host's channels; under 32 channels no allocation (juce_AudioSampleBuffer.h:118, :201).
-        juce::AudioBuffer<float> chunk (audio.getArrayOfWritePointers(), juce::jmin (audio.getNumChannels(), 2), start, length);
+        // Refers to the host's channels, or the mono layout's scratch pair; under 32 channels no allocation
+        // (juce_AudioSampleBuffer.h:118, :201).
+        const auto mono = audio.getNumChannels() == 1;
+        juce::AudioBuffer<float> chunk (mono ? monoScratch.getArrayOfWritePointers() : audio.getArrayOfWritePointers(),
+                                        mono ? 2 : juce::jmin (audio.getNumChannels(), 2), mono ? 0 : start, length);
+
+        if (mono)
+            monoIn (audio, start, length);
 
         if (effectTarget)
             clearNonFinite (chunk);
@@ -188,6 +209,27 @@ namespace dspcore
 
         graphMidi.clear();
         graph.processBlock (chunk, graphMidi);   // node callback lock: the one allowed exception (cpp:922)
+
+        if (mono)
+            monoOut (audio, start, length);
+    }
+
+    /** Spec 1: mono input feeds both channels. */
+    void Engine::monoIn (const juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            juce::FloatVectorOperations::copy (monoScratch.getWritePointer (ch), audio.getReadPointer (0, start), length);
+    }
+
+    /** Spec 1: mono output is (L+R)/2. */
+    void Engine::monoOut (juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING
+    {
+        auto* out = audio.getWritePointer (0, start);
+        const auto* l = monoScratch.getReadPointer (0);
+        const auto* r = monoScratch.getReadPointer (1);
+
+        for (int i = 0; i < length; ++i)
+            out[i] = 0.5f * (l[i] + r[i]);
     }
 
     /** Ruling 2d: the sequencer clock follows the playhead every block; no playhead means the internal clock.
@@ -230,6 +272,8 @@ namespace dspcore
         if (id == DeviceId::master || (id == DeviceId::input && ! effectTarget))
             return;
 
+        const juce::ScopedLock lock (writers);
+
         if (active[(size_t) id].exchange (on) != on)
             rebuildConnections();
     }
@@ -244,11 +288,18 @@ namespace dspcore
         return nodes->pads->sequencer();
     }
 
+    bool Engine::setPattern (int pad, const Sequencer::Pattern& steps)
+    {
+        const juce::ScopedLock lock (writers);
+        return sequencer().setPattern (pad, steps);
+    }
+
     bool Engine::setEffectType (int slot, int type)
     {
         if (slot < 0 || slot >= numFx)
             return false;
 
+        const juce::ScopedLock lock (writers);
         return setFxTypeWithDefaults (refs.fx[(size_t) slot], type);
     }
 
@@ -294,7 +345,7 @@ namespace dspcore
         if (pad < 0 || pad >= numPads)
             return;
 
-        const juce::ScopedLock lock (sourceLock);
+        const juce::ScopedLock lock (writers);
         sources[(size_t) pad] = ref;
     }
 
@@ -303,7 +354,7 @@ namespace dspcore
         if (pad < 0 || pad >= numPads)
             return {};
 
-        const juce::ScopedLock lock (sourceLock);
+        const juce::ScopedLock lock (writers);
         return sources[(size_t) pad];
     }
 
@@ -333,6 +384,7 @@ namespace dspcore
     //==============================================================================
     juce::ValueTree Engine::saveState() const
     {
+        const juce::ScopedLock lock (writers);
         RackState s;
 
         for (size_t i = 0; i < s.active.size(); ++i)
@@ -353,16 +405,17 @@ namespace dspcore
             return;
 
         const auto s = savedstate::read (tree);
+        const juce::ScopedLock lock (writers);   // one step against every other writer, from any thread
 
         for (int i = 0; i < numDeviceIds; ++i)
             if ((DeviceId) i != DeviceId::master && (DeviceId) i != DeviceId::input)
                 active[(size_t) i] = s.active[(size_t) i];
 
-        rebuildConnections();
+        rebuildConnections();   // at once on the message thread, else posted there
 
         for (int pad = 0; pad < numPads; ++pad)
         {
-            nodes->pads->sequencer().setPattern (pad, s.patterns[(size_t) pad]);
+            setPattern (pad, s.patterns[(size_t) pad]);
             setPadSampleRef (pad, s.pads[(size_t) pad]);
         }
     }

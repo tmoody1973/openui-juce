@@ -52,7 +52,7 @@ namespace dspcore
         float q = 0.7071f;
     };
 
-    /** One pad voice: source, lo-fi, TPT low-pass, juce::ADSR, velocity, steal fade (spec 3.1).
+    /** One pad voice: source, lo-fi, TPT low-pass, our linear envelope (Amendment 3), velocity, steal fade (spec 3.1).
         Level, pan and mute are per pad and live in the device. Audio-thread methods are noexcept. */
     class PadVoice
     {

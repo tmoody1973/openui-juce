@@ -89,6 +89,9 @@ Amendment 11, 2026-12-13, Tarik's decisions on Task 13 fix round 1 (report secti
   so a real click fails:
   - Floor-limited rows (the synth's ladder-saturation floor, decision 8; note onsets on retriggered rows) must not
     exceed their own nothing-moving level, measured in the same run, by more than 1 dB.
+    The four nothing-moving rows that serve as floors or onset references (`synth`, `synth_osc2`, `pads_retrig`,
+    `synth_retrig`) are reported, not graded: a floor cannot be graded against itself (Tarik, 2026-12-14, final
+    review).
     For note events, "own nothing-moving level" means the same event with nothing moving: for a note-on parameter,
     the worst nothing-moving render across the values the sweep visits; for a voice steal, the same new note
     started on a free voice (Tarik, 2026-12-13, after fix round 2).
@@ -115,6 +118,13 @@ Amendment 12, 2026-12-13, Tarik's decisions after the Task 13 fix-round-3 review
   floor is unchanged.
 - Ping-pong (3.3.3): switching ping-pong on or off crossfades between each channel's own echo and the crossed echo
   over 10 ms, raised cosine.
+
+Amendment 13, 2026-12-14, Tarik's decision at the Milestone 6 final review:
+- Clock (3.4): when the host reports a transport (its playhead reports playing, or gives a ppq position), the host owns
+  play and stop: the sequencer follows the host's position and tempo while it plays, and plays no steps while it is
+  stopped, whatever `seq_play` says. `seq_play` starts the internal clock at `seq_tempo` only when no host transport
+  is reported (the Standalone app, or a host that gives no position). This replaces "Otherwise it runs on an internal
+  clock at `seq_tempo`, started by `seq_play`."
 
 ## Decisions for the owner
 
@@ -189,7 +199,7 @@ before signing.
 | --- | --- |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz. Each change goes through `prepareToPlay`. |
 | Block sizes | Any from 0 to 8192 samples, including odd and prime sizes. A block larger than the prepared size is split into sub-blocks. A block of 0 samples returns at once. |
-| Parameter update grain | Per sample (`SmoothedValue`). Coefficients that cost more (EQ biquads) are recomputed every 32 samples from the smoothed values. |
+| Parameter update grain | Per sample (`SmoothedValue`). Coefficients that cost more (EQ biquads) are recomputed every 32 samples from the smoothed values. *(Superseded by Amendment 11: every sample while gliding, every 32 samples when still.)* |
 | Instrument target "Sixteen" | No audio input, stereo output, MIDI in. Mono output is refused. |
 | Effect target "Sixteen FX" | Stereo in and stereo out, or mono in and mono out. Mono input feeds both channels. Mono output is (L+R)/2. No MIDI in. |
 | Sample format inside | 32-bit float. `ScopedNoDenormals` at the top of `processBlock`. |
@@ -322,7 +332,7 @@ sample read (4-point 3rd-order Hermite, rate = fileRate/fs × 2^(pitch/12))
 | `pad{n}_decay` | Decay | 10 … 10000 | ms | 10000 (= whole sample) | mid 500 ms | note-on |
 | `pad{n}_cutoff` | Cutoff | 20 … 20000 | Hz | 20000 | mid 1000 Hz | 20 ms mul |
 | `pad{n}_resonance` | Reso | 0 … 1 | – | 0 | – | 20 ms lin; Q = 0.7071 × 14.142^r (0.707 … 10) |
-| `pad{n}_mute` | Mute | off/on | – | off | – | 5 ms linear fade |
+| `pad{n}_mute` | Mute | off/on | – | off | – | 5 ms linear fade *(raised cosine: Amendment 11)* |
 | `pads_level` | Level | −60 … +6 | dB | 0 | linear in dB | 20 ms mul |
 | `pads_lofi` | Lo-fi | off/on | – | off | – | see 5 |
 | `pads_cap` | 26 s limit | off/on | – | off | – | see 5 |
@@ -392,7 +402,8 @@ no effect and the display shows "–".
 #### 3.3.1 EQ (three band)
 `dsp::IIR::Filter` × 3 per channel, coefficients from
 `IIR::Coefficients::makeLowShelf`, `makePeakFilter` and `makeHighShelf`
-(juce_IIRFilter.h:220–239). Recomputed every 32 samples from smoothed values.
+(juce_IIRFilter.h:220–239). Recomputed every 32 samples from smoothed values *(superseded by Amendment 11: every
+sample while gliding)*.
 
 | p | Meaning | Range | Default |
 | --- | --- | --- | --- |
@@ -519,7 +530,8 @@ Mix default: 100%.
 - Clock: in a host whose playhead reports `getIsPlaying()` true, the sequencer follows
   `getPpqPosition()` and `getBpm()` (both `Optional`, confirmed in Context7 and
   juce_AudioPlayHead.h:313–376). `seq_tempo` is then ignored. Otherwise it runs on an
-  internal clock at `seq_tempo`, started by `seq_play`.
+  internal clock at `seq_tempo`, started by `seq_play`. *(Superseded by Amendment 13: a host transport owns play and
+  stop.)*
 - The step index is floor(ppq × 4) mod `seq_length`. Event times come from an absolute
   position (double ppq, or a 64-bit sample counter for the internal clock). Nothing is
   added up step by step, so there is no drift.
@@ -599,7 +611,7 @@ reads them.
 | Spectrum | (L+R)/2. FFT order 11 (2048 points), `WindowingFunction::hann`, hop 1024. A 0 dBFS sine on a bin centre reads 0 dB (Hann coherent gain 0.5 corrected). Reduced to 64 log bands, 20 Hz–20 kHz, max per band. | message (`dsp::FFT`) | `$spectrum` (64 values, dB) |
 | K-weighting | BS.1770-4 two stages. At 48 kHz: the published coefficients, exactly. At other rates: bilinear transform of the analog prototype (shelf f0 1681.974 Hz, gain +3.99984 dB, Q 0.70718; high-pass f0 38.1355 Hz, Q 0.50033). These constants are the ones used by libebur128 and are unconfirmed; they must reproduce the 48 kHz table (test A3). | audio | – |
 | Block power | mean square of the K-weighted signal per channel, every 100 ms. Channel weights L = R = 1.0. | audio → FIFO | – |
-| Momentary | 400 ms window, updated every 100 ms. L = −0.691 + 10 log10(Σ zᵢ). | message | `$loudness_momentary` (LUFS) |
+| Momentary | 400 ms window, updated every 100 ms *(superseded by Amendment 10: every 10 ms)*. L = −0.691 + 10 log10(Σ zᵢ). | message | `$loudness_momentary` (LUFS) |
 | Short-term | 3 s window, updated every 100 ms | message | `$loudness_shortterm` |
 | Integrated | 400 ms blocks, 75% overlap. Absolute gate −70 LUFS. Relative gate 10 LU below the absolute-gated loudness. Since `capture_loudness` was last reset. | message | `$loudness_integrated` |
 | True peak | 4x oversampled at 44.1/48 kHz, 2x at 88.2/96, 1x at 176.4/192, using `dsp::Oversampling` with `filterHalfBandFIREquiripple`. Latency is irrelevant on this path. Max per 100 ms block. | audio → FIFO | `$true_peak` (dBTP) |
@@ -616,12 +628,12 @@ Loudness range (LRA) is not measured.
 
 | Event | Behaviour | Length |
 | --- | --- | --- |
-| Effect bypass | Linear crossfade wet ↔ delayed dry. The engine keeps running, so the latency stays the same. | 10 ms |
+| Effect bypass | Linear crossfade *(raised cosine: Amendment 11)* wet ↔ delayed dry. The engine keeps running, so the latency stays the same. | 10 ms |
 | Source bypass (pads, synth) | Output fades to silence. Voices keep running. | 10 ms |
 | Device added | New node output fades in from 0 | 20 ms |
 | Device removed | Output fades to 0, then the message thread disconnects and resets the node | 20 ms |
 | Move, input change, connect, disconnect | Master dips: fade out, message thread rebuilds the graph, the audio thread picks up the new render sequence (try-lock swap, juce_AudioProcessorGraph.cpp:1686), fade in. The total gap must be ≤ 50 ms. | 10 ms + 10 ms |
-| Effect type change | Linear crossfade from the old engine to the freshly reset new engine | 20 ms |
+| Effect type change | Linear crossfade *(raised cosine: Amendment 11)* from the old engine to the freshly reset new engine | 20 ms |
 | Master limiter on/off | Crossfade between limited and unlimited signals, both delayed by L_lim | 10 ms |
 | Synth filter mode | Device output dips | 5 ms + 5 ms |
 | Sample loaded while its pad sounds | Voices already playing keep the old buffer until they end. New hits use the new buffer. The swap is an atomic pointer exchange. The old buffer is freed on the message thread through a FIFO of retired pointers. | none |

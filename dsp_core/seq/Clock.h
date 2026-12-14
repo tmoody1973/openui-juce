@@ -25,10 +25,13 @@ namespace dspcore
         void endBlock() noexcept DSPCORE_NONBLOCKING;
 
         bool hostMode() const noexcept { return host; }
-        // Spec 3.4: "in a host whose playhead reports getIsPlaying() true, the sequencer follows getPpqPosition()
-        // and getBpm() ... Otherwise it runs on an internal clock at seq_tempo, started by seq_play." So a playing
-        // host plays the pattern whatever seq_play says; seq_play starts the internal clock only (ruling 1).
-        bool running() const noexcept { return host || internalPlay; }
+
+        /** Whether pattern steps play. Controller ruling (Task 14 final review, overturning ruling 3): a host that
+            reports a transport owns play and stop, whatever seq_play says; seq_play runs the internal clock only
+            when no transport is reported. A transport is reported when the host is playing or gives a ppq
+            position: Standalone's player gives neither (time only, juce_AudioProcessorPlayer.cpp:286-293), a
+            stopped DAW still gives its ppq. Note repeat does not depend on this (spec 3.4). */
+        bool running() const noexcept { return stepsOn; }
 
         /** A new timeline starts at this block (play or host start, host stop, or the host located backwards by
             a 16th or more): the sequencer re-finds its place from scratch. */
@@ -70,7 +73,7 @@ namespace dspcore
         double internalBpm = 120.0;
         bool internalPlay = false;
 
-        bool host = false, wasHost = false, wasPlay = false, started = false;
+        bool host = false, wasHost = false, stepsOn = false, wasPlay = false, started = false;
         Jump jump = Jump::none;
         int blockLength = 0;
         int64_t now = 0, origin = 0;       // absolute samples since reset; the internal timeline's step 1

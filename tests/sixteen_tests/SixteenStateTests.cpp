@@ -2,6 +2,9 @@
 
 #include <juce_events/juce_events.h>
 
+#include <atomic>
+#include <thread>
+
 // Row R2 through the product (Task 13 fix round 1): SixteenProcessor's getStateInformation and setStateInformation
 // (apvts.replaceState, then Engine::restoreState), into a new instance restored before and after prepareToPlay.
 namespace
@@ -75,9 +78,163 @@ public:
     {
         testRoundTrip (false);
         testRoundTrip (true);
+        testInstrumentLayouts();
+        testRestoreOffMessageThread();
     }
 
 private:
+    void testInstrumentLayouts()
+    {
+        beginTest ("instrument layouts (spec 1): no input and stereo out only; mono out is refused");
+        auto p = std::unique_ptr<juce::AudioProcessor> (createPluginFilter());
+        const auto layout = [] (juce::AudioChannelSet in, juce::AudioChannelSet out)
+        {
+            juce::AudioProcessor::BusesLayout l;
+
+            if (! in.isDisabled())
+                l.inputBuses.add (in);
+
+            l.outputBuses.add (out);
+            return l;
+        };
+
+        expect (p->checkBusesLayoutSupported (layout ({}, juce::AudioChannelSet::stereo())), "no input, stereo out");
+        expect (! p->checkBusesLayoutSupported (layout ({}, juce::AudioChannelSet::mono())), "mono out refused");
+        expect (! p->checkBusesLayoutSupported (layout (juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo())),
+                "no audio input");
+    }
+
+    /** A saved state with only the given synth active (pads on) and one pattern step. */
+    static juce::MemoryBlock stateTestRackState (int activeSynth, int pad, int step)
+    {
+        auto p = std::unique_ptr<SixteenProcessor> (dynamic_cast<SixteenProcessor*> (createPluginFilter()));
+        auto& engine = p->getEngine();
+
+        for (int s = 0; s < dspcore::numSynths; ++s)
+            engine.setActive (dspcore::synthId (s), s == activeSynth);
+
+        dspcore::Sequencer::Pattern pattern {};
+        pattern[(size_t) step] = 100;
+        engine.setPattern (pad, pattern);
+        juce::MemoryBlock saved;
+        p->getStateInformation (saved);
+        return saved;
+    }
+
+    /** Hosts call setStateInformation off the message thread (pluginval at high strictness does). */
+    void testRestoreOffMessageThread()
+    {
+        beginTest ("setStateInformation from a non-message thread while the message thread changes the rack, patterns and "
+                   "effect types and audio renders: no race (TSan), get right after set returns the restored state, "
+                   "and the graph is rewired once the message thread runs");
+
+        const auto s1 = stateTestRackState (1, 2, 4), s2 = stateTestRackState (2, 5, 9);   // synth 2 only / synth 3 only
+        auto proc = std::unique_ptr<SixteenProcessor> (dynamic_cast<SixteenProcessor*> (createPluginFilter()));
+        proc->prepareToPlay (stateTestFs, stateTestBlock);
+
+        std::atomic<bool> stop { false }, restoresDone { false };
+        std::thread audio ([&] { stateTestAudioLoop (*proc, stop); });
+
+        std::thread restorer ([&]
+        {
+            for (int i = 0; i < 30; ++i)
+            {
+                const auto& s = i % 2 == 0 ? s1 : s2;
+                proc->setStateInformation (s.getData(), (int) s.getSize());
+                juce::MemoryBlock got;
+                proc->getStateInformation (got);   // not compared: the message thread writes at the same time
+            }
+
+            restoresDone = true;
+        });
+
+        stateTestMessageWrites (proc->getEngine(), restoresDone);
+        restorer.join();
+
+        juce::MemoryBlock got;
+        std::thread last ([&] { proc->setStateInformation (s1.getData(), (int) s1.getSize()); proc->getStateInformation (got); });
+        last.join();
+        expect (got == s1, "get right after an off-thread set returns the restored state");
+
+        stateTestPump (300);   // the posted rewiring and the queued pad loads run
+        stop = true;
+        audio.join();
+        juce::MemoryBlock settled;
+        proc->getStateInformation (settled);
+        expect (settled == s1, "the restored state is kept once the message thread has run");
+
+        stateTestQuiet (*proc, 280);   // about 3 s for the audio thread's release tails
+        expectLessOrEqual (stateTestNotePeak (*proc, 4), 1.0e-6f, "synth 3 (inactive in the restored state) is silent");
+        expectGreaterThan (stateTestNotePeak (*proc, 3), 0.01f, "synth 2 (active) sounds: the graph was rewired");
+    }
+
+    /** The audio thread for the race test: a note on and off per block on channels 2 to 4 (the synths). */
+    static void stateTestAudioLoop (juce::AudioProcessor& p, const std::atomic<bool>& stop)
+    {
+        juce::AudioBuffer<float> buffer (2, stateTestBlock);
+        juce::MidiBuffer midi;
+
+        for (int b = 0; ! stop.load(); ++b)
+        {
+            buffer.clear();
+            midi.clear();
+            midi.addEvent (juce::MidiMessage::noteOn (2 + b % 3, 48 + b % 12, (juce::uint8) 90), 0);
+            midi.addEvent (juce::MidiMessage::noteOff (2 + b % 3, 48 + b % 12), stateTestBlock - 1);
+            p.processBlock (buffer, midi);
+        }
+    }
+
+    /** The message thread for the race test: random rack, pattern and effect-type changes until `done`. */
+    static void stateTestMessageWrites (dspcore::Engine& engine, const std::atomic<bool>& done)
+    {
+        juce::Random r (3);
+
+        while (! done.load())
+        {
+            engine.setActive (dspcore::synthId (r.nextInt (dspcore::numSynths)), r.nextBool());
+            dspcore::Sequencer::Pattern pattern {};
+            pattern[(size_t) r.nextInt (16)] = (uint8_t) (1 + r.nextInt (127));
+            engine.setPattern (r.nextInt (dspcore::numPads), pattern);
+            engine.setEffectType (r.nextInt (dspcore::numFx), r.nextInt (8));
+            stateTestPump (1);
+        }
+    }
+
+    static void stateTestQuiet (juce::AudioProcessor& p, int blocks)
+    {
+        juce::AudioBuffer<float> buffer (2, stateTestBlock);
+
+        for (int b = 0; b < blocks; ++b)
+        {
+            juce::MidiBuffer none;
+            buffer.clear();
+            p.processBlock (buffer, none);
+        }
+    }
+
+    /** Peak of a note-on (note 60) on `channel` over about 0.2 s. */
+    static float stateTestNotePeak (juce::AudioProcessor& p, int channel)
+    {
+        juce::AudioBuffer<float> buffer (2, stateTestBlock);
+        float peak = 0.0f;
+
+        for (int b = 0; b < 20; ++b)
+        {
+            juce::MidiBuffer midi;
+
+            if (b == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (channel, 60, (juce::uint8) 100), 0);
+            else if (b == 19)
+                midi.addEvent (juce::MidiMessage::noteOff (channel, 60), 0);
+
+            buffer.clear();
+            p.processBlock (buffer, midi);
+            peak = juce::jmax (peak, buffer.getMagnitude (0, stateTestBlock));
+        }
+
+        return peak;
+    }
+
     void testRoundTrip (bool restoreAfterPrepare)
     {
         beginTest (juce::String ("R2 through SixteenProcessor: restore ") + (restoreAfterPrepare ? "after" : "before")

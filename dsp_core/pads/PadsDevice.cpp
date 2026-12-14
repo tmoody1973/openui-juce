@@ -7,7 +7,14 @@ namespace dspcore
         constexpr float padsLofiSeconds = 0.010f;     // spec 5 step 3
         constexpr int padsFirstNote = 36;             // spec 2.2: notes 36-51 are pads 1-16
         constexpr float padsDecayMaxMs = 10000.0f;    // spec 3.1: decay at its maximum plays the whole sample
-        constexpr int padsFadeReaderBase = SampleStore::kMaxReaders / 2;   // readers 32-47: stolen voices
+        // Reader slots 0-31 are the play voices (pad x 2 + slot), 32-47 the fade voices. Race invariant: the fade
+        // slots must sit ABOVE the play slots. SampleStore::collectGarbage (message thread) scans the slots in
+        // ascending order (SampleStore.cpp:198-201) while the audio thread may move a sounding voice in a steal
+        // (acquirePlayingSlot): play slot (low) -> fade slot (high), posting the new slot before clearing the old
+        // (PadVoice::setReaderIndex). A scan that reads the low slot after it was cleared reads the high one later,
+        // so it still sees the buffer and never frees it while it plays. The only move the other way (fade -> play)
+        // is of a voice stop() has just emptied, which names no buffer.
+        constexpr int padsFadeReaderBase = SampleStore::kMaxReaders / 2;
 
         constexpr int padsPlayReader (int pad, int slot) noexcept { return pad * PadChannel::numPlaying + slot; }
         constexpr int padsFadeReader (int pad) noexcept { return padsFadeReaderBase + pad; }

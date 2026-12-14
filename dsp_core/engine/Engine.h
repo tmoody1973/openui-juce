@@ -8,8 +8,12 @@ namespace dspcore
         buffers. Level 1 (spec 2.3): every active source goes to the master; effect slots are prepared and
         unconnected. rebuildConnections() is the one point Milestone 7 drives.
 
-        Threads: process() is the audio thread. Everything else is the message thread, except
-        loadPadSampleRefs(), which a loader thread runs. */
+        Threads: process() is the audio thread and takes no lock. The other calls may come from any other thread
+        (a host calls setStateInformation and prepareToPlay where it likes): every one that changes or reads the
+        rack, the patterns, the effect types or the pad sources holds writerLock(), so they are serialised. The
+        graph itself is only changed on the message thread: a rewiring asked for anywhere else is posted there
+        (rebuildConnections). Sample decoding (loadFactory, loadFile, loadPadSampleRefs) runs on a loader thread
+        outside the lock, so a long decode never stalls the message thread; only recording a source takes it. */
     class Engine
     {
     public:
@@ -24,7 +28,9 @@ namespace dspcore
         void releaseResources();
 
         /** Any block size; larger than prepared is split. 0 samples returns at once. A null playhead runs the
-            sequencer on its internal clock. The effect target's non-finite input samples become 0. */
+            sequencer on its internal clock. The effect target's non-finite input samples become 0. A 1-channel
+            buffer is the effect target's mono layout (spec 1): channel 0 feeds both graph channels, and channel 0
+            gets (L+R)/2 back. */
         void process (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi, const juce::AudioPlayHead* playHead) noexcept DSPCORE_NONBLOCKING;
 
         int latencySamples() const;
@@ -49,6 +55,10 @@ namespace dspcore
         AnalysisTap& analysis() noexcept { return tap; }
         Sequencer& sequencer() noexcept;
 
+        /** A pad's pattern (set_pattern), under writerLock(). False for a bad pad. sequencer().setPattern() has a
+            single writer; use this wherever another writer might run. */
+        bool setPattern (int pad, const Sequencer::Pattern&);
+
         /** Message thread. Sets fx{slot+1}_type (slot 0-7) and that kind's p1-p6 and mix defaults together,
             each with a change gesture. The only place per-type defaults are written: a change of the type
             parameter alone (host automation, a generic editor) leaves p1-p6 as they are. False, and nothing
@@ -62,8 +72,14 @@ namespace dspcore
         void restoreState (const juce::ValueTree&);
 
         /** Rewires the graph from the active set (level 1). The master is always active; the input only in the
-            effect target. */
+            effect target. On the message thread it rewires at once; from any other thread it is posted to the
+            message thread, which reads the active set when it runs. */
         void rebuildConnections();
+
+        /** Serialises every non-audio writer and saveState() (see the class comment). Recursive; never taken on
+            the audio thread. The processor holds it across its own parameter restore so a whole setStateInformation
+            is one step. */
+        const juce::CriticalSection& writerLock() const noexcept { return writers; }
 
     private:
         struct Nodes;
@@ -76,6 +92,16 @@ namespace dspcore
                            const Position& position) noexcept DSPCORE_NONBLOCKING;
         void followPlayHead (const Position& position, int offset) noexcept DSPCORE_NONBLOCKING;
         void clearNonFinite (juce::AudioBuffer<float>& audio) noexcept DSPCORE_NONBLOCKING;
+        void monoIn (const juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING;
+        void monoOut (juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING;
+
+        /** Posts rebuildConnections() to the message thread. */
+        struct Rewire final : juce::AsyncUpdater
+        {
+            explicit Rewire (Engine& e) : engine (e) {}
+            void handleAsyncUpdate() override { engine.rebuildConnections(); }
+            Engine& engine;
+        };
 
         const ParamRefs refs;
         const bool effectTarget;
@@ -91,11 +117,13 @@ namespace dspcore
         juce::AudioProcessorGraph graph;
 
         std::array<std::atomic<bool>, numDeviceIds> active {};
-        mutable juce::CriticalSection sourceLock;   // message and loader threads only
+        mutable juce::CriticalSection writers;   // never the audio thread
         std::array<PadSampleRef, numPads> sources {};
+        juce::AudioBuffer<float> monoScratch;     // the mono layout's two graph channels, sized in prepare
 
         double fs = 0.0;
         int blockCapacity = 0;
         std::atomic<bool> prepared { false };
+        Rewire rewire { *this };   // last: destroyed first, so no posted rewiring outlives the graph
     };
 }

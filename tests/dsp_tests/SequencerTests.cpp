@@ -258,6 +258,8 @@ public:
             }
         }
 
+        testHostOwnsPlayAndStop();
+
         beginTest ("note repeat rates (spec 3.4: \"Swing applies to 1/16 repeats only.\")");
         {
             // Swing 75%, T16 = 7826.087. Lines strictly after the press at sample 100 ("every later grid line").
@@ -272,6 +274,79 @@ public:
         }
 
         testLatestPatternWins();
+    }
+
+    /** Controller ruling (Task 14 final review, overturning ruling 3): when the host reports a transport, the host
+        owns play and stop. Host stopped means no steps, whatever seq_play says. */
+    void testHostOwnsPlayAndStop()
+    {
+        testHostStoppedNoSteps();
+        testHostStopsMidway();
+        testNoTransportPlaysInternal();
+    }
+
+    void testHostStoppedNoSteps()
+    {
+        beginTest ("host reports a stopped transport (ppq and BPM, not playing), seq_play on: no steps; note repeat still fires");
+        SeqRig rig;
+        rig.set (rig.refs.seq.play, 1.0f);
+        rig.set (rig.refs.seq.repeat, 4.0f);   // 1/16
+        int steps = 0, repeatHits = 0;
+
+        for (int b = 0; b < 60; ++b)   // about 0.64 s: five 16ths at 92 BPM
+        {
+            rig.seq->clock().setHost (3.0, seqTestBpm, false);   // a stopped DAW keeps reporting its ppq
+
+            if (b == 1)
+                rig.seq->press (0, 90, 0);
+
+            for (auto& e : rig.block (512))
+                (e.step >= 0 ? steps : repeatHits) += 1;
+        }
+
+        expectEquals (steps, 0, "no pattern steps while the host is stopped");
+        expectGreaterThan (repeatHits, 0, "a held pad still repeats (spec 3.4: the repeat uses the clock with seq_play off)");
+    }
+
+    void testHostStopsMidway()
+    {
+        beginTest ("host plays, then the host stops with seq_play on: no steps after the stop (it does not restart at step 1)");
+        SeqRig rig;
+        rig.set (rig.refs.seq.play, 1.0f);
+        int64_t pos = 0;
+        int before = 0, after = 0;
+
+        for (; pos < 40000; pos += 512)
+            before += (int) rig.host (SeqRig::ppqAt (pos), 512).size();
+
+        const auto stoppedAt = SeqRig::ppqAt (pos);
+
+        for (int b = 0; b < 100; ++b)   // about 1 s stopped: 6 steps would have played on the old internal clock
+        {
+            rig.seq->clock().setHost (stoppedAt, seqTestBpm, false);
+            after += (int) rig.block (512).size();
+        }
+
+        expectGreaterThan (before, 0, "steps while the host played");
+        expectEquals (after, 0, "no steps once the host stopped");
+    }
+
+    void testNoTransportPlaysInternal()
+    {
+        beginTest ("no transport reported (setHost with no ppq, not playing: a null or Standalone playhead), seq_play on: the internal clock plays");
+        SeqRig rig;
+        rig.set (rig.refs.seq.play, 1.0f);
+        std::vector<int64_t> onsets;
+
+        for (int64_t pos = 0; pos < 30000; pos += 512)
+        {
+            rig.seq->clock().setHost (std::nullopt, std::nullopt, false);
+
+            for (auto& e : rig.block (512))
+                onsets.push_back (pos + e.sample);
+        }
+
+        expect (onsets == std::vector<int64_t> { 0, 7826, 15652, 23478 }, "internal 92 BPM onsets");
     }
 
     /** Parked item 2e: patterns set while no audio runs are never lost; the last write per pad wins. */

@@ -68,6 +68,30 @@ namespace
         double bpm = 140.0, ppq = 0.0;
     };
 
+    /** The two playheads of the host-Stop ruling: Standalone's AudioProcessorPlayer (time only, not playing:
+        juce_AudioProcessorPlayer.cpp:286-293), or a DAW that is stopped (ppq and BPM, not playing). */
+    struct EngineTestStillHead final : public juce::AudioPlayHead
+    {
+        explicit EngineTestStillHead (bool daw) : stoppedDaw (daw) {}
+
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo info;
+            info.setTimeInSamples (0);
+            info.setTimeInSeconds (0.0);
+
+            if (stoppedDaw)
+            {
+                info.setBpm (140.0);
+                info.setPpqPosition (8.0);
+            }
+
+            return info;
+        }
+
+        const bool stoppedDaw;
+    };
+
     struct EngineRig
     {
         explicit EngineRig (bool effect = false)
@@ -171,6 +195,8 @@ public:
         testRestoreDuringKitLoad();
         testRestoreClearsPadWithoutSource();
         testPlayHead();
+        testHostStopSilencesThePattern();
+        testMonoEffect();
         testLatency();
         testReleaseStopsTheEpoch();
     }
@@ -495,6 +521,98 @@ private:
         rig.run (1024, 512);
         expect (! rig.engine->sequencer().clock().hostMode(), "internal clock");
         expectEquals (rig.engine->sequencer().currentBpm(), (double) rig.refs.seq.tempo->get());
+    }
+
+    /** Controller ruling (Task 14): a reported transport owns play and stop; no transport means seq_play. */
+    void testHostStopSilencesThePattern()
+    {
+        for (const auto stoppedDaw : { false, true })
+        {
+            beginTest (stoppedDaw ? "a stopped DAW (ppq + BPM, not playing) with seq_play on: the pattern does not play"
+                                  : "Standalone's playhead (time only, not playing) with seq_play on: the internal clock plays the pattern");
+            EngineRig rig;
+            rig.engine->prepare (engineTestFs, 512);
+            rig.engine->loadFactory (0, "kick_deep");
+            dspcore::Sequencer::Pattern steps {};
+            for (size_t i = 0; i < 16; i += 2)   // every other 16th, 15652 samples apart: each onset stands alone
+                steps[i] = 100;
+
+            rig.engine->sequencer().setPattern (0, steps);
+            rig.refs.seq.play->setValueNotifyingHost (1.0f);
+            EngineTestStillHead head (stoppedDaw);
+
+            const auto out = rig.run (48000, 512, {}, nullptr, &head);   // 1 s: steps 1, 3, 5, 7 at 92 BPM
+            expect (rig.engine->sequencer().clock().hostMode() == false, "not following a host ppq");
+
+            if (stoppedDaw)
+                expectEquals (engineTestPeak (out), 0.0f, "silent");
+            else
+                expectEquals ((int) onsets (out).size(), 4, "steps 1, 3, 5, 7");
+        }
+    }
+
+    /** Spec 1, effect target: mono in feeds both channels; mono out is (L+R)/2. */
+    /** A 440 Hz sine with a little noise, so the effect chain sees more than one tone. */
+    static std::vector<float> monoTestSignal (int total)
+    {
+        std::vector<float> x ((size_t) total);
+        juce::Random noise (5);
+
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = 0.25f * std::sin (2.0f * juce::MathConstants<float>::pi * 440.0f * (float) i / (float) engineTestFs)
+                   + 0.05f * (noise.nextFloat() - 0.5f);
+
+        return x;
+    }
+
+    void testMonoEffect()
+    {
+        beginTest ("effect target, mono in and out: equals (L+R)/2 of the stereo render of the same signal on both channels, "
+                   "with a hard-left pad playing (<= 1e-6, X1)");
+        constexpr int total = 96000;
+        const auto x = monoTestSignal (total);
+        EngineRig stereo (true), mono (true);
+        dspcore::Sequencer::Pattern steps {};
+        for (size_t i = 0; i < 16; i += 4)
+            steps[i] = 100;
+
+        for (auto* rig : { &stereo, &mono })   // plus pad 1 panned hard left, so L and R differ
+        {
+            rig->engine->prepare (engineTestFs, 512);
+            rig->engine->loadFactory (0, "kick_deep");
+            rig->engine->setPattern (0, steps);
+            rig->refs.seq.play->setValueNotifyingHost (1.0f);
+            rig->refs.pad[0].pan->setValueNotifyingHost (0.0f);   // -1
+        }
+        const int sizes[] = { 512, 4096, 37, 1, 300 };   // 4096 is split into prepared-size chunks
+        float worst = 0.0f, peak = 0.0f;
+
+        for (int pos = 0, k = 0; pos < total; ++k)
+        {
+            const auto n = juce::jmin (sizes[k % 5], total - pos);
+            juce::AudioBuffer<float> two (2, n), one (1, n);
+
+            for (int ch = 0; ch < 2; ++ch)
+                two.copyFrom (ch, 0, x.data() + pos, n);
+
+            one.copyFrom (0, 0, x.data() + pos, n);
+            juce::MidiBuffer none;
+            stereo.engine->process (two, none, nullptr);
+            mono.engine->process (one, none, nullptr);
+
+            for (int i = 0; i < n; ++i)
+            {
+                const auto expected = 0.5f * (two.getSample (0, i) + two.getSample (1, i));
+                worst = juce::jmax (worst, std::abs (one.getSample (0, i) - expected));
+                peak = juce::jmax (peak, std::abs (expected));
+            }
+
+            pos += n;
+        }
+
+        logMessage ("mono vs (L+R)/2: max |diff| " + juce::String (worst) + ", stereo peak " + juce::String (peak));
+        expectGreaterThan (peak, 0.1f, "the input reaches the output");
+        expectLessOrEqual (worst, 1.0e-6f, "mono = (L+R)/2");
     }
 
     void testLatency()

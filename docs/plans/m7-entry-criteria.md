@@ -1,0 +1,35 @@
+# Milestone 7 entry criteria (carried from Milestone 6)
+
+Written 2026-12-14, when Milestone 6 (`dsp_core`) closed. The list combines two sources: the final whole-branch review of Milestone 6 and the items the Milestone 6 build ledger deferred to Milestone 7. Tarik asked for it to live in the repo so it outlasts the build's scratch workspace. The Milestone 7 plan must include every item below, or say why it drops one.
+
+## Must do before Milestone 7 is called done
+
+1. **Wire the 26-second sample cap.** The host-visible `pads_cap` parameter (`dsp_core/params/Parameters.cpp:87`) has no production consumer. Today `SampleStore::setCapEnabled` is called only from tests and `dsp_render`. `load_sample` and the "1988 mode" request need it, and P12 must then be re-measured through the tool rather than the CLI.
+2. **Drain the analysis tap from the processor, not the editor.** Nothing calls `AnalysisTap::read()` in the plugin yet. Integrated loudness only advances while the tap is drained, and the lock-free queue drops records when it is full. So a closed editor, or an offline bounce, would lose programme. `capture_loudness` depends on this.
+3. **Re-run X1, R2 and ALLOC_G10 with the effects routed.** At rack level 1 the effect slots are unconnected and see silence. Until routing lands, the effect path has no whole-engine proof of block-size invariance, state round trip or zero allocation with signal flowing through it.
+4. **Extend the C1 effect-type row to all eight kinds.** Today it walks EQ → Delay → Reverb → Chorus → Phaser → EQ only. Compressor, Drive and Limiter are never switched under the click detector, and those include the kinds with latency.
+
+## Deferred to Milestone 7 by Milestone 6 rulings
+
+- **`set_effect` must call `Engine::setEffectType`.** This is the only writer of per-type effect defaults. Until it is called, changing an effect's type from a host's generic editor leaves p1–p6 at the previous type's values.
+- **Re-report latency after a graph rebuild.**
+- **MIDI CC64 (sustain), CC123 (all notes off) and pitch bend.** The spec is silent on all three.
+- **A loudness history accessor** for the loudness-over-time chart.
+- **A brief window after a stale kit publish**, before the queued reload. It heals itself and `saveState` stays correct.
+- **The `remainingSeconds` meaning across refusal reasons.** The tool surfaces this value.
+- **Restore into a running instance glides each parameter from its default.** `SixteenStateTests` hides this behind a 200 ms settle.
+- **The master limiter's on/off crossfade is still linear.** Amendment 11's list does not name it, so this is an owner question.
+- **A pad sample region shorter than 5 ms starts below full gain** because of the Amendment 12 sample-end fade. This is an owner note.
+- **Off-thread construction and restore wiring.** When the Engine is built, or state is restored, off the message thread, the graph rewire is posted to the message loop. Until that loop runs, the graph is unwired (silence) or MIDI follows the new active set while audio follows the old wiring. Check this against real hosts and pluginval before Milestone 8.
+- **`seq_play` does nothing in a stopped DAW** (Amendment 13), because DAWs report a position. The Milestone 7 interface and copy must say so. Audacity's effect playhead behaviour is unverified.
+- **Rack level 2 and 3 consumers.** Position, bypass and `fxN_input` parameters have no consumer yet, and `Engine::setActive` rewires without the 20 ms fade.
+
+## Deferred to Milestone 8 (listed here so they are not lost)
+
+- Allocation counters on Linux and Windows. `dsp_alloc` reports SKIPPED there.
+- The host-jitter dropped-step case.
+- Optimised-build CPU with many parameters gliding at once.
+- A glide-aware click detector. Today the Delay p1 (−2.4 dBFS) and p4 (−8.8 dBFS) guards are nominal.
+- MidiRouter drops events past 1,024 per destination per block, note-offs included, so a MIDI flood can leave a note stuck.
+- Confirm the RTSan build's 3 allocations per render come from the sanitizer's own start-up, by running with `symbolize=false`.
+- `lang_tests`' 2,000 ms timing check fails under heavy machine load. CI needs a quiet runner or a load-aware bound, and the bound is the owner's call.

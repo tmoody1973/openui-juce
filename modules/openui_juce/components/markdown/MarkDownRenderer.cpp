@@ -25,12 +25,13 @@ namespace openui::render
                 runtime = ctx.runtime;
                 formName = ctx.formName;
                 const auto text = lang::toJsString (p.props["textMarkdown"]);
-                const auto nextVariant = lang::toJsString (p.props["variant"]);
+                const auto raw = lang::toJsString (p.props["variant"]);
+                const auto nextVariant = raw == "card" || raw == "sunk" ? raw : juce::String();
 
                 if (nextVariant != variant)
                 {
-                    variant = nextVariant == "card" || nextVariant == "sunk" ? nextVariant : juce::String();
-                    repaint();
+                    variant = nextVariant;
+                    requestRepaint();
                 }
 
                 if (! parsed || text != shown)
@@ -38,7 +39,7 @@ namespace openui::render
                     shown = text;
                     parsed = true;
                     layout.setMarkdown (text, markdown::MdProfile::commonMark);
-                    repaint();
+                    requestRepaint();
                 }
 
                 applyTokens();
@@ -59,10 +60,16 @@ namespace openui::render
             void lookAndFeelChanged() override
             {
                 applyTokens();
-                repaint();
+                requestRepaint();
             }
 
             void parentHierarchyChanged() override  { applyTokens(); }
+
+            void requestRepaint()
+            {
+                ++repaints;
+                repaint();
+            }
 
             void paint (juce::Graphics& g) override
             {
@@ -81,7 +88,7 @@ namespace openui::render
             //==================================================================
             void mouseMove (const juce::MouseEvent& e) override
             {
-                setMouseCursor (layout.linkAt (toLayout (e.position)).has_value() ? juce::MouseCursor::PointingHandCursor
+                setMouseCursor (placedLayout().linkAt (toLayout (e.position)).has_value() ? juce::MouseCursor::PointingHandCursor
                                                                                     : juce::MouseCursor::NormalCursor);
             }
 
@@ -90,13 +97,23 @@ namespace openui::render
                 if (e.mouseWasDraggedSinceMouseDown())
                     return;
 
-                if (const auto href = layout.linkAt (toLayout (e.position)))
+                if (const auto href = placedLayout().linkAt (toLayout (e.position)))
                     openLink (*href);
             }
 
             //==================================================================
             // MarkdownView
-            int linkCount() const override  { return (int) placedLayout().links().size(); }
+            int linkCount() override  { return (int) placedLayout().links().size(); }
+
+            juce::Rectangle<float> linkBounds (int index) override
+            {
+                const auto& all = placedLayout().links();
+                return index >= 0 && index < (int) all.size() ? all[(size_t) index].bounds.translated ((float) padding(), (float) padding())
+                                                              : juce::Rectangle<float>();
+            }
+
+            int repaintRequests() const override  { return repaints; }
+            int layoutsComputed() const override  { return layout.layoutsComputed(); }
 
             bool clickLink (int index) override
             {
@@ -125,8 +142,7 @@ namespace openui::render
                 if (variant.isEmpty())
                     return juce::Colours::transparentBlack;
 
-                const auto& t = theme::themeOf (*this);
-                return variant == "sunk" ? t.ground : t.field;
+                return fillFor (variant);
             }
 
             //==================================================================
@@ -143,12 +159,11 @@ namespace openui::render
 
         private:
             /** The layout, placed at the width this view is laid out at, so its links and code rectangles answer for it. */
-            markdown::MdLayout& placedLayout() const
+            markdown::MdLayout& placedLayout()
             {
-                auto& self = const_cast<MarkDownRendererView&> (*this);
-                self.applyTokens();
-                self.layout.heightFor (contentWidthFor (getWidth()));
-                return self.layout;
+                applyTokens();
+                layout.heightFor (contentWidthFor (getWidth()));
+                return layout;
             }
 
             int contentWidthFor (int width) const  { return std::max (1, width - 2 * padding()); }
@@ -161,13 +176,79 @@ namespace openui::render
 
             juce::Point<float> toLayout (juce::Point<float> p) const  { return p - juce::Point<float> ((float) padding(), (float) padding()); }
 
+            /** True when an OpenUILookAndFeel is in force here (this view's own, else its nearest ancestor's). Otherwise a host
+                look is, and the host owns the colours (Ruling M6). */
+            bool underOpenUILook() const
+            {
+                for (const juce::Component* c = this; c != nullptr; c = c->getParentComponent())
+                    if (dynamic_cast<const theme::OpenUILookAndFeel*> (&c->getLookAndFeel()) != nullptr)
+                        return true;
+
+                return false;
+            }
+
+            /** The fill of the "card" or "sunk" variant. Under the OpenUI look it is the theme's field or ground. Under a host
+                look it comes from the host's own window background, so text in the host's text colour is readable on it: sunk
+                is the background itself, card is the background nudged a few percent toward the text colour. */
+            juce::Colour fillFor (const juce::String& which) const
+            {
+                if (underOpenUILook())
+                {
+                    const auto& t = theme::themeOf (*this);
+                    return which == "sunk" ? t.ground : t.field;
+                }
+
+                const auto& look = getLookAndFeel();
+                const auto background = look.findColour (juce::ResizableWindow::backgroundColourId);
+                return which == "sunk" ? background
+                                       : background.interpolatedWith (look.findColour (juce::Label::textColourId), 0.08f);
+            }
+
+            /** Host look: the light tokens with every colour the layout reads replaced by one derived from the host, so the
+                fill, body ink, secondary ink, link, rules and quote bar all come from the same look and stay readable on
+                the fill. Kept in a member because the layout holds the pointer; its cache is dropped when a colour moved. */
+            const theme::Tokens& applyTokens (juce::Colour ink)
+            {
+                const auto& look = getLookAndFeel();
+                const auto fill = variant.isEmpty() ? look.findColour (juce::ResizableWindow::backgroundColourId) : fillFor (variant);
+                auto next = theme::themeOf (*this);
+                next.ground = look.findColour (juce::ResizableWindow::backgroundColourId);
+                next.field = fill;
+                next.ink = ink;
+                next.secondaryInk = theme::secondaryInkOf (*this);
+                next.hairline = ink.withAlpha (0.2f);
+                next.border = ink.withAlpha (0.35f);
+                next.link = look.findColour (juce::HyperlinkButton::textColourId);
+
+                const auto same = hostTokensValid && hostTokens.ground == next.ground && hostTokens.field == next.field
+                                  && hostTokens.ink == next.ink && hostTokens.secondaryInk == next.secondaryInk
+                                  && hostTokens.link == next.link && hostTokens.hairline == next.hairline && hostTokens.border == next.border;
+
+                if (! same)
+                {
+                    hostTokens = next;
+                    hostTokensValid = true;
+                    layout.dropThemeCache();
+                }
+
+                layout.setTokens (hostTokens, ink, hostTokens.secondaryInk);
+                return hostTokens;
+            }
+
             /** Tokens, body ink and secondary ink as the look resolves them now; the layout empties its cache when any changed.
                 Called from paint() and from every look hook, never cached across one (the theme contract). */
             const theme::Tokens& applyTokens()
             {
-                const auto& t = theme::themeOf (*this);
-                layout.setTokens (t, getLookAndFeel().findColour (juce::Label::textColourId), theme::secondaryInkOf (*this));
-                return t;
+                const auto ink = getLookAndFeel().findColour (juce::Label::textColourId);
+
+                if (underOpenUILook())
+                {
+                    const auto& t = theme::themeOf (*this);
+                    layout.setTokens (t, ink, theme::secondaryInkOf (*this));
+                    return t;
+                }
+
+                return applyTokens (ink);
             }
 
             void syncCodeBlocks()
@@ -227,6 +308,9 @@ namespace openui::render
 
             struct CodeSource { juce::String language, source; };
 
+            int repaints = 0;
+            theme::Tokens hostTokens {};
+            bool hostTokensValid = false;
             markdown::MdLayout layout;
             juce::String variant, shown;
             bool parsed = false;

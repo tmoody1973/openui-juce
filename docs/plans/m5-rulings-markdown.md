@@ -87,3 +87,13 @@ caller passes `themeOf (*this)`, which is the light tokens.
 - Links: a click (mouse up without a drag) on a link rectangle runs `Runtime::trigger (href, form, ActionValue { OpenUrl (href) })`,
   the path a Button's OpenUrl action takes; the host sees an `open_url` event with `params.url`. The view opens nothing and does no
   scheme check; what to open is the host's decision.
+- Host look (fix round 1): when no OpenUILookAndFeel is in force, the host owns every colour, so text stays readable on its fill.
+  The fill comes from the host's own `ResizableWindow::backgroundColourId` (sunk is that colour, card is it nudged 8 percent toward
+  the host's `Label::textColourId`). The layout gets a copy of the light tokens whose ground, field, ink, secondary ink, rules,
+  quote bar and link are all derived from that host look (link from `HyperlinkButton::textColourId`). Under an OpenUI look nothing
+  changes: the theme's field and ground, ink and link are used together. The one rule: fill, body ink, secondary ink, link and rules
+  always come from the same look. Test `hostLookKeepsTextReadable` checks contrast of every text run on the fill (body ink 4.5 or
+  more, every run 3 or more) for card and sunk under a dark host look.
+- Clicks (fix round 1): `mouseMove` and `mouseUp` answer from the layout placed at this view's own width (`placedLayout()`), so a
+  `getPreferredHeight` call at another width cannot leave stale link rectangles. `MarkdownView::linkBounds` exposes a link's
+  rectangle so a test can send a real mouse up at it.

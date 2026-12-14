@@ -39,7 +39,8 @@ namespace openui::render::markdown
     struct MarkdownView
     {
         virtual ~MarkdownView() = default;
-        virtual int linkCount() const = 0;
+        virtual int linkCount() = 0;
+        virtual juce::Rectangle<float> linkBounds (int index) = 0;   // in the view's own coordinates (padding included), empty for no link
         virtual bool clickLink (int index) = 0;
         virtual std::vector<juce::Colour> textColours() = 0;
         virtual int codeBlockCount() const = 0;
@@ -47,6 +48,8 @@ namespace openui::render::markdown
         virtual int padding() const = 0;             // 0 for "clear", 16 for "card" and "sunk"
         virtual float cornerRadius() const = 0;      // the theme's radiusLarge for "card" and "sunk", else 0
         virtual juce::Colour fillColour() const = 0; // transparent for "clear"
+        virtual int repaintRequests() const = 0;     // repaints the view asked for itself, so a test can tell an idle update from a busy one
+        virtual int layoutsComputed() const = 0;     // text layouts built so far
     };
 
     /** Message thread only. A view holds one, calls setMarkdown on each re-parse, heightFor to size itself, paint from paint(),

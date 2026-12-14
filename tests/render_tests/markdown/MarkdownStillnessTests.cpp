@@ -194,6 +194,135 @@ struct MarkdownStillnessTests : juce::UnitTest
 
             h.panel.setTheme (theme::Theme::dark);
             expectEquals (b->cornerRadius(), theme::tokensFor (theme::Theme::dark).radiusLarge, "the corner follows the theme");
+
+            // What is painted, not what the accessors say: the corner pixel is outside the rounded fill, a pixel in the padding
+            // margin is the fill, and a clear view paints nothing at either.
+            h.panel.setTheme (theme::Theme::light);
+            tests::renderAt (h.panel, 420);
+
+            const auto probe = [this] (juce::Component* comp, const juce::String& what, bool filled, juce::Colour fill)
+            {
+                const auto image = comp->createComponentSnapshot (comp->getLocalBounds(), false, 1.0f);
+                const auto corner = image.getPixelAt (0, 0), margin = image.getPixelAt (image.getWidth() - 3, image.getHeight() / 2);
+                expect (corner.getAlpha() == 0, what + ": the corner pixel is outside the rounded fill");
+
+                if (filled)
+                {
+                    expect (margin.getAlpha() == 255 && margin.withAlpha ((juce::uint8) 255) == fill.withAlpha ((juce::uint8) 255),
+                            what + ": the margin pixel is the fill colour");
+                }
+                else
+                    expect (margin.getAlpha() == 0, what + ": a clear view paints nothing in the margin");
+            };
+
+            probe (h.at ("a"), "clear", false, {});
+            probe (h.at ("b"), "card", true, b->fillColour());
+            probe (h.at ("c"), "sunk", true, c->fillColour());
+        }
+
+        beginTest ("hostLookKeepsTextReadable: under a dark host look card and sunk text, links and fill stay readable");
+        {
+            juce::LookAndFeel_V4 darkHost (juce::LookAndFeel_V4::getDarkColourScheme());   // declared before the harness: outlives it
+            FmHarness h;
+            h.load ("root = Stack([b, c])\n"
+                    "b = MarkDownRenderer(\"Some **bold** text and [a link](https://example.com/a).\", \"card\")\n"
+                    "c = MarkDownRenderer(\"Some **bold** text and [a link](https://example.com/a).\", \"sunk\")\n");
+            h.panel.setLookAndFeel (&darkHost);
+            h.panel.flushForTesting();
+            tests::renderAt (h.panel, 420);
+            const auto bodyInk = darkHost.findColour (juce::Label::textColourId);
+
+            for (const auto* name : { "b", "c" })
+            {
+                auto* view = dynamic_cast<MarkdownView*> (h.at (name));
+                expect (view != nullptr, juce::String (name) + " is a MarkDownRenderer");
+
+                if (view == nullptr)
+                    continue;
+
+                const auto fill = view->fillColour();
+                const auto runs = view->textColours();
+                expect (! runs.empty(), juce::String (name) + ": the view has text runs");
+                expect (mdContains (runs, bodyInk), juce::String (name) + ": the body runs use the host's text colour");
+                expectGreaterOrEqual (fmContrast (bodyInk, fill), 4.5, juce::String (name) + ": body ink reads on the fill");
+
+                for (auto run : runs)
+                    expectGreaterOrEqual (fmContrast (run, fill), 3.0, juce::String (name) + ": every run reads on the fill");
+            }
+
+            h.panel.setLookAndFeel (nullptr);
+        }
+
+        beginTest ("realClickPath: a mouse up on a link in a card dispatches, even after a preferred-height query at another width");
+        {
+            FmHarness h;
+            h.load (mdProgram (mdDoc, "card"));
+            tests::renderAt (h.panel, 420);
+            auto* comp = h.at ("md");
+            auto* view = dynamic_cast<MarkdownView*> (comp);
+            auto* rendered = dynamic_cast<openui::render::RenderedComponent*> (comp);
+            expect (view != nullptr && rendered != nullptr, "md is a MarkDownRenderer");
+
+            if (view == nullptr || rendered == nullptr)
+                return;
+
+            expectEquals (view->padding(), 16);
+            expectEquals (view->linkCount(), 1);
+            const auto where = view->linkBounds (0).getCentre();
+            expect (where.x > 16.0f && where.y > 16.0f, "the link rectangle is placed inside the padding");
+
+            const auto up = [comp] (juce::Point<float> at, bool dragged)
+            {
+                auto source = juce::Desktop::getInstance().getMainMouseSource();
+                const auto down = dragged ? at + juce::Point<float> (30.0f, 0.0f) : at;
+                comp->mouseUp (juce::MouseEvent (source, at, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                 comp, comp, juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), 1, dragged));
+            };
+
+            rendered->getPreferredHeight (180);   // the layout is now placed at another width; a click must not read that placement
+            up ({ 3.0f, 3.0f }, false);
+            expectEquals ((int) h.events.size(), 0, "a click in the padding opens nothing");
+            up (where, true);
+            expectEquals ((int) h.events.size(), 0, "a drag that ends on the link opens nothing");
+            up (where, false);
+            expectEquals ((int) h.events.size(), 1, "a click on the link sends one event");
+
+            if (! h.events.empty())
+            {
+                expectEquals (h.events[0].type, juce::String ("open_url"));
+                expectEquals (h.events[0].params.getProperty ("url", {}).toString(), juce::String ("https://example.com/a"));
+            }
+        }
+
+        beginTest ("unchangedUpdateIsIdle: the same props again repaint nothing and lay nothing out, for every variant");
+        {
+            FmHarness h;
+            h.load ("root = Stack([a, b])\na = MarkDownRenderer(\"x\")\nb = MarkDownRenderer(\"x\", \"card\")\n");
+            tests::renderAt (h.panel, 420);
+
+            for (const auto* name : { "a", "b" })
+            {
+                auto* comp = h.at (name);
+                auto* view = dynamic_cast<MarkdownView*> (comp);
+                auto* rendered = dynamic_cast<openui::render::RenderedComponent*> (comp);
+                expect (view != nullptr && rendered != nullptr, juce::String (name) + " is a MarkDownRenderer");
+
+                if (view == nullptr || rendered == nullptr)
+                    continue;
+
+                auto* props = new juce::DynamicObject();
+                props->setProperty ("textMarkdown", "x");
+                props->setProperty ("variant", juce::String (name) == "a" ? juce::String ("clear") : juce::String ("card"));
+                const openui::render::ComponentProps next { juce::var (props), {} };
+                rendered->update (next, openui::render::RenderContext{});
+                const auto repaints = view->repaintRequests(), layouts = view->layoutsComputed();
+
+                for (int i = 0; i < 20; ++i)
+                    rendered->update (next, openui::render::RenderContext{});
+
+                expectEquals (view->repaintRequests(), repaints, juce::String (name) + ": no repaint was asked for");
+                expectEquals (view->layoutsComputed(), layouts, juce::String (name) + ": no layout was computed");
+            }
         }
 
         beginTest ("themeSwitchRebuildsLaidOutText: the cached layout takes the dark link and ink, with the same instance and scroll");

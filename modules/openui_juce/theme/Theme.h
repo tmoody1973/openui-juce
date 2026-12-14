@@ -70,6 +70,8 @@ namespace openui::theme
 
         float radiusSmall, radiusMedium, radiusLarge;   // 2 px keys and buttons, 3 px fields, displays and rows, 4 px cards
         float focusWidth;                               // at least 2 in high contrast
+        bool dark;                                      // the dark set of the reference's tokens (shadows, the card overlay); read this, not a theme name
+        float shadowScale;                              // multiplies every resting shadow alpha (components/RestingShadow.h): 1, or 0 for none
         std::array<SeriesMark, 11> seriesMarks;
 
         /** In their own struct because `key` is also the key colour above: `tokens.type.key` is the key label style. */

@@ -2,8 +2,10 @@
 
 #include "../../render/ComponentRegistry.h"
 #include "../../render/RenderedComponent.h"
+#include "../RestingShadow.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <optional>
 #include <vector>
 
 // The layout shared by the five card blocks (Task 3.5; research sections 24 and 25). Snippet and Overview use it now; Context,
@@ -61,6 +63,9 @@ namespace openui::render::cards
         virtual bool fadeRight() const = 0;
     };
 
+    /** True on a dark theme: what the reference's `.dark` token set and a stronger overlay are chosen by (a token, not pointer identity or a name). */
+    inline bool cardGroundIsDark (const theme::Tokens& t)  { return t.dark; }
+
     /** What a test reads of an item and drives without a mouse. */
     struct CardItemView
     {
@@ -71,6 +76,7 @@ namespace openui::render::cards
         virtual juce::String actionLabel() const = 0;
         virtual juce::var itemContext() const = 0; // what the click adds to the action (itemIndex first)
         virtual bool activate() = 0;               // what a click, Enter or Space runs; false when not clickable
+        virtual float coverScale() const  { return 1.0f; }   // the cover image's zoom now: Visual cards grow it to 1.04 on hover
     };
 
     /** The block's action, as it tells every item (the action is the block's, set once: research 25). */
@@ -105,6 +111,10 @@ namespace openui::render::cards
         void mouseExit (const juce::MouseEvent&) override;
         bool keyPressed (const juce::KeyPress&) override;
 
+        /** The resting shadow this card casts when clickable and not hovered; none for a card that has no `box-shadow` in the reference. */
+        virtual std::optional<ShadowSize> restingShadow() const  { return std::nullopt; }
+        bool shadowShown() const  { return clickable() && ! hovered && restingShadow().has_value(); }
+
     protected:
         /** The part of update() every card does: the run-time context. A derived update() calls it first. */
         void takeContext (const RenderContext&);
@@ -138,7 +148,13 @@ namespace openui::render::cards
 
         bool isHovered() const  { return hovered; }
 
+        /** `.openui-*-card--clickable:hover { transform: scale(0.995) }`; the largest the shadow reaches past a card (4 + 6 - 2, rounded up). */
+        static constexpr float cardHoverScale = 0.995f;
+        
+
     private:
+        void hoverChanged();
+
         CardBlockClick click;
         lang::Runtime* runtime = nullptr;
         juce::String formName;
@@ -157,6 +173,7 @@ namespace openui::render::cards
         void update (const ComponentProps&, const RenderContext&) override;
         void setSlotChildren (const juce::String& slot, const std::vector<juce::Component*>& children) override;
         void resized() override;
+        void paint (juce::Graphics&) override;
         void paintOverChildren (juce::Graphics&) override;
         void focusOfChildComponentChanged (FocusChangeType) override;
         int getPreferredHeight (int width) override;
@@ -177,6 +194,7 @@ namespace openui::render::cards
     private:
         struct Plan;
         struct Scroller;
+        struct Strip;
 
         Plan plan (int width) const;
         std::vector<RenderedComponent*> liveItems() const;
@@ -187,7 +205,7 @@ namespace openui::render::cards
         juce::var action;
         bool carousel = false, responsive = true;
         int gap = cardBlockDefaultGap;
-        std::unique_ptr<juce::Component> strip;
+        std::unique_ptr<Strip> strip;
         std::unique_ptr<Scroller> scroller;
     };
 }

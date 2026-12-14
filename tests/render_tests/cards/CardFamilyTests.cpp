@@ -377,6 +377,19 @@ struct CardFamilyTests : juce::UnitTest
             expect (cfFindLabel (h.at ("k0"), "kept") != nullptr, "the rest renders");
         }
 
+        // Found by the Gallery sweep after the spec 8.4 fix: a Carousel's children are a list of slides, each a list of components, and the
+        // component-only check treated a slide (an array) as a non-component.
+        beginTest ("carouselSlidesStayAcceptedInAComponentOnlySlot");
+        {
+            FmHarness h;
+            h.load ("root = Carousel([[Text(\"text\", \"a\")], [Text(\"text\", \"b\"), Text(\"text\", \"c\")]])\n");
+            expect (h.panel.diagnostics().empty(), "slides of components: no diagnostic");
+
+            FmHarness bad;
+            bad.load ("root = Carousel([[Text(\"text\", \"a\"), \"just a string\"]])\n");
+            expect (! bad.panel.diagnostics().empty(), "a string inside a slide is still data in a component-only slot");
+        }
+
         beginTest ("datePickerDirectlyInModalIsAccepted");
         {
             FmHarness h;
@@ -517,10 +530,12 @@ struct CardFamilyTests : juce::UnitTest
             stat.load (prog (false));
             live.load (prog (true));
             const auto& t = theme::themeOf (stat.panel);
-            expect (cfNear (cfProbe (stat.at ("v0"), 320, 5, 140), t.panel), "static: highlight-subtle, the same panel tone as Context");
-            expect (cfNear (cfProbe (live.at ("v0"), 320, 5, 140), t.panel), "clickable: the same background");
-            expect (cfNear (cfProbe (stat.at ("v0"), 320, 0, 140), t.panel.overlaidWith (t.border)), "static: the default border");
-            expect (cfNear (cfProbe (live.at ("v0"), 320, 0, 140), t.panel.overlaidWith (theme::secondaryInkOf (live.panel))),
+            // The gradient (0.12 at the top to 0.56 at the bottom of the 280 px card) lies over the tint whether or not there is a picture.
+            const auto washed = t.panel.overlaidWith (t.display.withAlpha (0.12f + (0.56f - 0.12f) * 140.5f / 280.0f));
+            expect (cfNear (cfProbe (stat.at ("v0"), 320, 5, 140), washed), "static: highlight-subtle under the gradient, the same tone as Context");
+            expect (cfNear (cfProbe (live.at ("v0"), 320, 5, 140), washed), "clickable: the same background");
+            expect (cfNear (cfProbe (stat.at ("v0"), 320, 0, 140), washed.overlaidWith (t.border)), "static: the default border");
+            expect (cfNear (cfProbe (live.at ("v0"), 320, 0, 140), washed.overlaidWith (theme::secondaryInkOf (live.panel))),
                     "clickable: the interactive border always, not only on hover");
         }
 
@@ -545,17 +560,24 @@ struct CardFamilyTests : juce::UnitTest
             expect (price == nullptr && button == nullptr, "and destroys them");
         }
 
-        beginTest ("objectLiteralInAPropIsNotWalked");
+        // Reconciler::mountValue walks an object literal in a slot only when it is a plain DynamicObject (the typeid guard). A repeated component
+        // (visit() declines it) is a DynamicObject subclass too. Mutation run (guard removed, same test): still passes, because ComponentValue,
+        // BindingValue and ActionValue keep their fields outside DynamicObject's property map, so walking one finds nothing. The guard is
+        // defensive against a future subclass that does expose properties; no program text can reach that case today, so this pins the observable
+        // behaviour (a repeated component in a slot object adds no addresses) and does not claim to discriminate the guard.
+        beginTest ("aRepeatedComponentInASlotObjectIsNotWalkedAsALiteral");
         {
             FmHarness h;
-            h.load ("root = Stack([m])\nm = MetricIndicatorInline(\"$12\", \"vs\", {direction: \"up\", value: 2})\n");
-            const auto builds = h.panel.reconciler().builds();
-            const auto count = h.panel.reconciler().addresses().size();
-            auto* before = h.at ("m");
-            h.patch ("m = MetricIndicatorInline(\"$13\", \"vs\", {direction: \"up\", value: 3})\n");
-            expect (h.at ("m") == before, "the same instance");
-            expectEquals (h.panel.reconciler().builds(), builds);
-            expectEquals (h.panel.reconciler().addresses().size(), count, "a prop that is not a slot adds no addresses");
+            h.load ("root = CompositeCardBlock([k])\n"
+                    "k = CompositeCardItem(\"k\", Text(\"text\", \"H\"), [Text(\"text\", \"B\")], {price: t, button: t})\n"
+                    "t = Stack([Text(\"text\", \"inner\")])\n");
+            int under = 0;
+
+            for (const auto& address : h.panel.reconciler().addresses())
+                if (address.contains ("/button/") || address.contains ("/price/"))
+                    ++under;
+
+            expectEquals (under, 0, "no address below the object's keys: a repeated component is not walked as a literal");
         }
 
         // Review Focus 5.

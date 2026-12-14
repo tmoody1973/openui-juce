@@ -6,6 +6,9 @@
 //   Composite: header, body stack, then a footer (price over button) pinned to the bottom; 12 px padding and a 1 px border.
 //   Visual:    a cover image under a vertical gradient, the tag top left, a body panel pinned to the bottom, min height 280.
 // Context's body is plain text here; inline Markdown arrives at Merge 2.
+// Looks from the reference (m5-rulings-cards.md Ruling 11): the Visual gradient over any background; a Tag over a picture is a dark pill with a
+// 2 px backdrop blur; a clickable card scales to 0.995 on hover (CardItemBase), the Visual picture zooms to 1.04 and the resting shadows
+// (Composite shadow-m, Visual shadow-s) are drawn by the block.
 
 namespace openui::render::cards
 {
@@ -14,6 +17,8 @@ namespace openui::render::cards
         constexpr int cvCtxInset = 12, cvCtxGap = 18, cvCtxTopMin = 24, cvCtxChevron = 16, cvCtxChevronGap = 8;
         constexpr int cvCompInset = 13, cvCompGap = 12, cvCompBodyGap = 12, cvCompFooterGap = 8;   // 12 px padding + 1 px border
         constexpr int cvVisMinHeight = 280, cvVisInset = 12, cvVisTopMin = 24, cvVisChevron = 16, cvVisPadX = 10, cvVisPadY = 8;
+        constexpr float cvBlurRadius = 2.0f, cvZoom = 1.04f, cvTagRadius = 6.0f;   // blur(2px); .openui-visual-card--clickable:hover::before; a size sm Tag's corner
+        constexpr int cvBlurMargin = 4;                                          // the blur reads this far past the area it is drawn in
         constexpr float cvCtxOverlayLight = 0.4f, cvCtxOverlayDark = 0.6f, cvCtxTitleOnImage = 0.6f, cvVisChipAlpha = 0.4f, cvVisGradTop = 0.12f, cvVisGradBottom = 0.56f;
 
         std::vector<RenderedComponent*> cvLive (const std::vector<juce::Component::SafePointer<juce::Component>>& list)
@@ -53,19 +58,67 @@ namespace openui::render::cards
 
         juce::var cvStr (const juce::var& v)  { return v.isString() && v.toString().isNotEmpty() ? v : juce::var(); }
 
-        /** The cover image inside `shape`, then the black overlay that runs from alpha `top` (at the top edge) to `bottom`. */
+        /** The picture (when decoded) inside `shape`, drawn into `imageBox`, then the black wash that runs from alpha `top` (at the top edge of
+            `box`) to `bottom`. The Visual card paints the wash with no picture at all (its ::after is unconditional). */
         void cvPaintCover (juce::Graphics& g, const theme::Tokens& t, const ImPicture& picture, const juce::Path& shape,
-                           juce::Rectangle<float> box, float top, float bottom)
+                           juce::Rectangle<float> box, juce::Rectangle<float> imageBox, float top, float bottom)
         {
             juce::Graphics::ScopedSaveState keep (g);
 
             if (! g.reduceClipRegion (shape))
                 return;
 
-            g.drawImage (picture.picture(), box, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+            if (picture.state() == ImPicture::State::shown)
+                g.drawImage (picture.picture(), imageBox, juce::RectanglePlacement::centred | juce::RectanglePlacement::fillDestination);
+
             g.setGradientFill (juce::ColourGradient (t.display.withAlpha (top), box.getX(), box.getY(),
                                                      t.display.withAlpha (bottom), box.getX(), box.getBottom(), false));
             g.fillRect (box);
+        }
+
+        /** `backdrop-filter: blur(2px)` under a pill: what `source` paints behind `area`, blurred, drawn inside the pill's rounded shape. Kept as an
+            image until `stamp` or the area changes (a resize, a new picture, a theme, the hover zoom). The source is read `cvBlurMargin` px past the
+            area so the blur does not darken the pill's edge. */
+        struct CvBackdropBlur
+        {
+            void paint (juce::Graphics& g, juce::Rectangle<int> area, float corner, const juce::String& stamp,
+                        const std::function<void (juce::Graphics&)>& source)
+            {
+                if (area.isEmpty())
+                    return;
+
+                const auto wide = area.expanded (cvBlurMargin);
+                const auto wanted = stamp + wide.toString();
+
+                if (wanted != key || ! image.isValid())
+                {
+                    image = juce::Image (juce::Image::ARGB, wide.getWidth(), wide.getHeight(), true);
+                    juce::Graphics ig (image);
+                    ig.addTransform (juce::AffineTransform::translation ((float) -wide.getX(), (float) -wide.getY()));
+                    source (ig);
+                    // The software kernel, not Image::applyGaussianBlurEffect: on macOS the native one swaps red and blue in an ARGB copy (measured, CardLook).
+                    juce::ImageConvolutionKernel kernel (2 * cvBlurMargin + 1);
+                    kernel.createGaussianBlur (cvBlurRadius);   // sigma 2, as CSS blur(2px)
+                    kernel.applyToImage (image, image.createCopy(), image.getBounds());
+                    key = wanted;
+                }
+
+                juce::Path shape;
+                shape.addRoundedRectangle (area.toFloat(), corner);
+                juce::Graphics::ScopedSaveState keep (g);
+
+                if (g.reduceClipRegion (shape))
+                    g.drawImageAt (image, wide.getX(), wide.getY());
+            }
+
+            juce::Image image;
+            juce::String key;
+        };
+
+        juce::String cvStamp (const ImPicture& picture, const theme::Tokens& t, float scale, float top, float bottom)
+        {
+            return juce::String::toHexString ((juce::pointer_sized_int) picture.picture().getPixelData().get()) + "|" + t.display.toString()
+                 + "|" + juce::String (scale) + "|" + juce::String (top) + "|" + juce::String (bottom);
         }
     }
 
@@ -101,7 +154,10 @@ namespace openui::render::cards
             invalidatePreferredSize();
         }
 
-        void adjustSlotContext (const juce::String&, RenderContext& ctx) override  { ctx.cardSlot = CardSlot::none; }
+        void adjustSlotContext (const juce::String&, RenderContext& ctx) override
+        {
+            ctx.cardSlot = bgSrc.isString() ? CardSlot::overImage : CardSlot::none;   // variant-image: the Tag is a dark pill with light text
+        }
 
         void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
         {
@@ -185,8 +241,12 @@ namespace openui::render::cards
 
             if (imageShown())
             {
-                const float overlay = &t == &theme::tokensFor (theme::Theme::dark) ? cvCtxOverlayDark : cvCtxOverlayLight;   // --openui-overlay
-                cvPaintCover (g, t, picture, shape, box, overlay, overlay);
+                const float overlay = cardGroundIsDark (t) ? cvCtxOverlayDark : cvCtxOverlayLight;   // --openui-overlay: 0.6 on a dark ground
+                cvPaintCover (g, t, picture, shape, box, box, overlay, overlay);
+
+                if (auto* tag = firstTag())
+                    tagBlur.paint (g, tag->getBounds(), cvTagRadius, cvStamp (picture, t, 1.0f, overlay, overlay),
+                                   [&] (juce::Graphics& ig) { cvPaintCover (ig, t, picture, shape, box, box, overlay, overlay); });
             }
         }
 
@@ -233,6 +293,7 @@ namespace openui::render::cards
             }
         }
 
+        CvBackdropBlur tagBlur;
         TextRun titleRun { textBodySm }, bodyRun { textBodyDefaultHeavy };
         ImPicture picture { 0.0f, true, false };   // only its loading and its decoded image are used; the card paints it
         std::vector<juce::Component::SafePointer<juce::Component>> tagMounted;
@@ -274,6 +335,7 @@ namespace openui::render::cards
         }
 
         bool chevronShown() const override  { return false; }
+        std::optional<ShadowSize> restingShadow() const override  { return ShadowSize::medium; }   // .openui-composite-card--clickable { box-shadow: var(--openui-shadow-m) }
 
         int getPreferredHeight (int width) override
         {
@@ -384,7 +446,13 @@ namespace openui::render::cards
             invalidatePreferredSize();
         }
 
-        void adjustSlotContext (const juce::String&, RenderContext& ctx) override  { ctx.cardSlot = CardSlot::none; }
+        void adjustSlotContext (const juce::String& slot, RenderContext& ctx) override
+        {
+            ctx.cardSlot = slot == "tag" ? CardSlot::overImage : CardSlot::none;   // `__tag .openui-tag`: a dark pill, size sm, always
+        }
+
+        std::optional<ShadowSize> restingShadow() const override  { return ShadowSize::small; }   // .openui-visual-card--clickable { box-shadow: var(--openui-shadow-s) }
+        float coverScale() const override  { return isHovered() && clickable() ? cvZoom : 1.0f; }
 
         void setSlotChildren (const juce::String& slot, const std::vector<juce::Component*>& children) override
         {
@@ -446,8 +514,20 @@ namespace openui::render::cards
             g.setColour (t.panel);   // highlight-subtle, clickable or not
             g.fillPath (shape);
 
-            if (picture.state() == ImPicture::State::shown)
-                cvPaintCover (g, t, picture, shape, box, cvVisGradTop, cvVisGradBottom);
+            const auto zoomed = box.withSizeKeepingCentre (box.getWidth() * coverScale(), box.getHeight() * coverScale());
+            const auto cover = [&] (juce::Graphics& cg) { cvPaintCover (cg, t, picture, shape, box, zoomed, cvVisGradTop, cvVisGradBottom); };
+            cover (g);
+
+            if (picture.state() == ImPicture::State::shown)   // over a plain card the blur would read the same flat colour
+            {
+                const auto stamp = cvStamp (picture, t, coverScale(), cvVisGradTop, cvVisGradBottom);
+
+                if (auto* tag = firstTag())
+                    tagBlur.paint (g, tag->getBounds(), cvTagRadius, stamp, cover);
+
+                if (chevronShown())
+                    chipBlur.paint (g, chipBox(), t.radiusLarge, stamp, cover);
+            }
 
             g.setColour (clickable() ? theme::secondaryInkOf (*this) : t.border);   // border-interactive whenever clickable
             g.drawRoundedRectangle (box.reduced (0.5f), t.radiusLarge, 1.0f);
@@ -470,6 +550,12 @@ namespace openui::render::cards
         juce::Colour chevronColour() const override  { return theme::themeOf (*this).displayInk; }
 
     private:
+        RenderedComponent* firstTag() const
+        {
+            const auto live = cvLive (tagMounted);
+            return live.empty() ? nullptr : live.front();
+        }
+
         RenderedComponent* firstBody() const
         {
             const auto live = cvLive (bodyMounted);
@@ -483,6 +569,7 @@ namespace openui::render::cards
         }
 
         ImPicture picture { 0.0f, true, false };
+        CvBackdropBlur tagBlur, chipBlur;
         std::vector<juce::Component::SafePointer<juce::Component>> tagMounted, bodyMounted;
         juce::var tagText, bodyValue, bodySubtext, bgSrc, bgAlt;
         juce::Rectangle<int> panel;

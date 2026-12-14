@@ -101,7 +101,7 @@ price is above the button whatever order they were written in.
 **Why.** The footer is the only object-valued slot in the library; the change is five lines and only runs when a slot holds an object.
 **Cost if wrong.** A future component whose slot is an object of components and which wants them left unmounted would have to say so. None does today.
 
-## Ruling 11: card looks in the three families, from the reference source (Task 3.6, fix round 1)
+## Ruling 11: card looks in the three families, from the reference source (Task 3.6, fix rounds 1 and 2)
 
 **Decided.** Values come from `tools/export-library/node_modules/@openuidev/react-ui/dist/layered/styles/` (minified, one line per file, so the
 selector is cited). Colours go through theme tokens: highlight-subtle is `panel`, highlight is `field`, foreground is `panel`, sunk-light is `ground`.
@@ -109,21 +109,39 @@ The reference's radii (12 and 16) become `radiusLarge`, and its 10 px panel radi
 
 - Context (`contextCardBlock.css`): 12 px padding, gap 18 (`space-l`), top slot minimum 24, no border, a 16 px chevron at 0.7
   (`.openui-context-card__chevron`). Background: `--static` is highlight-subtle (`panel`); `--clickable` and `--variant-gray` are highlight (`field`),
-  and `--variant-gray` overrides `--static`, so a static card with bgColor "gray" has the stronger tint. Other bgColor variants (info, success,
-  warning, danger) are not drawn: the card keeps its default tint. With an image: overlay `--openui-overlay`, 0.4 in light and 0.6 in dark
-  (`--variant-image::before`); the title is white at 0.6 (`--variant-image .title-text`); the tag keeps the Tag the model wrote.
+  and `--variant-gray` overrides `--static`, so a static card with bgColor "gray" has the stronger tint. The schema's bgColor enum is `["gray"]`
+  only: info, success, warning and danger are not in the schema, so they are not drawn. With an image: overlay `--openui-overlay`, 0.4 on a light
+  theme and 0.6 on a dark one, chosen by `Tokens::dark` (`--variant-image::before`); the title is white at 0.6 (`--variant-image .title-text`).
+  The Tag over an image is a black 0.4 pill (`display` at 0.4) with light text (`displayInk`), size sm whatever the model wrote, and a 2 px
+  backdrop blur under it. A Tag on a plain Context card keeps the Tag the model wrote.
 - Composite (`compositeCardBlock.css`): 12 px padding plus a 1 px border, gap 12 between header, body and footer, body children 12 apart
   (`.openui-composite-card__body { gap: space-m }`), footer children 8 apart (`space-s`), footer pinned to the bottom (`margin-top: auto`). Static
   background is sunk-light (`ground`); clickable is foreground (`panel`) with `border-interactive` (the stronger border). No chevron.
 - Visual (`visualCardBlock.css`): min height 280, background highlight-subtle (`panel`) whether clickable or not, a 1 px border that is
-  `border-interactive` whenever the card is clickable (not only on hover), gradient 0.12 to 0.56, top row padding 12 and minimum 24, the 24 px chip at
-  black 0.4 with a 16 px chevron, bottom panel margin 12 and padding 8 by 10 (`__bottom`). The panel is `field` (foreground) so it stands out from the
-  `panel` card. The Tag is not restyled (the reference forces size sm on a black pill).
-- Not done: the Visual gradient is painted only over a decoded image (the reference always paints it, over the plain background too); Context's
-  info, success, warning and danger variants; backdrop blur; hover scale and shadows.
+  `border-interactive` whenever the card is clickable (not only on hover), the gradient 0.12 to 0.56 (`::after`, unconditional: painted over the plain
+  background as well as over a picture), top row padding 12 and minimum 24, the 24 px chip at black 0.4 with a 16 px chevron, bottom panel margin 12
+  and padding 8 by 10 (`__bottom`). The bottom panel is drawn in `field` (foreground) so it stands out from the `panel` card. The Tag in the top row
+  is the same dark pill as the Context one (always, as `__tag .openui-tag` forces size sm on rgba(0,0,0,.4)), with a 2 px backdrop blur under it
+  and under the chip.
+- Hover and resting shadow. A clickable Context, Composite or Visual card, and the Task 3.5 Snippet and Overview items, scale to 0.995 about their
+  centre on hover (`:hover { transform: scale(0.995) }`, `setTransform`, so neighbours and layout do not move). A clickable Visual card zooms its
+  picture to 1.04 (`--clickable:hover::before`). Resting shadows: Composite `--openui-shadow-m` and Visual `--openui-shadow-s`, clickable and not hovered
+  (hover sets `box-shadow: none`), drawn by the block under the cards through `paintRestingShadow` (`components/RestingShadow.h`, shared with the
+  charts' tracks and segments at Merge 3), with the CSS layers `0 dy blur -2px` and the light and dark alphas of `openui-defaults.css` line 1 (shadow-s
+  .02/.04 light, .06/.10 dark; shadow-m .025/.05 light, .08/.12 dark). Assumption, not confirmed on a rendered page: the first definition of each token
+  is the light set. The strength reads from the theme (`Tokens::dark` picks the set, `Tokens::shadowScale` multiplies it: 1, and 0 in high contrast),
+  so one token flattens every shadow (Task 4.2 decides whether the faint shadows stay).
+- Blur: `Image::applyGaussianBlurEffect` swaps red and blue in a copy on macOS (measured), so the backdrop blur uses the software
+  `ImageConvolutionKernel::createGaussianBlur (2)` (sigma 2, as `blur(2px)`) on a cached ARGB image of what the card paints behind the pill. The cache
+  key is the picture's pixel data, the pill area, the zoom, the wash alphas and the theme colour, so a resize, a new picture or a theme change redraws it.
+- Known limit: the shadows are drawn by the block, so they are clipped at the block's own edge (the last row's bottom shadow is cut; in the gap
+  between rows it shows). The hover pivot is the card's centre when the mouse enters.
 
-Tests: `contextTintsAndInk`, `compositeBodyGapTintAndFooterOrder`, `visualTintAndBorder` (pixel probes against tokens).
-Earlier versions of this ruling guessed the body gap at 8, left bgColor "gray" as a no-op and used a fixed 0.4 overlay; the source says otherwise.
+Tests: `contextTintsAndInk`, `compositeBodyGapTintAndFooterOrder`, `visualTintAndBorder` (pixel probes against tokens); `CardLook`:
+`visualGradientOverPlainBackground`, `tagOverImageIsADarkPillWithLightText`, `backdropBlurUnderTheTag`, `hoverScalesClickableCardsOnly`,
+`visualImageZoomsOnHover`, `restingShadowsOnClickableCardsOnly`, `restingShadowHelperReadsTheCitedAlphasThroughTheTheme`.
+Earlier versions of this ruling guessed the body gap at 8, left bgColor "gray" as a no-op, used a fixed 0.4 overlay, left the Tag alone and skipped the
+gradient over plain cards, the blur, the hover scale and the shadows; the source says otherwise.
 
 ## Ruling 12: a Button inside a Composite card fires only its own action (Task 3.6, divergence from the reference)
 

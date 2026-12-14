@@ -11,7 +11,10 @@
 // column (`responsive: false` keeps the configuration). Every card in a row is as tall as the tallest, and the gap applies to both axes.
 // Carousel (Overview only): fixed-width cards in a row inside a Viewport, 4 px above and below, 48 px edge fades where more is hidden.
 // ponytail: the fade is a gradient from the panel ground painted over the strip (JUCE has no mask-image); a card that is not
-// on the plain ground shows the edge. The hover scale and shadow of the reference are skipped.
+// on the plain ground shows the edge.
+// Hover: a clickable card scales to 0.995 about its centre (`:hover { transform: scale(0.995) }`, setTransform, so layout and hit-testing of
+// the neighbours are untouched) and its resting shadow goes. The shadow is drawn by the block, under the cards, so it can fall outside a
+// card's own bounds; it is clipped by the block's own edge (a row's bottom shadow shows only in the gap, and the last row's not at all).
 
 namespace openui::render::cards
 {
@@ -163,6 +166,7 @@ namespace openui::render::cards
     }
 
     //==========================================================================
+    //==========================================================================
     CardItemBase::CardItemBase()
     {
         setWantsKeyboardFocus (false);
@@ -197,6 +201,10 @@ namespace openui::render::cards
     {
         setWantsKeyboardFocus (clickable());
         setMouseCursor (clickable() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+
+        if (! clickable())
+            setTransform ({});
+
         resized();
         repaint();
     }
@@ -303,16 +311,27 @@ namespace openui::render::cards
         repaint();
     }
 
+    void CardItemBase::hoverChanged()
+    {
+        // ponytail: the pivot is the centre at the moment of entering; a card resized while hovered keeps scaling about the old centre until it is left
+        setTransform (hovered && clickable() ? juce::AffineTransform::scale (cardHoverScale, cardHoverScale, (float) getWidth() * 0.5f, (float) getHeight() * 0.5f)
+                                             : juce::AffineTransform());
+        repaint();
+
+        if (auto* parent = getParentComponent())   // the resting shadow is the parent's
+            parent->repaint (getBounds().expanded (restingShadowReach));
+    }
+
     void CardItemBase::mouseEnter (const juce::MouseEvent&)
     {
         hovered = true;
-        repaint();
+        hoverChanged();
     }
 
     void CardItemBase::mouseExit (const juce::MouseEvent&)
     {
         hovered = false;
-        repaint();
+        hoverChanged();
     }
 
     void CardItemBase::mouseUp (const juce::MouseEvent& e)
@@ -358,8 +377,27 @@ namespace openui::render::cards
         }
     };
 
+    /** The carousel's strip: its cards sit on it, so their shadows are painted here. */
+    struct CardBlockLayout::Strip final : juce::Component
+    {
+        std::function<void (juce::Graphics&)> onPaint;
+
+        void paint (juce::Graphics& g) override
+        {
+            if (onPaint)
+                onPaint (g);
+        }
+    };
+
     namespace
     {
+        void cblPaintShadows (juce::Graphics& g, const std::vector<RenderedComponent*>& items, const theme::Tokens& t)
+        {
+            for (auto* item : items)
+                if (auto* card = dynamic_cast<CardItemBase*> (item); card != nullptr && card->shadowShown())
+                    paintRestingShadow (g, card->getBounds().toFloat(), t.radiusLarge, *card->restingShadow(), t);
+        }
+
         /** `gap`: a number is pixels; a string is a number with px, rem or em (16 px). Anything else is the default. */
         int cblParseGap (const juce::var& v)
         {
@@ -382,8 +420,9 @@ namespace openui::render::cards
     }
 
     CardBlockLayout::CardBlockLayout (const CardBlockConfig& c)
-        : config (c), strip (std::make_unique<juce::Component>()), scroller (std::make_unique<Scroller>())
+        : config (c), strip (std::make_unique<Strip>()), scroller (std::make_unique<Scroller>())
     {
+        strip->onPaint = [this] (juce::Graphics& g) { cblPaintShadows (g, liveItems(), theme::themeOf (*this)); };
         scroller->setViewedComponent (strip.get(), false);
         scroller->setScrollBarsShown (false, false, false, true);   // no bars, but the wheel and trackpad still scroll sideways
         scroller->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
@@ -406,7 +445,7 @@ namespace openui::render::cards
         if (wantCarousel != carousel)
         {
             carousel = wantCarousel;
-            auto& parent = carousel ? *strip : static_cast<juce::Component&> (*this);
+            auto& parent = carousel ? static_cast<juce::Component&> (*strip) : static_cast<juce::Component&> (*this);
 
             for (auto& m : mounted)
                 if (m != nullptr)
@@ -421,7 +460,7 @@ namespace openui::render::cards
 
     void CardBlockLayout::setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children)
     {
-        remountSlot (carousel ? *strip : static_cast<juce::Component&> (*this), mounted, children);
+        remountSlot (carousel ? static_cast<juce::Component&> (*strip) : static_cast<juce::Component&> (*this), mounted, children);
         tellItems();
         resized();
         invalidatePreferredSize();
@@ -592,6 +631,12 @@ namespace openui::render::cards
                     scrollItemIntoView ((int) i);   // a card tabbed to inside the strip must be in view
                     return;
                 }
+    }
+
+    void CardBlockLayout::paint (juce::Graphics& g)
+    {
+        if (! carousel)
+            cblPaintShadows (g, liveItems(), theme::themeOf (*this));
     }
 
     void CardBlockLayout::paintOverChildren (juce::Graphics& g)

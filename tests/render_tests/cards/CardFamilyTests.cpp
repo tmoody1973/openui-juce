@@ -539,8 +539,8 @@ struct CardFamilyTests : juce::UnitTest
                         "a = ContextCardItem(\"a\", \"Alpha\", \"Body\", null, \"https://example.test/a.png\", \"x\")\n");
                 fmPump (200);
                 const auto& tk = theme::themeOf (h.panel);
-                const float overlay = th == theme::Theme::dark ? 0.6f : 0.4f;   // --openui-overlay: 0.4 light, 0.6 dark
-                expect (cfNear (cfProbe (h.at ("a"), 280), base.overlaidWith (tk.display.withAlpha (overlay))), "the overlay is 0.4 in light and 0.6 in dark");
+                const float overlay = th == theme::Theme::dark ? 0.6f : 0.5f;   // --openui-overlay: 0.4 light, raised to 0.5 (Ruling 15); 0.6 dark
+                expect (cfNear (cfProbe (h.at ("a"), 280), base.overlaidWith (tk.display.withAlpha (overlay))), "the overlay is 0.5 in light (the reference 0.4, Ruling 15) and 0.6 in dark");
 
                 if (auto* title = cfFindLabel (h.at ("a"), "Alpha"))
                 {

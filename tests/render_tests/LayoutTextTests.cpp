@@ -655,6 +655,31 @@ struct LayoutTextTests : juce::UnitTest
                 if (c.lines == 1)
                     expect (root->getHeight() < 2 * lineHeight, name + ": a blank edge adds no line");
             }
+
+            // Exactly the Markdown line count, not a minimum: one line is `one`; a hard break adds one line box; a paragraph break adds
+            // a line box and the 18 px paragraph gap (MdLayout.cpp:248). So paragraphs cannot gain or lose a line unnoticed.
+            const auto heightOf = [&] (const juce::String& text)
+            {
+                auto registry = ltRegistry();
+                LtTools tools;
+                render::Panel panel (registry, {}, tools);
+                panel.setSize (300, 600);
+                panel.push ("root = TextContent(\"" + text.replace ("\r", "\\r").replace ("\n", "\\n") + "\")\n");
+                panel.end();
+                panel.flushForTesting();
+                auto* root = panel.reconciler().find ("root");
+                return root != nullptr ? root->getHeight() : -1;
+            };
+
+            const auto one = heightOf ("a");
+            const auto box = heightOf ("a\r\nb") - one;
+            expect (one > 0 && box > 0, "a hard break adds one line box");
+
+            for (const char* text : { "a\n\nb", "a\n\n\nb", "a\r\n\r\nb" })
+                expectEquals (heightOf (text), one + box + 18, "two paragraphs: " + juce::String (text).replace ("\r", "\\r").replace ("\n", "\\n"));
+
+            for (const char* text : { "\na", "a\n", "a\n\n" })
+                expectEquals (heightOf (text), one, "one line: " + juce::String (text).replace ("\n", "\\n"));
         }
 
         beginTest ("Fix round 1: a child moved to another Stack is not moved by the old one");

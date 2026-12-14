@@ -294,9 +294,30 @@ struct MarkdownRetrofitTests : juce::UnitTest
                 expect (plain.contains ("|"), juce::String (address) + ": the table pipes are literal");
                 expect (! full->plainText().contains ("~~x~~"), "control: TextContent (GFM) strikes it through");
                 expect (v->heightFor (400) != full->heightFor (400), juce::String (address) + ": laid out differently from the GFM profile");
-                expect (v->plainText().contains ("line1 line2") || ! v->plainText().contains ("line1\nline2"),
-                        juce::String (address) + ": a single newline is a soft break, not a line break");
             }
+        }
+
+        beginTest ("singleNewlineIsSoftInCommonMark: Callout and Steps join line1/line2 on one line, TextContent (breaks) makes two");
+        {
+            FmHarness h;
+            h.load ("$show = true\nroot = Stack([co, co1, st, st1, tc, tc1])\n"
+                    "co = Callout(\"info\", \"T\", \"line1\\nline2\", $show)\nco1 = Callout(\"info\", \"T\", \"line1 line2\", $show)\n"
+                    "st = Steps([a])\na = StepsItem(\"First\", \"line1\\nline2\")\n"
+                    "st1 = Steps([a1])\na1 = StepsItem(\"First\", \"line1 line2\")\n"
+                    "tc = TextContent(\"line1\\nline2\")\ntc1 = TextContent(\"line1 line2\")\n");
+            h.panel.setSize (480, 1600);
+            tests::renderAt (h.panel, 480);
+            const auto heightOf = [&] (const char* address)
+            {
+                auto views = mdViewsIn (h.at (address));
+                return views.empty() ? -1 : views.front()->heightFor (400);   // wide enough for both words on one line
+            };
+
+            expect (heightOf ("co") > 0 && heightOf ("tc") > 0);
+            expectEquals (heightOf ("co"), heightOf ("co1"), "Callout: a single newline is a space (one line)");
+            expectEquals (heightOf ("st"), heightOf ("st1"), "StepsItem: a single newline is a space (one line)");
+            expect (heightOf ("tc") > heightOf ("tc1"), "control: TextContent (remark-breaks) makes the newline a line break");
+            expect (heightOf ("co") < heightOf ("tc"), "Callout is shorter than the same text in TextContent");
         }
 
         beginTest ("streamedReplyStaysMarkdown: every prefix, each ending in a newline too, keeps one view in Markdown mode");
@@ -380,20 +401,20 @@ struct MarkdownRetrofitTests : juce::UnitTest
             }
         }
 
-        beginTest ("unchangedUpdateDoesNotRelayoutTheRoot: a re-parse with the same text asks for no re-measure (root re-layouts)");
+        beginTest ("sizeNeutralUpdateDoesNotRelayoutTheRoot: update() runs with text and style unchanged and asks for no re-measure");
         {
-            const juce::String words = "word word word word word word word word word word word word word word word word word word word word word word ";
-            struct Case { juce::String name, body, extra, grown, grownExtra; };
-            const auto w = words;
+            // The reconciler skips update() for identical props (Reconciler.cpp:377), so an identical re-parse proves nothing. These cases
+            // change a prop that does not affect size (a callout variant, an icon, an icon variant; an ImageText src is not one, a new image legitimately asks to be measured again), so update() runs and reaches
+            // TextBlock::changed() with every run clean: the guard decides. `updates()` proves update() really ran.
+            struct Case { juce::String name, body, neutral, extra, grown, grownExtra; };
+            const juce::String w = "word word word word word word word word word word word word word word word word word word word word word word ";
             const std::vector<Case> cases {
-                { "Text", "Text(\"text\", \"**b** x\")", "", "Text(\"text\", \"**b** " + w + "\")", "" },
-                { "BoldText", "BoldText(\"text\", \"**b** x\")", "", "BoldText(\"text\", \"**b** " + w + "\")", "" },
-                { "TextContent", "TextContent(\"# Hi\\n\\n- a\")", "", "TextContent(\"# Hi\\n\\n- a " + w + "\")", "" },
-                { "Callout", "Callout(\"info\", \"T\", \"**d**\", $show)", "$show = true\n", "Callout(\"info\", \"T\", \"**d** " + w + "\", $show)", "$show = true\n" },
-                { "StepsItem", "Steps([a])", "a = StepsItem(\"First\", \"**d**\")\n", "Steps([a])", "a = StepsItem(\"First\", \"**d** " + w + "\")\n" },
-                { "EntityList", "EntityList([{ left: \"**l**\", right: \"r\" }])", "", "EntityList([{ left: \"**l** " + w + "\", right: \"r\" }])", "" },
-                { "IconText", "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t**\", \"sub\")", "", "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t** " + w + "\", \"sub\")", "" },
-                { "MarkDownRenderer", "MarkDownRenderer(\"# Hi\\n\\ntext\")", "", "MarkDownRenderer(\"# Hi\\n\\ntext " + w + "\")", "" },
+                { "Callout variant", "Callout(\"info\", \"T\", \"**d**\", $show)", "Callout(\"warning\", \"T\", \"**d**\", $show)", "$show = true\n",
+                  "Callout(\"info\", \"T\", \"**d** " + w + "\", $show)", "$show = true\n" },
+                { "IconText icon", "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t**\", \"sub\")", "IconText(Icon(\"plus\"), \"neutral\", \"m\", \"**t**\", \"sub\")", "",
+                  "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t** " + w + "\", \"sub\")", "" },
+                { "IconText variant", "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t**\", \"sub\")", "IconText(Icon(\"star\"), \"info\", \"m\", \"**t**\", \"sub\")", "",
+                  "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t** " + w + "\", \"sub\")", "" },
             };
 
             for (auto& c : cases)
@@ -406,21 +427,36 @@ struct MarkdownRetrofitTests : juce::UnitTest
                 MrTools tools;
                 render::Panel panel (registry, {}, tools);
                 panel.setSize (300, 800);
-                const auto program = c.extra + "root = Counter([" + c.body + "])\n";
-                panel.push (program);
+                panel.push (c.extra + "root = Counter([" + c.body + "])\n");
                 panel.end();
                 panel.flushForTesting();
-                mrRootLayouts = 0;
-                panel.applyPatch ("note = \"x\"\n");
-                panel.flushForTesting();
-                panel.applyPatch (program);   // the same props again
-                panel.flushForTesting();
-                expectEquals (mrRootLayouts, 0, c.name + ": an unchanged update lays the root out 0 times");
 
-                // The counter does count a real change (so 0 above means something).
+                // Inside a pass the Panel's handler does nothing (Panel.cpp:300), so root re-layouts cannot see the guard. The handler
+                // is only replaced at the END of a pass (Panel.cpp:298), so one installed here is the one invalidatePreferredSize()
+                // reaches during update(): it counts every "my size changed" request a control makes.
+                int asked = 0;
+                const auto spy = [&]
+                {
+                    auto* root = dynamic_cast<render::RenderedComponent*> (panel.reconciler().find ("root"));
+                    expect (root != nullptr, c.name + ": root found");
+
+                    if (root != nullptr)
+                        root->onPreferredSizeChanged = [&asked] { ++asked; };
+                };
+
+                const auto updates = panel.reconciler().updates();
+                spy();
+                panel.applyPatch (c.extra + "root = Counter([" + c.neutral + "])\n");
+                panel.flushForTesting();
+                expect (panel.reconciler().updates() > updates, c.name + ": update() ran");
+                expectEquals (asked, 0, c.name + ": a size-neutral update asks for no re-measure");
+
+                // Control: the spy does see a real change (the text wraps onto more lines).
+                asked = 0;
+                spy();
                 panel.applyPatch (c.grownExtra + "root = Counter([" + c.grown + "])\n");
                 panel.flushForTesting();
-                expect (mrRootLayouts > 0, c.name + ": a text that wraps lays the root out again");
+                expect (asked > 0, c.name + ": a text that wraps asks for a re-measure");
             }
         }
 

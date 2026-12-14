@@ -137,8 +137,11 @@ read it. No `setTitle` call remains. Offscreen there is no native window, so `Co
 Carried item 2 is finished in the hosts. `TextRun` carries a `dirty` flag set only when `setText` or `setStyle` changes something
 (`setStyle` returns early for an equal style). `TextBlock::changed()` always re-lays itself out, but calls `invalidatePreferredSize()`
 only when a run was dirty or the block's own geometry changed (content margins, which runs are present, bottom margin), so a card
-family that moves its margins before calling `changed()` still invalidates. The test counts root re-layouts for Text, BoldText,
-TextContent, Callout, StepsItem, EntityList, IconText and MarkDownRenderer (0 on an identical re-parse, more than 0 once the text wraps
-onto more lines), not a counter inside the guard. The `sizeInvalidations()` seam and `MdTextView::onContentChanged` are removed.
+family that moves its margins before calling `changed()` still invalidates. The reconciler never calls `update()` for an identical re-parse (Reconciler.cpp:377), so an identical re-parse says nothing about
+the guard. The test (`sizeNeutralUpdateDoesNotRelayoutTheRoot`) instead drives `update()` with a prop that does not affect size (Callout
+variant, IconText icon and variant; ImageText src is not size-neutral, a new image asks to be measured again), checks `Reconciler::updates()` rose so `update()` really ran, and expects zero
+"my size changed" requests (a spy on the root's `onPreferredSizeChanged`, which the Panel only replaces at the end of a pass, so
+it sees the calls made during `update()`; root re-layouts cannot, because the Panel ignores the handler mid-pass). A control grows the
+text so it wraps and expects more than 0. Shown failing with the guard removed (mutation: one request on each of the three cases). The three cases cover Callout and IconText; the plain text components share the same `TextBlock::changed()` but are not driven individually. The `sizeInvalidations()` seam and `MdTextView::onContentChanged` are removed.
 OptionCards: the link target (runtime and form) is refreshed on every `applyProps`, not only when the items change; a mouse-level test
 clicks a link inside a card (opens it, does not toggle) and off it (toggles), offscreen.

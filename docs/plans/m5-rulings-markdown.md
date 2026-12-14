@@ -31,3 +31,17 @@ reference shows plain text.
 - Block math: `$$` alone on a line opens it and the next `$$` alone line closes it, across blank lines (textContent only).
   Open, the rest of the document shows as plain text.
 - Not implemented: raw HTML, reference links, lazy continuation of block quotes.
+
+## Ruling M4: layout cache key and line boxes (Task 2.2)
+
+**Decided.** The cache key is (serialised block content, width). The profile is not part of it: a profile changes how text is
+parsed, never how a given block tree is laid out. The theme is not part of the key either; instead `setTokens` with a different
+`Tokens` object, and `dropThemeCache`, empty the whole cache. Entries of blocks no longer in the document are dropped on every
+`setContent`, so a streamed document does not grow the cache with every prefix. Cost if wrong: none visible; an extra component
+(say a font scale) would need adding to the key.
+
+JUCE adds `setLineSpacing` between lines only, so a one-line block would be its natural height (about 19 px), not the CSS line
+box (24 px). `addText` moves the first line down by half the difference and grows the block by all of it, so a one-line item,
+paragraph or heading is 24 px high. Block heights are whole pixels, rounded per text block, so margins add up exactly.
+Colours come from `theme::Tokens` passed to `MdLayout::setTokens`; under a host look that is not an OpenUILookAndFeel the
+caller passes `themeOf (*this)`, which is the light tokens.

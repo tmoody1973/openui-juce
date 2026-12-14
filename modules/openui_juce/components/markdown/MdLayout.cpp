@@ -1,0 +1,603 @@
+// Markdown layout (Milestone 5, Task 2.2, MOO-950). Included by Markdown.cpp, which is the family's unity file.
+// JUCE calls used, all read in the fetched sources: AttributedString::append (font, colour), setWordWrap, setLineSpacing
+// (juce_AttributedString.h); TextLayout::createLayout, draw, getHeight, begin/end, Line::lineOrigin/ascent/descent/runs,
+// Run::stringRange/glyphs, Glyph::anchor/width (juce_TextLayout.h); FontOptions::withName/withStyleFlags/withPointHeight
+// (juce_FontOptions.h). juce::Font has underline but no strikethrough, so the strike is a 1 px fill drawn by hand.
+
+namespace openui::render::markdown
+{
+    namespace layoutimpl
+    {
+        using theme::Tokens;
+
+        constexpr float bodySize = 16.0f, monoSize = 14.0f, bodyLine = 24.0f;   // 16 px at 1.5 (research 14, item 5)
+        constexpr int listIndent = 20, itemGap = 8, codePad = 25, quoteBar = 4, quoteIndent = 20, boxSize = 14;
+        constexpr int cellPadX = 8, cellPadY = 6;
+
+        struct Item
+        {
+            enum Kind { text, fill, box, tick } kind = fill;
+            juce::Rectangle<float> r;
+            juce::Colour colour, colour2;
+            float corner = 0.0f;
+            juce::TextLayout layout;   // text only
+        };
+
+        struct BlockLayout
+        {
+            int height = 0;
+            std::vector<Item> items;
+            std::vector<MdLink> links;
+        };
+
+        struct Style
+        {
+            float size = bodySize;
+            bool bold = false, italic = false, mono = false;
+            juce::Colour colour;
+        };
+
+        struct Span
+        {
+            juce::Range<int> chars;
+            bool strike = false;
+            juce::String href;
+        };
+
+        struct Rich
+        {
+            juce::AttributedString str;
+            std::vector<Span> spans;
+        };
+
+        struct Ctx
+        {
+            const Tokens& t;
+            bool italic = false;   // inside a block quote
+        };
+
+        inline juce::Font fontFor (const Style& s)
+        {
+            return juce::Font (juce::FontOptions()
+                                   .withName (s.mono ? juce::Font::getDefaultMonospacedFontName() : juce::Font::getDefaultSansSerifFontName())
+                                   .withStyleFlags ((s.bold ? juce::Font::bold : 0) | (s.italic ? juce::Font::italic : 0))
+                                   .withPointHeight (s.size));
+        }
+
+        inline void appendText (Rich& r, const juce::String& text, const Style& s)
+        {
+            if (text.isNotEmpty())
+                r.str.append (text, fontFor (s), s.colour);
+        }
+
+        inline void addInlines (Rich& r, const std::vector<MdInline>& v, Style s, const Tokens& t)
+        {
+            for (auto& i : v)
+            {
+                const int start = r.str.getText().length();
+
+                switch (i.kind)
+                {
+                    case MdInline::Kind::text:     appendText (r, i.text, s); break;
+                    case MdInline::Kind::emphasis: { auto c = s; c.italic = true; addInlines (r, i.children, c, t); break; }
+                    case MdInline::Kind::strong:   { auto c = s; c.bold = true; addInlines (r, i.children, c, t); break; }
+                    case MdInline::Kind::code:
+                    case MdInline::Kind::math:     { auto c = s; c.mono = true; c.size = monoSize; appendText (r, i.text, c); break; }
+                    case MdInline::Kind::citation: { auto c = s; c.colour = t.link; appendText (r, i.text, c); break; }
+                    case MdInline::Kind::link:
+                    {
+                        auto c = s;
+                        c.colour = t.link;
+                        addInlines (r, i.children, c, t);
+
+                        if (const int end = r.str.getText().length(); end > start)
+                            r.spans.push_back ({ { start, end }, false, i.href });
+
+                        break;
+                    }
+                    case MdInline::Kind::strike:
+                    {
+                        addInlines (r, i.children, s, t);
+
+                        if (const int end = r.str.getText().length(); end > start)
+                            r.spans.push_back ({ { start, end }, true, {} });
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        /** Lays `r` out at `maxWidth`, adds the text, its link rectangles and its strike lines to `out` at `origin`, and returns
+            the height in whole pixels (rounded per text block, so heights add up exactly). `rightEdge` >= 0 right-aligns the text
+            to that x (list markers). */
+        inline int addText (BlockLayout& out, Rich& r, juce::Point<float> origin, int maxWidth, const Style& base, juce::AttributedString::WordWrap wrap,
+                     float lineBox, float rightEdge = -1.0f)
+        {
+            if (r.str.getText().isEmpty())
+                return 0;
+
+            const auto f = fontFor (base);
+            r.str.setWordWrap (wrap);
+            // JUCE adds the spacing between lines, so a single line is its natural height (about 19 px at 16 px). A CSS line box is
+            // the full 24 px, so the first line is moved down by half the difference and the block grows by all of it.
+            const float natural = f.getAscent() + f.getDescent();
+            const float extra = lineBox > 0.0f ? juce::jmax (0.0f, lineBox - natural) : 0.0f;
+            r.str.setLineSpacing (extra);
+
+            Item item;
+            item.kind = Item::text;
+            item.layout.createLayout (r.str, (float) maxWidth);
+
+            if (rightEdge >= 0.0f && item.layout.getNumLines() > 0)
+                origin.x += rightEdge - item.layout.getLine (0).getLineBoundsX().getEnd();
+
+            std::vector<Item> strikes;
+            origin.y += extra * 0.5f;
+            const int height = juce::jmax (0, juce::roundToInt (item.layout.getHeight() + extra));
+            item.r = { origin.x, origin.y, (float) maxWidth, (float) height };
+
+            for (auto& line : item.layout)
+                for (auto* run : line.runs)
+                    for (auto& sp : r.spans)
+                    {
+                        const auto ov = sp.chars.getIntersectionWith (run->stringRange);
+
+                        if (ov.isEmpty())
+                            continue;
+
+                        const int n = run->stringRange.getLength();
+                        float x0, x1;
+
+                        if (n > 0 && run->glyphs.size() == n)
+                        {
+                            const auto& a = run->glyphs.getReference (ov.getStart() - run->stringRange.getStart());
+                            const auto& b = run->glyphs.getReference (ov.getEnd() - 1 - run->stringRange.getStart());
+                            x0 = a.anchor.x;
+                            x1 = b.anchor.x + b.width;
+                        }
+                        else
+                        {
+                            const auto bx = run->getRunBoundsX();
+                            x0 = bx.getStart() + bx.getLength() * (float) (ov.getStart() - run->stringRange.getStart()) / (float) juce::jmax (1, n);
+                            x1 = bx.getStart() + bx.getLength() * (float) (ov.getEnd() - run->stringRange.getStart()) / (float) juce::jmax (1, n);
+                        }
+
+                        x0 += origin.x + line.lineOrigin.x;
+                        x1 += origin.x + line.lineOrigin.x;
+                        const float baseline = origin.y + line.lineOrigin.y;
+
+                        if (sp.strike)
+                        {
+                            Item s;
+                            s.kind = Item::fill;
+                            s.colour = base.colour;
+                            // Through the middle of the lower-case letters: about a quarter of the ascent above the baseline (half the x-height).
+                            s.r = { x0, std::floor (baseline - line.ascent * 0.23f), x1 - x0, 1.0f };
+                            strikes.push_back (std::move (s));
+                        }
+                        else
+                        {
+                            out.links.push_back ({ { x0, baseline - line.ascent, x1 - x0, line.ascent + line.descent }, sp.href });
+                        }
+                    }
+
+            out.items.push_back (std::move (item));   // the text first, so the strike lines are drawn over it
+
+            for (auto& s : strikes)
+                out.items.push_back (std::move (s));
+
+            return height;
+        }
+
+        using Wrap = juce::AttributedString::WordWrap;
+
+        inline float topMargin (const MdBlock& b)
+        {
+            switch (b.kind)
+            {
+                case MdBlock::rule:      return 48.0f;
+                case MdBlock::quote:     return 25.0f;
+                case MdBlock::codeBlock: return 8.0f;
+                case MdBlock::paragraph:
+                case MdBlock::heading:
+                case MdBlock::list:
+                case MdBlock::table:     return 0.0f;
+            }
+
+            return 0.0f;
+        }
+
+        inline float bottomMargin (const MdBlock& b, const MdBlock* next)
+        {
+            switch (b.kind)
+            {
+                case MdBlock::heading:   return next != nullptr && next->kind == MdBlock::paragraph ? 8.0f : 18.0f;
+                case MdBlock::paragraph: return next != nullptr && next->kind == MdBlock::paragraph ? 18.0f : 0.0f;
+                case MdBlock::list:      return b.ordered ? 20.0f : 24.0f;
+                case MdBlock::rule:      return 48.0f;
+                case MdBlock::quote:     return 25.0f;
+                case MdBlock::codeBlock: return 8.0f;
+                case MdBlock::table:     return 20.0f;
+            }
+
+            return 0.0f;
+        }
+
+        /** The space above block `i` of `v`: adjacent margins collapse to the larger one, the first block has none. */
+        inline int gapBefore (const std::vector<MdBlock>& v, size_t i)
+        {
+            if (i == 0)
+                return 0;
+
+            return juce::roundToInt (juce::jmax (bottomMargin (v[i - 1], &v[i]), topMargin (v[i])));
+        }
+
+        inline void absorb (BlockLayout& dst, const BlockLayout& src, float dx, float dy)
+        {
+            for (auto item : src.items)
+            {
+                item.r.translate (dx, dy);
+                dst.items.push_back (std::move (item));
+            }
+
+            for (auto l : src.links)
+            {
+                l.bounds.translate (dx, dy);
+                dst.links.push_back (std::move (l));
+            }
+        }
+
+        BlockLayout build (const MdBlock&, int width, const Ctx&);
+
+        inline BlockLayout sequence (const std::vector<MdBlock>& v, int width, const Ctx& c)
+        {
+            BlockLayout out;
+            int y = 0;
+
+            for (size_t i = 0; i < v.size(); ++i)
+            {
+                y += gapBefore (v, i);
+                auto b = build (v[i], width, c);
+                absorb (out, b, 0.0f, (float) y);
+                y += b.height;
+            }
+
+            out.height = y;
+            return out;
+        }
+
+        inline Style bodyStyle (const Ctx& c) { Style s; s.colour = c.t.ink; s.italic = c.italic; return s; }
+
+        inline int addInlineText (BlockLayout& out, const std::vector<MdInline>& v, juce::Point<float> at, int width, Style s, const Ctx& c)
+        {
+            Rich r;
+            addInlines (r, v, s, c.t);
+            return addText (out, r, at, width, s, Wrap::byWord, bodyLine);
+        }
+
+        inline BlockLayout buildList (const MdBlock& b, int width, const Ctx& c)
+        {
+            BlockLayout out;
+            int y = 0, number = b.level;
+            const int inner = juce::jmax (1, width - listIndent);
+
+            for (size_t k = 0; k < b.children.size(); ++k)
+            {
+                auto& item = b.children[k];
+                if (k > 0)
+                    y += itemGap;
+
+                const int textH = juce::jmax ((int) bodyLine, addInlineText (out, item.inlines, { (float) listIndent, (float) y }, inner, bodyStyle (c), c));
+
+                if (item.task)
+                {
+                    Item box;
+                    box.kind = item.checked ? Item::tick : Item::box;
+                    box.r = { 0.0f, (float) y + (bodyLine - boxSize) * 0.5f, (float) boxSize, (float) boxSize };
+                    box.colour = item.checked ? c.t.primary : c.t.secondaryInk;
+                    box.colour2 = c.t.onPrimary;
+                    box.corner = 2.0f;
+                    out.items.push_back (std::move (box));
+                }
+                else
+                {
+                    Rich m;
+                    Style ms = bodyStyle (c);
+                    ms.colour = c.t.secondaryInk;
+                    ms.italic = false;
+                    appendText (m, b.ordered ? juce::String (number) + "." : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xa2")), ms);
+                    addText (out, m, { 0.0f, (float) y }, 200, ms, Wrap::none, bodyLine, (float) listIndent - 6.0f);
+                }
+
+                ++number;
+                y += textH;
+
+                if (! item.children.empty())
+                {
+                    y += itemGap;
+                    auto nested = sequence (item.children, inner, c);
+                    absorb (out, nested, (float) listIndent, (float) y);
+                    y += nested.height;
+                }
+            }
+
+            out.height = y;
+            return out;
+        }
+
+        inline BlockLayout buildTable (const MdBlock& b, int width, const Ctx& c)
+        {
+            BlockLayout out;
+
+            if (b.rows.empty() || b.rows[0].empty())
+                return out;
+
+            const int cols = (int) b.rows[0].size();
+            const int colW = juce::jmax (1, width / cols);
+            int y = 0;
+
+            for (size_t row = 0; row < b.rows.size(); ++row)
+            {
+                int rowH = 0;
+                Style s = bodyStyle (c);
+                s.bold = row == 0;
+
+                for (int col = 0; col < cols && col < (int) b.rows[row].size(); ++col)
+                    rowH = juce::jmax (rowH, addInlineText (out, b.rows[row][(size_t) col],
+                                                            { (float) (col * colW + cellPadX), (float) (y + cellPadY) },
+                                                            juce::jmax (1, colW - 2 * cellPadX), s, c));
+
+                rowH = juce::jmax ((int) bodyLine, rowH) + 2 * cellPadY;
+                Item line;
+                line.colour = row == 0 ? c.t.border : c.t.hairline;
+                line.r = { 0.0f, (float) (y + rowH - 1), (float) width, 1.0f };
+                out.items.push_back (std::move (line));
+                y += rowH;
+            }
+
+            out.height = y;
+            return out;
+        }
+
+        BlockLayout build (const MdBlock& b, int width, const Ctx& c)
+        {
+            BlockLayout out;
+            width = juce::jmax (1, width);
+
+            switch (b.kind)
+            {
+                case MdBlock::paragraph:
+                    out.height = addInlineText (out, b.inlines, {}, width, bodyStyle (c), c);
+                    break;
+
+                case MdBlock::heading:
+                {
+                    auto s = bodyStyle (c);
+                    s.bold = true;   // every level is 16 px at weight 600 (research 14, item 5)
+                    out.height = addInlineText (out, b.inlines, {}, width, s, c);
+                    break;
+                }
+
+                case MdBlock::list:  out = buildList (b, width, c); break;
+                case MdBlock::table: out = buildTable (b, width, c); break;
+
+                case MdBlock::quote:
+                {
+                    auto inner = Ctx { c.t, true };
+                    auto seq = sequence (b.children, juce::jmax (1, width - quoteIndent), inner);
+                    Item bar;
+                    bar.colour = c.t.ink.withAlpha (0.7f);
+                    bar.r = { 0.0f, 0.0f, (float) quoteBar, (float) seq.height };
+                    out.items.push_back (std::move (bar));
+                    absorb (out, seq, (float) quoteIndent, 0.0f);
+                    out.height = seq.height;
+                    break;
+                }
+
+                case MdBlock::rule:
+                {
+                    Item line;
+                    line.colour = c.t.border;
+                    line.r = { 0.0f, 0.0f, (float) width, 1.0f };
+                    out.items.push_back (std::move (line));
+                    out.height = 1;
+                    break;
+                }
+
+                case MdBlock::codeBlock:
+                {
+                    Rich r;
+                    Style s;
+                    s.size = monoSize;
+                    s.mono = true;
+                    s.colour = c.t.codePlain;
+                    appendText (r, b.source.trim(), s);
+                    BlockLayout text;
+                    const int h = addText (text, r, { (float) codePad, (float) codePad }, juce::jmax (1, width - 2 * codePad), s, Wrap::none, 0.0f);
+                    out.height = h + 2 * codePad;
+                    Item bg;
+                    bg.colour = c.t.display;
+                    bg.corner = c.t.radiusMedium;
+                    bg.r = { 0.0f, 0.0f, (float) width, (float) out.height };
+                    out.items.push_back (std::move (bg));
+                    absorb (out, text, 0.0f, 0.0f);
+                    break;
+                }
+            }
+
+            return out;
+        }
+
+        inline void keyOf (juce::String& s, const std::vector<MdInline>& v)
+        {
+            s << '[';
+
+            for (auto& i : v)
+            {
+                s << (int) i.kind << ',' << i.text.length() << ':' << i.text << i.href.length() << ':' << i.href;
+                keyOf (s, i.children);
+            }
+
+            s << ']';
+        }
+
+        inline void keyOf (juce::String& s, const MdBlock& b)
+        {
+            s << '{' << (int) b.kind << ',' << b.level << ',' << (int) b.ordered << (int) b.task << (int) b.checked << ','
+              << b.language.length() << ':' << b.language << b.source.length() << ':' << b.source;
+            keyOf (s, b.inlines);
+
+            for (auto& c : b.children)
+                keyOf (s, c);
+
+            for (auto& row : b.rows)
+            {
+                s << '|';
+
+                for (auto& cell : row)
+                    keyOf (s, cell);
+            }
+
+            s << '}';
+        }
+    }
+
+    MdLayout::MdLayout() : tokens (&theme::tokensFor (theme::Theme::light)) {}
+    MdLayout::~MdLayout() = default;
+
+    void MdLayout::setMarkdown (const juce::String& markdown, MdProfile profile)
+    {
+        setContent (parseMarkdown (markdown, profile));
+    }
+
+    void MdLayout::setContent (std::vector<MdBlock> next)
+    {
+        blocks = std::move (next);
+        keys.clear();
+
+        for (auto& b : blocks)
+        {
+            juce::String k;
+            layoutimpl::keyOf (k, b);
+            keys.push_back (std::move (k));
+        }
+
+        // Blocks that are gone take their entries with them, so a streamed document does not grow the cache with every prefix.
+        for (auto it = cache.begin(); it != cache.end();)
+            it = std::find (keys.begin(), keys.end(), it->first.first) == keys.end() ? cache.erase (it) : std::next (it);
+
+        placedWidth = -1;
+    }
+
+    void MdLayout::setTokens (const theme::Tokens& t)
+    {
+        if (&t != tokens)
+        {
+            tokens = &t;
+            dropThemeCache();
+        }
+    }
+
+    void MdLayout::dropThemeCache()
+    {
+        cache.clear();
+        placed.clear();
+        allLinks.clear();
+        placedWidth = -1;
+    }
+
+    void MdLayout::place (int width)
+    {
+        width = juce::jmax (1, width);
+
+        if (width == placedWidth)
+            return;
+
+        placed.clear();
+        allLinks.clear();
+        int y = 0;
+
+        for (size_t i = 0; i < blocks.size(); ++i)
+        {
+            auto& slot = cache[{ keys[i], width }];
+
+            if (slot == nullptr)
+            {
+                slot = std::make_shared<const layoutimpl::BlockLayout> (layoutimpl::build (blocks[i], width, { *tokens, false }));
+                ++computed;
+            }
+
+            y += layoutimpl::gapBefore (blocks, i);
+
+            for (auto l : slot->links)
+            {
+                l.bounds.translate (0.0f, (float) y);
+                allLinks.push_back (std::move (l));
+            }
+
+            placed.push_back ({ slot, y });
+            y += slot->height;
+        }
+
+        totalHeight = y;
+        placedWidth = width;
+    }
+
+    int MdLayout::heightFor (int width)
+    {
+        place (width);
+        return totalHeight;
+    }
+
+    void MdLayout::paint (juce::Graphics& g, juce::Rectangle<int> area)
+    {
+        place (area.getWidth());
+        juce::Graphics::ScopedSaveState state (g);
+        g.reduceClipRegion (area);
+        const auto clip = g.getClipBounds();
+
+        for (auto& p : placed)
+        {
+            if (! clip.intersects (juce::Rectangle<int> (area.getX(), area.getY() + p.top, area.getWidth(), juce::jmax (1, p.layout->height))))
+                continue;
+
+            juce::Graphics::ScopedSaveState block (g);
+            g.setOrigin (area.getX(), area.getY() + p.top);
+
+            for (auto& item : p.layout->items)
+            {
+                g.setColour (item.colour);
+
+                switch (item.kind)
+                {
+                    case layoutimpl::Item::text: item.layout.draw (g, item.r); break;
+                    case layoutimpl::Item::fill:
+                        if (item.corner > 0.0f) g.fillRoundedRectangle (item.r, item.corner); else g.fillRect (item.r);
+                        break;
+                    case layoutimpl::Item::box:  g.drawRoundedRectangle (item.r.reduced (0.75f), item.corner, 1.5f); break;
+                    case layoutimpl::Item::tick:
+                    {
+                        g.fillRoundedRectangle (item.r, item.corner);
+                        juce::Path tick;
+                        tick.startNewSubPath (item.r.getX() + 3.0f, item.r.getCentreY());
+                        tick.lineTo (item.r.getX() + item.r.getWidth() * 0.42f, item.r.getBottom() - 4.0f);
+                        tick.lineTo (item.r.getRight() - 3.0f, item.r.getY() + 4.0f);
+                        g.setColour (item.colour2);
+                        g.strokePath (tick, juce::PathStrokeType (1.6f));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    std::optional<juce::String> MdLayout::linkAt (juce::Point<float> p) const
+    {
+        for (auto& l : allLinks)
+            if (l.bounds.contains (p))
+                return l.href;
+
+        return std::nullopt;
+    }
+}

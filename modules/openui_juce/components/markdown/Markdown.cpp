@@ -1,7 +1,9 @@
 #include "../Standard.h"
 #include "MdParse.h"
+#include "MdLayout.h"
 #include "MdInlines.cpp"
 #include "MdParse.cpp"
+#include "MdLayout.cpp"
 
 // Markdown umbrella (Milestone 5). The unity file (openui_juce.cpp) includes only this file for the family; each component file
 // the family adds goes under components/markdown/ and is #included here, above registerMarkdown, so the track registers through one function and

@@ -1,7 +1,7 @@
 #include <openui_juce/openui_juce.h>
 #include <openui_juce/components/markdown/MdParse.h>
 
-using namespace openui::render;
+using namespace openui::render::markdown;
 
 // Milestone 5 task 2.1 (MOO-950): the Markdown parser, three profiles, safe on every prefix. Review Focus 2.
 // Behaviour source: docs/plans/research/m5-reference-behaviour.md sections 14, 14.1 and 14.2.
@@ -56,6 +56,8 @@ namespace
 
         if (b.kind == MdBlock::heading)
             s << b.level;
+        if (b.task)
+            s << (b.checked ? "[x]" : "[ ]");
         if (b.kind == MdBlock::list)
             s << (b.ordered ? "#" + juce::String (b.level) : juce::String ("*"));
         if (b.kind == MdBlock::codeBlock)
@@ -133,6 +135,17 @@ namespace
         "x = y\n"
         "$$\n"
         "\n"
+        "- [ ] open task\n"
+        "- [x] done task\n"
+        "\n"
+        "see www.example.com/a and me@example.com or **bold *italic*** and *a **b*** [1](dest)\n"
+        "\n"
+        "$$\n"
+        "a = b\n"
+        "\n"
+        "c = d\n"
+        "$$\n"
+        "\n"
         "last [link text](https://end.example/x)";
 
     juce::int64 mpTimeMs (const juce::String& md)
@@ -143,6 +156,17 @@ namespace
             parseMarkdown (md, p);
 
         return (juce::int64) (juce::Time::getMillisecondCounter() - start);
+    }
+
+    /** Fastest of three runs: a busy machine inflates single timings, never the best one. */
+    juce::int64 mpBestMs (const juce::String& md)
+    {
+        auto best = mpTimeMs (md);
+
+        for (int k = 0; k < 2; ++k)
+            best = juce::jmin (best, mpTimeMs (md));
+
+        return best;
     }
 
     juce::String mpRepeat (const juce::String& s, int n)
@@ -219,7 +243,7 @@ struct MarkdownParseTests : juce::UnitTest
             const auto p = MdProfile::commonMark;
             expectDump ("*a* _b_", p, "p{em{t(a)} t( ) em{t(b)}}");
             expectDump ("**a** __b__", p, "p{strong{t(a)} t( ) strong{t(b)}}");
-            expectDump ("***a***", p, "p{strong{em{t(a)}}}");
+            expectDump ("***a***", p, "p{em{strong{t(a)}}}");
             expectDump ("**a *b* c**", p, "p{strong{t(a ) em{t(b)} t( c)}}");
             expectDump ("`x < y`", p, "p{code(x < y)}");
             expectDump ("``a`b``", p, "p{code(a`b)}");
@@ -275,7 +299,7 @@ struct MarkdownParseTests : juce::UnitTest
         beginTest ("math: $$ kept as source in textContent only");
         {
             expectDump ("$$x^2$$", MdProfile::textContent, "p{math(x^2)}");
-            expectDump ("$$\nx = y\n$$", MdProfile::textContent, "p{math(\\nx = y\\n)}");
+            expectDump ("$$\nx = y\n$$", MdProfile::textContent, "p{math(x = y)}");
             expectDump ("$x$", MdProfile::textContent, "p{t($x$)}");
             expectDump ("$$x^2$$", MdProfile::commonMark, "p{t($$x^2$$)}");
             expectDump ("$$x^2", MdProfile::textContent, "p{t($$x^2)}");
@@ -283,7 +307,7 @@ struct MarkdownParseTests : juce::UnitTest
 
         beginTest ("inlineOnly flattens headings, lists, quotes and paragraphs into one inline run, keeps code, tables, rules");
         {
-            expectDump ("# Head\n\npara *x*\n\n- a\n- b\n\n> q", MdProfile::inlineOnly, "p{t(Head para ) em{t(x)} t( a b q)}");
+            expectDump ("# Head\n\npara *x*\n\n- a\n- b\n\n> q", MdProfile::inlineOnly, "p{t(Head para ) em{t(x)} t( a b)} quote{ / p{t(q)}}");
             expect (! mpHas (parseMarkdown ("# H\n- a", MdProfile::inlineOnly), MdBlock::heading), "no heading");
             expect (! mpHas (parseMarkdown ("# H\n- a", MdProfile::inlineOnly), MdBlock::list), "no list");
             expectDump ("a\n\n```\nc\n```\n\nb", MdProfile::inlineOnly, "p{t(a)} code[](c) p{t(b)}");
@@ -328,7 +352,7 @@ struct MarkdownParseTests : juce::UnitTest
         beginTest ("linkWithoutParenIsPlain");
         {
             for (auto p : mpAll)
-                for (auto md : { "[text]", "[text](", "[text](dest", "[text](dest \"t", "[text] (dest)", "[text", "![alt](pic.png" })
+                for (auto md : { "[text]", "[text](", "[1](", "[1](dest", "[1] (dest", "[text](dest", "[text](dest \"t", "[text] (dest)", "[text", "![alt](pic.png" })
                 {
                     const auto got = mpDump (md, p);
                     expect (! got.contains ("link"), "no link yet: " + juce::String (md) + " -> " + got);
@@ -341,7 +365,7 @@ struct MarkdownParseTests : juce::UnitTest
         beginTest ("unclosedEmphasisIsPlain");
         {
             for (auto p : mpAll)
-                for (auto md : { "**bold", "*a", "_a", "__a", "***a", "**a*", "`code", "``a`", "a * b", "**a **", "** a**" })
+                for (auto md : { "**bold", "*a", "_a", "__a", "***a", "`code", "``a`", "a * b", "**a **", "** a**" })
                 {
                     const auto got = mpDump (md, p);
                     expect (got == "p{t(" + juce::String (md) + ")}", "plain until closed: " + juce::String (md) + " -> " + got);
@@ -349,6 +373,67 @@ struct MarkdownParseTests : juce::UnitTest
 
             expectDump ("~~a", MdProfile::textContent, "p{t(~~a)}");
             expectDump ("**bold**", MdProfile::commonMark, "p{strong{t(bold)}}");
+        }
+
+
+        beginTest ("emphasis nests by the CommonMark delimiter rules");
+        {
+            const auto p = MdProfile::commonMark;
+            expectDump ("**bold *italic***", p, "p{strong{t(bold ) em{t(italic)}}}");
+            expectDump ("*a **b***", p, "p{em{t(a ) strong{t(b)}}}");
+            expectDump ("***a** b*", p, "p{em{strong{t(a)} t( b)}}");
+            expectDump ("*a **b** c*", p, "p{em{t(a ) strong{t(b)} t( c)}}");
+            expectDump ("**a*", p, "p{t(*) em{t(a)}}");
+            expectDump ("*foo**bar**baz*", p, "p{em{t(foo) strong{t(bar)} t(baz)}}");
+            expectDump ("_a_b", p, "p{t(_a_b)}");
+            expectDump ("**bold *italic*", p, "p{t(**bold ) em{t(italic)}}");
+            expectDump ("~~a **b** c~~", MdProfile::textContent, "p{strike{t(a ) strong{t(b)} t( c)}}");
+        }
+
+        beginTest ("task lists under GFM only");
+        {
+            expectDump ("- [ ] todo\n- [x] done\n- [X] DONE", MdProfile::textContent, "list*{ / p[ ]{t(todo)} p[x]{t(done)} p[x]{t(DONE)}}");
+            expectDump ("- [ ] todo", MdProfile::commonMark, "list*{ / p{t([ ] todo)}}");
+
+            for (auto half : { "- [", "- [ ", "- [ ]", "- [x]", "- [ ] ", "- [y] a" })
+            {
+                const auto blocks = parseMarkdown (half, MdProfile::textContent);
+                expect (blocks.empty() || blocks[0].children.empty() || ! blocks[0].children[0].task, "not a task yet: " + juce::String (half));
+            }
+
+            expectDump ("- [ ]", MdProfile::textContent, "list*{ / p{t([ ])}}");
+            expect (mpDump ("- [ ] a", MdProfile::inlineOnly).contains ("[ ] a"), "inlineOnly keeps the task marker as text");
+        }
+
+        beginTest ("autolinks: www. and email under GFM");
+        {
+            const auto p = MdProfile::textContent;
+            expectDump ("see www.example.com/a.", p, "p{t(see ) link<http://www.example.com/a>{t(www.example.com/a)} t(.)}");
+            expectDump ("mail me@example.com now", p, "p{t(mail ) link<mailto:me@example.com>{t(me@example.com)} t( now)}");
+            expectDump ("me@example.com.", p, "p{link<mailto:me@example.com>{t(me@example.com)} t(.)}");
+
+            for (auto half : { "www.", "www", "me@", "me@example", "me@example.", "me@.com", "@example.com", "x www.a" })
+                expect (! mpDump (half, p).contains ("link") || juce::String (half) == "x www.a", "not a link yet: " + juce::String (half));
+
+            expectDump ("www.example.com", MdProfile::commonMark, "p{t(www.example.com)}");
+            expectDump ("me@example.com", MdProfile::commonMark, "p{t(me@example.com)}");
+            expectDump ("awww.example.com", p, "p{t(awww.example.com)}");
+        }
+
+        beginTest ("block math: $$ on its own lines, across blank lines, plain until closed");
+        {
+            const auto p = MdProfile::textContent;
+            expectDump ("$$\nx = y\n\nz\n$$", p, "p{math(x = y\\n\\nz)}");
+            expectDump ("a\n\n$$\nx\n$$\n\nb", p, "p{t(a)} p{math(x)} p{t(b)}");
+
+            for (auto open : { "$$", "$$\nx", "$$\nx\n\ny", "$$\nx\n$" })
+            {
+                const auto blocks = parseMarkdown (open, p);
+                expect (! mpDump (open, p).contains ("math"), "plain until closed: " + juce::String (open).replace ("\n", "\\n"));
+                expect (! blocks.empty(), "still shows text");
+            }
+
+            expectDump ("$$\nx\n$$", MdProfile::commonMark, "p{t($$ x $$)}");
         }
 
         beginTest ("everyPrefixOfTheTortureDocParses");
@@ -404,7 +489,31 @@ struct MarkdownParseTests : juce::UnitTest
                 mpRepeat ("**a *b ", 5000), mpRepeat ("[1]", 20000), mpRepeat ("```\n", 5001), mpRepeat ("* ", 20000) };
 
             for (auto& md : hostile)
-                expect (mpTimeMs (md) < 5000, "hostile input of " + juce::String (md.length()) + " chars finishes in under 5 s");
+                expect (mpTimeMs (md) < 2000, "hostile input of " + juce::String (md.length()) + " chars finishes in under 2 s");
+
+            // Scaling: four times the input must not cost much more than eight times the time (linear, not quadratic).
+            struct Gen { const char* name; juce::String (*make) (int); };
+            const Gen gens[] = {
+                { "autolink then close parens", [] (int n) { return "http://a" + mpRepeat (")", n); } },
+                { "autolink dots", [] (int n) { return "http://a" + mpRepeat (".", n); } },
+                { "www run", [] (int n) { return mpRepeat ("www.a ", n); } },
+                { "email local part without at", [] (int n) { return mpRepeat ("a.", n); } },
+                { "emails", [] (int n) { return mpRepeat ("a@b.c ", n); } },
+                { "mismatched emphasis closers", [] (int n) { return mpRepeat ("*a**b", n); } },
+                { "underscore closers", [] (int n) { return mpRepeat ("_a*", n); } },
+                { "deep nesting", [] (int n) { return mpRepeat ("*a ", n) + mpRepeat ("a* ", n); } },
+                { "strong then em", [] (int n) { return mpRepeat ("**a *b ", n); } },
+                { "task items", [] (int n) { return mpRepeat ("- [ ] a\n", n); } },
+                { "open block math", [] (int n) { return "$$\n" + mpRepeat ("x\n\n", n); } },
+                { "many block math", [] (int n) { return mpRepeat ("$$\nx\n$$\n", n); } },
+                { "quote lines", [] (int n) { return mpRepeat ("> a\n", n); } } };
+
+            for (auto& g : gens)
+            {
+                const auto small = mpBestMs (g.make (2500)), big = mpBestMs (g.make (10000));
+                expect (big <= 8 * juce::jmax<juce::int64> (small, 10) + 50 && big < 1500,
+                        juce::String (g.name) + " scales linearly: " + juce::String (small) + " ms then " + juce::String (big) + " ms");
+            }
 
             expect (parseMarkdown ({}, MdProfile::commonMark).empty(), "empty input gives no blocks");
             expect (parseMarkdown ("\n\n  \n", MdProfile::textContent).empty(), "blank input gives no blocks");

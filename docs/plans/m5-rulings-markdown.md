@@ -20,5 +20,14 @@ reference shows plain text.
 - An unclosed code fence turns it and everything after it, in the same container, into one plain-text paragraph.
 - List items are `paragraph` blocks: `inlines` is the item text, `children` the blocks nested under it.
 - Link destinations longer than 2048 characters, or spanning a line, stay plain text (bounds the scan).
-- inlineOnly joins flattened pieces with one space; fences, tables and rules stay blocks (research 14.1).
-- Not implemented: task lists, raw HTML, reference links, lazy continuation of block quotes.
+- inlineOnly joins flattened pieces with one space; fences, tables, rules and block quotes stay blocks (research 14.1 strips
+  only p, h1-h6, ul, ol, li). A task item flattens to its marker as text (`[ ] ` or `[x] `).
+- GFM task list items (`- [ ] a`, `- [x] a`) parse under textContent and inlineOnly into a list item with `task` and `checked`.
+  The marker needs `]`, a space and some text, so a half-typed `- [` or `- [ ]` stays plain.
+- GFM autolinks cover `http(s)://`, `www.` (href `http://` + text) and email addresses (href `mailto:`), only at a word
+  boundary and only once whole (`www.` alone, `me@example` stay plain).
+- Emphasis and `~~` strike use the CommonMark delimiter-stack algorithm (flanking rules, rule of three, `openers_bottom`),
+  so `**a *b***` and `*a **b***` nest. Nesting past the inline depth cap stays literal.
+- Block math: `$$` alone on a line opens it and the next `$$` alone line closes it, across blank lines (textContent only).
+  Open, the rest of the document shows as plain text.
+- Not implemented: raw HTML, reference links, lazy continuation of block quotes.

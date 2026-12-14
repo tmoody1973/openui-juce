@@ -1,6 +1,6 @@
 #include "MdParse.h"
 
-namespace openui::render
+namespace openui::render::markdown
 {
     namespace
     {
@@ -319,6 +319,22 @@ namespace openui::render
 
                 MdBlock node;
                 node.kind = MdBlock::paragraph;
+
+                // GFM task list item: `[ ] text`, `[x] text`. It needs the closing bracket, a space and some text, so a
+                // half-typed `- [` or `- [ ]` stays plain until it is whole.
+                if (ctx.gfm)
+                {
+                    const auto& head = item[0];
+
+                    if (head.size() > 4 && head[0] == U'[' && (head[1] == U' ' || head[1] == U'x' || head[1] == U'X') && head[2] == U']'
+                        && head[3] == U' ' && ! isBlank (V (head).substr (4)))
+                    {
+                        node.task = true;
+                        node.checked = head[1] != U' ';
+                        item[0] = head.substr (4);
+                    }
+                }
+
                 std::vector<MdBlock> inner;
                 parseBlocks (ctx, item, inner, depth + 1);
 
@@ -480,6 +496,47 @@ namespace openui::render
                     continue;
                 }
 
+                if (ctx.math && trimmed (line) == U"$$")
+                {
+                    // Block math: `$$` alone on a line opens it, the next `$$` alone closes it. Open, it is plain text.
+                    size_t k = i + 1;
+
+                    while (k < lines.size() && trimmed (lines[k]) != U"$$")
+                        ++k;
+
+                    if (k >= lines.size() || k == i + 1)
+                    {
+                        if (auto p = plainParagraph (lines, i, k >= lines.size() ? lines.size() : k + 1); ! p.inlines.empty())
+                            out.push_back (std::move (p));
+
+                        if (k >= lines.size())
+                            return;
+
+                        i = k + 1;
+                        continue;
+                    }
+
+                    U source;
+
+                    for (size_t c = i + 1; c < k; ++c)
+                    {
+                        if (c > i + 1)
+                            source.push_back (U'\n');
+
+                        source.append (lines[c]);
+                    }
+
+                    MdBlock p;
+                    p.kind = MdBlock::paragraph;
+                    MdInline m;
+                    m.kind = MdInline::Kind::math;
+                    m.text = fromU (trimmed (source));
+                    p.inlines.push_back (std::move (m));
+                    out.push_back (std::move (p));
+                    i = k + 1;
+                    continue;
+                }
+
                 int level = 0;
                 V content;
 
@@ -630,6 +687,8 @@ namespace openui::render
             out.push_back (std::move (p));
         }
 
+        std::vector<MdBlock> flatten (const std::vector<MdBlock>& blocks);
+
         void flattenInto (const std::vector<MdBlock>& blocks, std::vector<MdInline>& run, std::vector<MdBlock>& out)
         {
             for (auto& b : blocks)
@@ -644,14 +703,31 @@ namespace openui::render
                     case MdBlock::list:
                         for (auto& item : b.children)
                         {
-                            addRun (run, item.inlines);
+                            if (item.task)
+                            {
+                                auto marked = item.inlines;
+                                MdInline box;
+                                box.text = item.checked ? "[x] " : "[ ] ";
+                                marked.insert (marked.begin(), std::move (box));
+                                addRun (run, marked);
+                            }
+                            else
+                                addRun (run, item.inlines);
+
                             flattenInto (item.children, run, out);
                         }
                         break;
 
                     case MdBlock::quote:
-                        flattenInto (b.children, run, out);
+                    {
+                        // A quote stays a quote in inlineOnly (research 14.1 strips only p, h1-h6, ul, ol, li).
+                        flushRun (run, out);
+                        MdBlock q;
+                        q.kind = MdBlock::quote;
+                        q.children = flatten (b.children);
+                        out.push_back (std::move (q));
                         break;
+                    }
 
                     case MdBlock::codeBlock:
                     case MdBlock::rule:

@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <climits>
+#include <list>
 #include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 // The parser works on UTF-32 text (std::u32string) because juce::String indexing walks UTF-8 and would make every
@@ -12,7 +14,7 @@
 // document (twenty thousand unclosed `*`, `[`, backticks) stays linear-ish. Nothing here throws on its own; the one
 // try/catch is parseMarkdown's guard for std::bad_alloc.
 
-namespace openui::render
+namespace openui::render::markdown
 {
     namespace
     {
@@ -60,10 +62,10 @@ namespace openui::render
         bool isDigit (char32_t c) { return c >= U'0' && c <= U'9'; }
         bool isAsciiPunct (char32_t c) { return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126); }
 
-        bool isWordChar (char32_t c)
-        {
-            return c > 127 || isDigit (c) || (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z');
-        }
+        bool isAlnum (char32_t c) { return isDigit (c) || (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z'); }
+
+        /** Characters an email local part may use (GFM extended autolinks). */
+        bool isLocalChar (char32_t c) { return isAlnum (c) || c == U'.' || c == U'_' || c == U'+' || c == U'-'; }
 
         bool isBlank (V l)
         {
@@ -101,6 +103,19 @@ namespace openui::render
 
         // ------------------------------------------------------------------------------------------------- inlines
 
+        /** One piece of the inline run being built. A delimiter run (`*`, `_`, `~~`) stays an item until emphasis is resolved. */
+        struct Item
+        {
+            MdInline node;
+            bool delim = false;
+            char32_t ch = 0;
+            int count = 0; // delimiter characters still unmatched
+            int orig = 0;  // length of the run as written (the "rule of three" uses it)
+            bool canOpen = false, canClose = false;
+            int height = 0; // how many wrappers deep the node already is
+            long seq = 0;
+        };
+
         class Inlines
         {
         public:
@@ -120,14 +135,12 @@ namespace openui::render
                         i = newline (i);
                     else if (c == U'`')
                         i = codeSpan (i);
-                    else if (c == U'*' || c == U'_')
-                        i = emphasis (i);
-                    else if (c == U'~' && ctx.gfm)
-                        i = strike (i);
+                    else if (c == U'*' || c == U'_' || (c == U'~' && ctx.gfm))
+                        i = delimiter (i);
                     else if (c == U'[' || (c == U'!' && at (i + 1) == U'['))
                         i = bracket (i);
-                    else if (c == U'h' && ctx.gfm && ! inLink)
-                        i = autolink (i);
+                    else if (int linkEnd = 0; ctx.gfm && ! inLink && isLocalChar (c) && autolink (i, linkEnd))
+                        i = linkEnd;
                     else if (c == U'$' && ctx.math && at (i + 1) == U'$')
                         i = math (i);
                     else
@@ -138,7 +151,8 @@ namespace openui::render
                 }
 
                 flush();
-                return std::move (out);
+                resolveEmphasis();
+                return finish();
             }
 
         private:
@@ -147,7 +161,8 @@ namespace openui::render
             int n;
             int depth;
             bool inLink;
-            std::vector<MdInline> out;
+            std::list<Item> items;
+            long seqCounter = 0;
             U plain;
             std::map<std::pair<int, int>, int> failFrom; // (construct, run length) -> first start at which a scan already failed
             std::vector<int> closeOf;                    // `[` index -> matching `]` index, built on first use
@@ -162,10 +177,14 @@ namespace openui::render
                 if (plain.empty())
                     return;
 
-                if (! out.empty() && out.back().kind == MdInline::Kind::text)
-                    out.back().text += fromU (plain);
+                if (! items.empty() && ! items.back().delim && items.back().node.kind == MdInline::Kind::text)
+                    items.back().node.text += fromU (plain);
                 else
-                    out.push_back (textNode (plain));
+                {
+                    Item t;
+                    t.node = textNode (plain);
+                    items.push_back (std::move (t));
+                }
 
                 plain.clear();
             }
@@ -181,7 +200,9 @@ namespace openui::render
             void push (MdInline&& node)
             {
                 flush();
-                out.push_back (std::move (node));
+                Item it;
+                it.node = std::move (node);
+                items.push_back (std::move (it));
             }
 
             int runLength (int i, char32_t ch) const
@@ -284,104 +305,201 @@ namespace openui::render
                 return i + len;
             }
 
-            int emphasis (int i)
+            // ---- emphasis: the CommonMark delimiter-stack algorithm (spec 6.2), `~~` strike on the same stack ----
+
+            static bool isWs (char32_t c) { return c == 0 || isSpace (c); }
+            static bool isPunct (char32_t c) { return c != 0 && isAsciiPunct (c); }
+
+            int delimiter (int i)
             {
                 const auto ch = at (i);
                 const int len = runLength (i, ch);
-                const auto after = at (i + len);
-                const bool leftFlanking = after != 0 && ! isSpace (after) && (ch != U'_' || ! isWordChar (at (i - 1)));
-                const int construct = ch == U'*' ? 1 : 2;
+                const auto before = at (i - 1), after = at (i + len);
+                const bool left = ! isWs (after) && (! isPunct (after) || isWs (before) || isPunct (before));
+                const bool right = ! isWs (before) && (! isPunct (before) || isWs (after) || isPunct (after));
+                Item d;
+                d.canOpen = ch == U'_' ? left && (! right || isPunct (before)) : left;
+                d.canClose = ch == U'_' ? right && (! left || isPunct (after)) : right;
 
-                if (len > 3 || ! leftFlanking || depth >= maxInlineDepth || alreadyFailed (construct, len, i))
+                // Only `~~` is strike: a single tilde or a longer run stays literal (research 14.1, singleTilde: false).
+                if ((ch == U'~' && len != 2) || (! d.canOpen && ! d.canClose))
                 {
                     plain.append (sub (i, i + len));
                     return i + len;
                 }
 
-                const int closer = findCloser (i + len, ch, len);
-
-                if (closer < 0)
-                {
-                    noteFailure (construct, len, i);
-                    plain.append (sub (i, i + len));
-                    return i + len;
-                }
-
-                auto content = Inlines (ctx, sub (i + len, closer), depth + 1, inLink).parse();
-                MdInline node;
-
-                if (len == 3)
-                {
-                    MdInline inner;
-                    inner.kind = MdInline::Kind::emphasis;
-                    inner.children = std::move (content);
-                    node.kind = MdInline::Kind::strong;
-                    node.children.push_back (std::move (inner));
-                }
-                else
-                {
-                    node.kind = len == 1 ? MdInline::Kind::emphasis : MdInline::Kind::strong;
-                    node.children = std::move (content);
-                }
-
-                push (std::move (node));
-                return closer + len;
+                flush();
+                d.delim = true;
+                d.ch = ch;
+                d.count = d.orig = len;
+                d.seq = ++seqCounter;
+                items.push_back (std::move (d));
+                return i + len;
             }
 
-            /** The next run of exactly `len` of `ch` that is right-flanking (not after a space), or -1. */
-            int findCloser (int from, char32_t ch, int len) const
+            /** Joins neighbouring text nodes and drops empty ones. Joins once per run: appending piece by piece is quadratic. */
+            static std::vector<MdInline> merged (std::vector<MdInline>&& in)
             {
-                for (int j = from; j < n;)
+                std::vector<MdInline> result;
+                juce::StringArray pending;
+
+                const auto flushText = [&]
                 {
-                    if (at (j) == U'\\')
+                    if (pending.isEmpty())
+                        return;
+
+                    MdInline t;
+                    t.text = pending.joinIntoString ({});
+                    pending.clear();
+
+                    if (t.text.isNotEmpty())
+                        result.push_back (std::move (t));
+                };
+
+                for (auto& n : in)
+                {
+                    if (n.kind == MdInline::Kind::text)
+                        pending.add (n.text);
+                    else
                     {
-                        j += 2;
+                        flushText();
+                        result.push_back (std::move (n));
+                    }
+                }
+
+                flushText();
+                return result;
+            }
+
+            /** An unmatched delimiter run is plain text. */
+            static void settle (Item& x)
+            {
+                if (x.delim)
+                {
+                    x.node = MdInline();
+                    x.node.text = fromU (U ((size_t) x.count, x.ch));
+                    x.delim = false;
+                }
+            }
+
+            void resolveEmphasis()
+            {
+                struct Open { std::list<Item>::iterator it; int heightAbove; };
+                std::vector<Open> stack;
+                std::map<std::tuple<char32_t, bool, int>, long> bottom; // closers of this kind skip openers at or below this seq
+
+                for (auto cur = items.begin(); cur != items.end();)
+                {
+                    if (! cur->delim)
+                    {
+                        ++cur;
                         continue;
                     }
 
-                    if (at (j) != ch)
+                    bool consumed = false;
+
+                    while (cur->canClose && cur->count > 0)
                     {
-                        ++j;
-                        continue;
+                        const auto key = std::make_tuple (cur->ch, cur->canOpen, cur->orig % 3);
+                        const auto floorIt = bottom.find (key);
+                        const long floorSeq = floorIt == bottom.end() ? 0 : floorIt->second;
+                        int found = -1;
+
+                        for (int k = (int) stack.size() - 1; k >= 0 && stack[(size_t) k].it->seq > floorSeq; --k)
+                        {
+                            const auto& op = *stack[(size_t) k].it;
+
+                            if (op.ch != cur->ch)
+                                continue;
+
+                            if (op.ch != U'~' && (cur->canOpen || op.canClose) && (op.orig + cur->orig) % 3 == 0 && ! (op.orig % 3 == 0 && cur->orig % 3 == 0))
+                                continue;
+
+                            found = k;
+                            break;
+                        }
+
+                        int inner = 0;
+
+                        if (found >= 0)
+                        {
+                            for (size_t k = (size_t) found; k < stack.size(); ++k)
+                                inner = std::max (inner, stack[k].heightAbove);
+
+                            if (depth + inner + 1 > maxInlineDepth)
+                                found = -1; // too deep to wrap: stays literal
+                        }
+
+                        if (found < 0)
+                        {
+                            bottom[key] = stack.empty() ? 0 : stack.back().it->seq;
+                            break;
+                        }
+
+                        const auto opIt = stack[(size_t) found].it;
+                        const int use = cur->ch == U'~' ? 2 : (opIt->count >= 2 && cur->count >= 2 ? 2 : 1);
+
+                        Item wrapper;
+                        wrapper.node.kind = cur->ch == U'~' ? MdInline::Kind::strike : (use == 2 ? MdInline::Kind::strong : MdInline::Kind::emphasis);
+                        wrapper.height = inner + 1;
+
+                        std::vector<MdInline> inside;
+
+                        for (auto it = std::next (opIt); it != cur; it = items.erase (it))
+                        {
+                            settle (*it);
+                            inside.push_back (std::move (it->node));
+                        }
+
+                        wrapper.node.children = merged (std::move (inside));
+
+                        items.insert (cur, std::move (wrapper));
+                        opIt->count -= use;
+                        cur->count -= use;
+                        stack.resize ((size_t) found + 1);
+                        stack.back().heightAbove = inner + 1;
+
+                        if (opIt->count == 0)
+                        {
+                            const int h = stack.back().heightAbove;
+                            stack.pop_back();
+
+                            if (! stack.empty())
+                                stack.back().heightAbove = std::max (stack.back().heightAbove, h);
+
+                            items.erase (opIt);
+                        }
+
+                        if (cur->count == 0)
+                        {
+                            cur = items.erase (cur);
+                            consumed = true;
+                            break;
+                        }
                     }
 
-                    const int m = runLength (j, ch);
+                    if (consumed)
+                        continue;
 
-                    if (m == len && j > from && ! isSpace (at (j - 1)) && (ch != U'_' || ! isWordChar (at (j + m))))
-                        return j;
+                    if (cur->canOpen && cur->count > 0)
+                        stack.push_back ({ cur, 0 });
 
-                    j += m;
+                    ++cur;
                 }
-
-                return -1;
             }
 
-            int strike (int i)
+            std::vector<MdInline> finish()
             {
-                const int len = runLength (i, U'~');
-                const auto after = at (i + len);
+                std::vector<MdInline> all;
+                all.reserve (items.size());
 
-                // Only `~~`: a single tilde, or a longer run, stays literal (research 14.1, singleTilde: false).
-                if (len != 2 || after == 0 || isSpace (after) || depth >= maxInlineDepth || alreadyFailed (3, 2, i))
+                for (auto& x : items)
                 {
-                    plain.append (sub (i, i + len));
-                    return i + len;
+                    settle (x);
+                    all.push_back (std::move (x.node));
                 }
 
-                const int closer = findCloser (i + len, U'~', 2);
-
-                if (closer < 0)
-                {
-                    noteFailure (3, 2, i);
-                    plain.append (sub (i, i + len));
-                    return i + len;
-                }
-
-                MdInline node;
-                node.kind = MdInline::Kind::strike;
-                node.children = Inlines (ctx, sub (i + len, closer), depth + 1, inLink).parse();
-                push (std::move (node));
-                return closer + len;
+                return merged (std::move (all));
             }
 
             void buildBrackets()
@@ -504,6 +622,15 @@ namespace openui::render
                 if (numbers.isEmpty())
                     return i;
 
+                // `[1](dest` is a link still being written, not a citation chip followed by text.
+                int lastClose = j - 1;
+
+                while (lastClose > i && at (lastClose) != U']')
+                    --lastClose;
+
+                if (at (lastClose + 1) == U'(')
+                    return i;
+
                 MdInline node;
                 node.kind = MdInline::Kind::citation;
                 node.text = fromU (trimmed (sub (i, j)));
@@ -512,49 +639,106 @@ namespace openui::render
                 return j;
             }
 
-            int autolink (int i)
+            /** Trailing punctuation and unbalanced `)` are not part of an autolink (GFM 6.9). Counts parentheses once. */
+            static size_t trimUrl (V rest, size_t end, size_t floor)
             {
-                static constexpr std::u32string_view http = U"http://", https = U"https://";
-                const auto rest = s.substr ((size_t) i);
-                const size_t scheme = rest.starts_with (https) ? https.size() : rest.starts_with (http) ? http.size() : 0;
-                const auto before = at (i - 1);
+                long open = std::count (rest.begin(), rest.begin() + (long) end, U'(');
+                long close = std::count (rest.begin(), rest.begin() + (long) end, U')');
 
-                if (scheme == 0 || rest.size() <= scheme || (i > 0 && ! isSpace (before) && before != U'(' && before != U'*' && before != U'_' && before != U'~'))
-                {
-                    plain.push_back (U'h');
-                    return i + 1;
-                }
-
-                size_t end = 0;
-
-                while (end < rest.size() && ! isSpace (rest[end]) && rest[end] != U'<')
-                    ++end;
-
-                while (end > scheme)
+                while (end > floor)
                 {
                     const auto last = rest[end - 1];
-                    const auto url = rest.substr (0, end);
-                    const bool unbalanced = last == U')' && std::count (url.begin(), url.end(), U')') > std::count (url.begin(), url.end(), U'(');
 
-                    if (last == U'?' || last == U'!' || last == U'.' || last == U',' || last == U':' || last == U';' || last == U'*'
-                        || last == U'_' || last == U'~' || last == U'\'' || last == U'"' || unbalanced)
+                    if (last == U')' && close > open)
+                    {
+                        --close;
+                        --end;
+                    }
+                    else if (last == U'?' || last == U'!' || last == U'.' || last == U',' || last == U':' || last == U';' || last == U'*'
+                             || last == U'_' || last == U'~' || last == U'\'' || last == U'"')
                         --end;
                     else
                         break;
                 }
 
-                if (end <= scheme)
-                {
-                    plain.push_back (U'h');
-                    return i + 1;
-                }
+                return end;
+            }
 
+            void pushLink (V text, const juce::String& href)
+            {
                 MdInline node;
                 node.kind = MdInline::Kind::link;
-                node.href = fromU (rest.substr (0, end));
-                node.children.push_back (textNode (rest.substr (0, end)));
+                node.href = href;
+                node.children.push_back (textNode (text));
                 push (std::move (node));
-                return i + (int) end;
+            }
+
+            /** `http(s)://...`, `www....` or an email address at `i`, when it starts at a boundary and is whole enough to link. */
+            bool autolink (int i, int& next)
+            {
+                const auto before = at (i - 1);
+                const auto rest = s.substr ((size_t) i);
+                const bool boundary = i == 0 || isSpace (before) || before == U'(' || before == U'*' || before == U'_' || before == U'~';
+
+                if (boundary)
+                {
+                    static constexpr std::u32string_view http = U"http://", https = U"https://", www = U"www.";
+                    const size_t scheme = rest.starts_with (https) ? https.size() : rest.starts_with (http) ? http.size() : 0;
+                    const bool isWww = scheme == 0 && rest.starts_with (www);
+                    const size_t prefix = scheme != 0 ? scheme : isWww ? www.size() : 0;
+
+                    if (prefix != 0 && rest.size() > prefix)
+                    {
+                        size_t end = 0;
+
+                        while (end < rest.size() && ! isSpace (rest[end]) && rest[end] != U'<')
+                            ++end;
+
+                        end = trimUrl (rest, end, prefix);
+
+                        if (end > prefix)
+                        {
+                            const auto text = rest.substr (0, end);
+                            pushLink (text, (isWww ? juce::String ("http://") : juce::String()) + fromU (text));
+                            next = i + (int) end;
+                            return true;
+                        }
+                    }
+                }
+
+                // An email: a local part that starts here (the previous character is not part of one), `@`, a dotted domain.
+                if (! isLocalChar (before) && before != U'/')
+                {
+                    size_t local = 0;
+
+                    while (local < rest.size() && isLocalChar (rest[local]))
+                        ++local;
+
+                    if (local > 0 && local < rest.size() && rest[local] == U'@')
+                    {
+                        size_t end = local + 1;
+
+                        while (end < rest.size() && (isAlnum (rest[end]) || rest[end] == U'.' || rest[end] == U'-' || rest[end] == U'_'))
+                            ++end;
+
+                        while (end > local + 1 && rest[end - 1] == U'.')
+                            --end;
+
+                        const auto domain = rest.substr (local + 1, end - local - 1);
+                        const bool ok = ! domain.empty() && domain.front() != U'.' && domain.find (U'.') != V::npos
+                                        && domain.back() != U'-' && domain.back() != U'_' && domain.find (U"..") == V::npos;
+
+                        if (ok)
+                        {
+                            const auto text = rest.substr (0, end);
+                            pushLink (text, "mailto:" + fromU (text));
+                            next = i + (int) end;
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
             }
 
             int math (int i)

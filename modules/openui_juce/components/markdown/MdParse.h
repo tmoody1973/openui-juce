@@ -12,7 +12,7 @@
 // a link with no `)`, an unclosed emphasis or code span, an unclosed `$$`. It then becomes the construct when the closing
 // character arrives. Behaviour per profile: docs/plans/research/m5-reference-behaviour.md sections 14 and 14.1.
 
-namespace openui::render
+namespace openui::render::markdown
 {
     enum class MdProfile
     {
@@ -46,6 +46,8 @@ namespace openui::render
 
         int level = 0;
         bool ordered = false;
+        bool task = false;    // a GFM task list item (`- [ ] x`): `checked` says whether the box is ticked
+        bool checked = false;
         juce::String language, source;
         std::vector<MdInline> inlines;
         std::vector<MdBlock> children;

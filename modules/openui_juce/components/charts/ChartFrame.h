@@ -107,6 +107,9 @@ namespace openui::render::charts
         /** The y domain before nice(): by default the visible series' values (a hidden series rescales the axis, useChartData.ts:30-33),
             missing as 0, with 0 included when `includeZero` (research 0.3, utils/yDomain.ts). */
         virtual std::pair<double, double> valueExtent() const;
+        /** Whether the legend entry called `name` is hidden. For legendEntries() overrides: isHidden asks legendEntries, so
+            an override that needs the hidden state (the slice charts' percentages) must not call it. */
+        bool isHiddenName (const juce::String& name) const  { return hidden.count (name) > 0; }
         /** Drop every path, gradient, font or colour the subclass built from the theme (JIVE lesson 1). */
         virtual void dropThemeCaches() {}
 
@@ -132,6 +135,8 @@ namespace openui::render::charts
         bool cartesian = true;                 ///< false for Radar, Pie and Radial: no y axis, grid or x labels
         bool includeZero = true;               ///< the y domain includes 0 (Scatter opts out)
         bool compactInCompositeBody = false;   ///< Area, Bar and Line take compositeBodyHeight in a composite body
+        bool legendToggles = true;             ///< a legend click hides the entry; the single stacked bar only highlights (SegmentedBar.tsx:28-29)
+        bool paletteInOrder = false;           ///< colour i is chart[i % 11], not the distributed palette (SegmentedBar.tsx:65-68)
 
     private:
         struct Layout
@@ -152,6 +157,7 @@ namespace openui::render::charts
         };
 
         Layout layoutFor (int width) const;
+        int paletteSlot (int index) const;
         std::vector<XLabel> xLabelsFor (const Layout&) const;
         /** The hovered x label when its text is cut, so its tooltip shows the full text. */
         std::optional<XLabel> cutLabelHovered() const;

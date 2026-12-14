@@ -38,7 +38,7 @@ namespace openui::render::charts
         for (int i = 0; i < (int) entries.size(); ++i)
         {
             const auto swatch = frameSwatchWidth (markIsPlain (i));
-            const auto itemW = std::min (area.getWidth(), swatch + frameSwatchText + std::ceil (frameTextWidth (font, entries[(size_t) i].name)));
+            const auto itemW = std::min (area.getWidth(), swatch + frameSwatchText + std::ceil (frameTextWidth (font, frameRowText (entries[(size_t) i]))));
 
             if (x > area.getX() && x + itemW > area.getRight())
             {
@@ -144,7 +144,7 @@ namespace openui::render::charts
                 const auto swatchW = frameSwatchWidth (markIsPlain (i));
                 paintSwatch (g, r.withWidth (swatchW), i);
                 g.setColour (theme::secondaryInkOf (*this));
-                g.drawText (entries[(size_t) i].name, r.withTrimmedLeft (swatchW + frameSwatchText), juce::Justification::centredLeft, true);
+                g.drawText (frameRowText (entries[(size_t) i]), r.withTrimmedLeft (swatchW + frameSwatchText), juce::Justification::centredLeft, true);
             }
 
             if (faded)

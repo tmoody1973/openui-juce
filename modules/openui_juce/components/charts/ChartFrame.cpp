@@ -127,7 +127,9 @@ namespace openui::render::charts
         for (int i = 0; i < count; ++i)
             if (legendEntryBounds (i).toFloat().contains (p))
             {
-                toggleSeries (i);
+                if (legendToggles)
+                    toggleSeries (i);
+
                 return;
             }
     }
@@ -279,14 +281,19 @@ namespace openui::render::charts
     //==================================================================================================================
     // Series colours and marks
 
+    int ChartFrame::paletteSlot (int index) const
+    {
+        return paletteInOrder ? ((index % 11) + 11) % 11 : framePaletteSlot (index, (int) legendEntries().size());
+    }
+
     juce::Colour ChartFrame::seriesColour (int index) const
     {
-        return theme::themeOf (*this).chart[(size_t) framePaletteSlot (index, (int) legendEntries().size())];
+        return theme::themeOf (*this).chart[(size_t) paletteSlot (index)];
     }
 
     const theme::SeriesMark& ChartFrame::seriesMark (int index) const
     {
-        return theme::themeOf (*this).seriesMarks[(size_t) framePaletteSlot (index, (int) legendEntries().size())];
+        return theme::themeOf (*this).seriesMarks[(size_t) paletteSlot (index)];
     }
 
     bool ChartFrame::markIsPlain (int index) const

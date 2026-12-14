@@ -257,7 +257,8 @@ namespace openui::render::charts
         {
             double a01 = a0, a11 = a1, a00 = a0, a10 = a1, da0 = da, da1 = da;
             const double ap = spec.padAngle / 2;
-            const double rp = (ap > epsilon) ? std::sqrt (r0 * r0 + r1 * r1) : 0.0;   // padRadius is null in every port use
+            // d3-shape.mjs:173: padRadius when given (PieChart's donut passes its outer radius), else sqrt (r0 * r0 + r1 * r1)
+            const double rp = (ap > epsilon) ? (spec.padRadius > 0.0 ? spec.padRadius : std::sqrt (r0 * r0 + r1 * r1)) : 0.0;
             const double rc = std::min (std::abs (r1 - r0) / 2, spec.cornerRadius);
             double rc0 = rc, rc1 = rc;
 

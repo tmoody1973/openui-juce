@@ -31,6 +31,9 @@ namespace openui::render::charts::frameparts
         return juce::Font (juce::FontOptions().withName (juce::Font::getDefaultSansSerifFontName()).withPointHeight (16.0f));
     }
 
+    /** The row legend's text: the name, then the entry's value when it has one (DefaultLegend.tsx:124-133, a percentage or "No data"). */
+    inline juce::String frameRowText (const LegendEntry& e)  { return e.value.isEmpty() ? e.name : e.name + "  " + e.value; }
+
     inline float frameTextWidth (const juce::Font& f, const juce::String& s)  { return juce::GlyphArrangement::getStringWidth (f, s); }
 
     /** A marker as a fillable path: filled shapes, and the cross and plus as two bars. */

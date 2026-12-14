@@ -1,0 +1,4 @@
+root = Stack([title, chart, other])
+title = TextContent("Goal progress", "large-heavy")
+chart = RadialChart(["Move", "Exercise", "Stand"], [420, 30, 12])
+other = Slice("Sleep", 7)

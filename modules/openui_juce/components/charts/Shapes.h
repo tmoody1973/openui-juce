@@ -21,6 +21,7 @@ namespace openui::render::charts
     struct ArcSpec
     {
         double innerRadius = 0.0, outerRadius = 0.0, startAngle = 0.0, endAngle = 0.0, padAngle = 0.0, cornerRadius = 0.0;
+        double padRadius = 0.0;   ///< d3's padRadius; 0 is its default, null (sqrt (r0 * r0 + r1 * r1))
     };
 
     juce::Path arcPath (const ArcSpec& spec);

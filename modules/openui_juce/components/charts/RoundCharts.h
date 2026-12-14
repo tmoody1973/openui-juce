@@ -1,0 +1,217 @@
+#pragma once
+
+#include "ChartFrame.h"
+#include "Shapes.h"
+
+// RadarChart, PieChart, RadialChart, SingleStackedBarChart and Slice (Milestone 5, Track 1, task 1.5, MOO-949). Reference
+// behaviour: docs/plans/research/m5-reference-behaviour.md sections 4 (Radar), 7 (Pie), 8 (Radial), 9 (SingleStackedBar) and
+// 10 (Slice), checked against the source under @openuidev/react-ui/src/components/Charts; rulings R-C19 and after in
+// docs/plans/m5-rulings-charts.md. None of them has axes, so all four set `cartesian` false: the chart area is the base's
+// chart rectangle (the plot it hands to paintPlot with its top 10 px put back).
+namespace openui::render::charts
+{
+    /** What the polar charts share with the single bar: one row per slice (a label and a value), the stacked or row legend
+        text and the one-row tooltip. The rows come from `labels` and `values`, or, when `values` is empty, from Slice elements
+        in `labels` (the library schema types `labels` as strings, so that form only arrives from a host that skips the check). */
+    struct SliceRow
+    {
+        juce::String label;
+        std::optional<double> raw;   ///< none: no data (a Slice whose value is not a number)
+        double value = 0.0;          ///< raw, or 0
+    };
+
+    class SliceFrame : public ChartFrame
+    {
+    public:
+        /** The rows as drawn: largest first for the pie and the radial chart (utils/polarUtils.ts sortByValueDescending, stable),
+            as written for the single bar. */
+        const std::vector<SliceRow>& slices() const noexcept  { return rows; }
+        /** The entries the legend has not hidden, in drawn order. */
+        std::vector<int> visibleSlices() const;
+        /** The sum of the visible entries' values, a missing one excluded: what percentages are taken of (R-C19). */
+        double visibleTotal() const;
+        /** The legend's right-hand text for `entry`: "No data", or its share of visibleTotal to one decimal ("0.0%" when the
+            total is 0), as shared/core/StackedLegend formatStackedValue does. */
+        juce::String legendValue (int entry) const;
+
+        void update (const ComponentProps&, const RenderContext&) override;
+
+    protected:
+        explicit SliceFrame (bool sortDescending);
+
+        std::vector<LegendEntry> legendEntries() const override;
+        std::vector<TooltipItem> tooltipItems (HoverTarget) const override;
+        juce::String tooltipTitle (HoverTarget) const override;
+
+        /** The chart's own rectangle (the base trims its top 10 px for a cartesian plot). */
+        static juce::Rectangle<float> chartRectOf (juce::Rectangle<float> plot)  { return plot.withTop (plot.getY() - 10.0f); }
+
+    private:
+        void readRows (const juce::var& labels, const juce::var& values);
+
+        const bool sorted;
+        std::vector<SliceRow> rows;
+    };
+
+    //==================================================================================================================
+    class PieChart final : public SliceFrame
+    {
+    public:
+        static constexpr float outerShare = 0.45f;        // PieChart.tsx:97, of the chart size
+        static constexpr float donutBandInner = 0.9f;     // DONUT_BAND_INNER, PieChart.tsx:23: the band starts here, of the outer radius
+        static constexpr float donutHole = 0.28f;         // DONUT_HOLE, PieChart.tsx:25: of the band's inner radius
+        static constexpr double donutPadDegrees = 0.5;    // DONUT_PADDING_ANGLE, PieChart.tsx:27
+        static constexpr float hoverLift = 8.0f;          // PIE_HOVER_OFFSET, PieSlices.tsx:12
+        static constexpr float dimmedOpacity = 0.4f;      // polarUtils.ts getSliceStyle
+
+        PieChart();
+
+        struct Geometry
+        {
+            juce::Point<float> centre;
+            float size = 0.0f, outer = 0.0f, inner = 0.0f, hole = 0.0f;
+        };
+
+        bool isDonut() const noexcept          { return donut; }
+        bool isSemiCircular() const noexcept   { return semi; }
+        /** The chart's size and radii as the next paint draws them, in component coordinates. */
+        Geometry geometry() const;
+        /** The wedge of entry `entry` before any hover lift: empty when the entry is hidden. */
+        juce::Path slicePath (int entry) const;
+        /** The donut's track under the wedge (hole to the band's inner radius); empty for a pie. */
+        juce::Path trackPath (int entry) const;
+        /** What the pointer hits: the wedge, or for a donut the whole slice from the hole out. */
+        juce::Path hitPath (int entry) const;
+        /** How far the wedge is lifted now: 8 px along its bisector when it is the hovered one, else none. */
+        juce::Point<float> liftOf (int entry) const;
+        float opacityOf (int entry) const;   ///< 1, or 0.4 for every slice but the hovered one while one is hovered
+
+        void update (const ComponentProps&, const RenderContext&) override;
+
+    protected:
+        void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) override;
+        HoverTarget targetAt (juce::Point<float>, juce::Rectangle<float> plot) const override;
+
+    private:
+        struct Wedge { int entry = -1; ArcSpec band, track, hit; };
+
+        Geometry geometryIn (juce::Rectangle<float> chart) const;
+        std::vector<Wedge> wedgesFor (const Geometry&) const;
+        juce::Path pathAt (const ArcSpec&, const Geometry&) const;
+
+        bool donut = false, semi = false;
+    };
+
+    //==================================================================================================================
+    class RadialChart final : public SliceFrame
+    {
+    public:
+        static constexpr float maxShare = 0.45f;       // RadialChart.tsx:86, of the chart size
+        static constexpr float minShare = 0.25f;       // RadialChart.tsx:87, of the max radius
+        static constexpr float barGap = 2.0f;          // BAR_GAP, RadialChart.tsx:19
+        static constexpr float cornerRadius = 10.0f;   // RadialChart.tsx:51
+        static constexpr float dimmedOpacity = 0.4f;
+
+        RadialChart();
+
+        struct Geometry
+        {
+            juce::Point<float> centre;
+            float size = 0.0f, maxRadius = 0.0f, minRadius = 0.0f, thickness = 0.0f;
+        };
+
+        Geometry geometry() const;
+        /** The bar of entry `entry` (an arc from 12 o'clock, clockwise, value / the largest visible value of a turn): empty for a hidden entry. */
+        juce::Path barPath (int entry) const;
+        float opacityOf (int entry) const;
+
+    protected:
+        void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) override;
+        HoverTarget targetAt (juce::Point<float>, juce::Rectangle<float> plot) const override;
+
+    private:
+        Geometry geometryIn (juce::Rectangle<float> chart) const;
+        juce::Path barIn (int entry, const Geometry&) const;
+    };
+
+    //==================================================================================================================
+    class SingleStackedBarChart final : public SliceFrame
+    {
+    public:
+        static constexpr float trackHeight = 20.0f;      // segmentedBar.scss, brief
+        static constexpr float minSegmentWidth = 2.0f;
+        static constexpr float dimmedOpacity = 0.5f;     // SegmentedBar.tsx:195
+
+        SingleStackedBarChart();
+
+        /** The bar's track: the full width, 20 px tall. */
+        juce::Rectangle<float> trackBounds() const;
+        /** Segment `entry`'s rectangle: its share of the total of the track's width, at least 2 px; empty for no data. */
+        juce::Rectangle<float> segmentBounds (int entry) const;
+        float opacityOf (int entry) const;   ///< 1, or 0.5 for every segment but the hovered one while one is hovered
+        /** "{value}" then "{percentage}%" as the tooltip's Value and Percentage rows read. */
+        juce::String percentageText (int entry) const;
+
+    protected:
+        void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) override;
+        HoverTarget targetAt (juce::Point<float>, juce::Rectangle<float> plot) const override;
+        std::vector<TooltipItem> tooltipItems (HoverTarget) const override;
+    };
+
+    //==================================================================================================================
+    class RadarChart final : public ChartFrame
+    {
+    public:
+        static constexpr float maxShare = 0.35f;       // useRadarChartOrchestrator.ts:91, of the chart size
+        static constexpr int rings = 5;                // gridLevels, RadarChart.tsx
+        static constexpr float minBudget = 12.0f;      // MIN_RADAR_LABEL_BUDGET: a label with less room is not drawn
+        static constexpr float edgeMargin = 4.0f;      // EDGE_MARGIN
+        static constexpr float strokeWidth = 2.0f;
+        static constexpr float dotRadius = 4.0f;       // dotRadius default: a lone present vertex
+        static constexpr float activeDotRadius = 4.0f, activeDotInnerRadius = 2.0f;
+
+        RadarChart();
+
+        float chartSize() const;                       ///< max (150, min (500, width, chart height))
+        juce::Point<float> centre() const;
+        float maxRadius() const;                       ///< 0.35 of the size
+        double maxValue() const;                       ///< the largest visible value, 0 when none is above 0 (the scale then runs over 1)
+        std::vector<float> ringRadii() const;          ///< (i + 1) / 5 of maxRadius
+        /** 2 pi i / n minus a quarter turn: axis 0 points up, then clockwise. */
+        static double axisAngle (int axis, int axes);
+        /** Series `series`' vertex on axis `axis`, in component coordinates; none for a missing value or a hidden series. */
+        std::optional<juce::Point<float>> vertex (int series, int axis) const;
+        /** The runs a series is drawn in: every axis as one closed run when none is missing, else the runs of present vertices,
+            each starting just after a missing axis (polarUtils.ts radarPresentRuns). Entries are axis numbers. */
+        std::vector<std::vector<int>> runsOf (int series) const;
+        /** The padding between the outer ring and a label: min (16, max (6, 0.15 size - 15)). */
+        float labelPadding() const;
+        /** The lines axis `axis`' label is drawn in; empty when the room beside it is under 12 px (the label is hidden). */
+        juce::StringArray labelLines (int axis) const;
+        /** The room beside the label of axis `axis`, along its alignment (radarLabelLayout.ts:85-96). */
+        float labelBudget (int axis) const;
+
+        void update (const ComponentProps&, const RenderContext&) override;
+        void setSlotChildren (const juce::String&, const std::vector<juce::Component*>&) override;
+
+    protected:
+        void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) override;
+        HoverTarget targetAt (juce::Point<float>, juce::Rectangle<float> plot) const override;
+        std::vector<TooltipItem> tooltipItems (HoverTarget) const override;
+
+    private:
+        struct Anchor { float x = 0, y = 0; int hAlign = 0, vAlign = 0, maxLines = 1; };   // hAlign: -1 end, 0 middle, 1 start; vAlign: -1 bottom, 0 middle, 1 top
+
+        juce::Rectangle<float> chartArea() const;
+        juce::Rectangle<float> chartAreaIn (juce::Rectangle<float> plot) const;
+        Anchor anchorFor (int axis) const;
+        std::vector<int> visibleSeries() const;
+        std::optional<juce::Point<float>> vertexIn (int series, int axis, juce::Point<float> centre, float size) const;
+        void drawActiveDot (juce::Graphics&, juce::Point<float>, int series) const;
+
+        std::vector<juce::Component::SafePointer<juce::Component>> seriesParts;
+    };
+
+    /** Registers RadarChart, PieChart, RadialChart, SingleStackedBarChart and Slice. */
+    void registerRoundCharts (ComponentRegistry&);
+}

@@ -271,3 +271,23 @@ was lost or gained" still passed. So the check still catches a changed tree; it 
 
 **Cost if wrong.** The test no longer watches JUCE-owned carets. If our code ever deleted or replaced a caret on purpose, only the
 count check would notice, and it would not notice a swap of one caret for another.
+
+## Ruling 15: the explain-device "try it" Buttons carry no action (Task 4.4, controller ruling)
+
+**Decided.** In `apps/gallery/samples/explain-device.oui` the two "try it" Buttons, "Sweep Cutoff" and "Sweep Resonance", are written
+`Button("Sweep Cutoff", null, "primary")`: the action slot is `null`. They draw and take a click like any Button, and a click does nothing.
+They do not borrow another sample's action (`@ToAssistant`, `@Set`, `@Reset`).
+
+**Why.** The tool that sweeps a control (`sweep_control`) arrives in Milestone 7. Until then there is nothing real for a click to do, and
+borrowing `@ToAssistant("Sweep Cutoff")` would send a request into a chat that does not exist in the gallery. A button that looks live but
+does nothing is a smaller lie than one that sends a request nobody answers, and the sample is a picture of the lesson screen, not the lesson.
+
+**Also decided, same task.** The sample's facts come only from the synth section of `docs/plans/m7-device-descriptions-draft.md` (the signal path,
+the "Says" and "Listen for" text, the timing note and the "under the hood" line). Nothing marked NOT IN SPEC appears as fact. It is
+not a component, so it has no snapshot baseline. Its file name starts with a lowercase letter, which the byte-ordered `file(GLOB)` sorts
+after every component sample, so it never becomes the first sample that contains a component and the 32 "borrows" lines are unchanged
+(checked: 82 of 82 in light, dark and contrast, 50 distinct pictures, same as before the sample).
+
+**Cost if wrong.** If someone later renames the file to start with a capital letter, it could sort ahead of Form, Accordion or Chips and take
+over the Buttons, Stack and TextContent baselines, and the snapshot test would fail on pixels. The M7 task that wires `sweep_control` must
+replace the two `null` actions; until then a click on them is silent.

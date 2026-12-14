@@ -35,16 +35,42 @@ namespace openui::render
         void componentMovedOrResized (bool, bool) override  { host.layoutPopover(); }
         void componentPeerChanged() override  {}
 
-        void componentVisibilityChanged() override
+        void componentVisibilityChanged() override  { dismissLater (false); }   // no longer showing: a hidden Tab, a collapsed ancestor
+
+        // The anchor's own flag cleared, or it left the tree: no peer is needed (an offscreen anchor never "shows"), so the base class's
+        // showing-transition callback above cannot see these.
+        void componentVisibilityChanged (juce::Component& c) override
         {
-            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<OverlayHost> (&host)]
+            juce::ComponentMovementWatcher::componentVisibilityChanged (c);
+
+            if (&c == getComponent() && ! c.isVisible())
+                dismissLater (true);
+        }
+
+        void componentParentHierarchyChanged (juce::Component& c) override
+        {
+            juce::ComponentMovementWatcher::componentParentHierarchyChanged (c);
+
+            if (&c == getComponent() && c.getParentComponent() == nullptr)
+                dismissLater (true);   // taken out of the tree: nothing to hang from
+        }
+
+        /** Later, because the close destroys this watcher and it must not be inside its own callback then. `byFlag`: test the anchor's own
+            state (hidden, or without a parent) rather than isShowing(). */
+        void dismissLater (bool byFlag)
+        {
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<OverlayHost> (&host), byFlag]
             {
-                if (safe != nullptr && safe->popoverAnchor != nullptr && ! safe->popoverAnchor->isShowing())
+                if (safe == nullptr || safe->popoverAnchor == nullptr)
+                    return;
+
+                const auto& a = *safe->popoverAnchor;
+
+                if (byFlag ? (! a.isVisible() || a.getParentComponent() == nullptr) : ! a.isShowing())
                     safe->dismissPopover();
             });
         }
 
-        using juce::ComponentMovementWatcher::componentVisibilityChanged;
         OverlayHost& host;
     };
 
@@ -280,28 +306,5 @@ namespace openui::render
     {
         if (&deleted == popoverAnchor.getComponent())
             dismissPopover();
-    }
-
-    void OverlayHost::componentMovedOrResized (juce::Component& moved, bool, bool)
-    {
-        if (&moved == popoverAnchor.getComponent())
-            layoutPopover();
-    }
-
-    void OverlayHost::componentVisibilityChanged (juce::Component& changed)
-    {
-        if (&changed == popoverAnchor.getComponent() && ! changed.isVisible())
-            dismissPopover();
-    }
-
-    void OverlayHost::componentParentHierarchyChanged (juce::Component& changed)
-    {
-        if (&changed != popoverAnchor.getComponent())
-            return;
-
-        if (changed.getParentComponent() == nullptr)
-            dismissPopover();   // taken out of the tree: nothing to hang from
-        else
-            layoutPopover();
     }
 }

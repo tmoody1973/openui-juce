@@ -560,14 +560,12 @@ struct CardFamilyTests : juce::UnitTest
             expect (price == nullptr && button == nullptr, "and destroys them");
         }
 
-        // Reconciler::mountValue walks an object literal in a slot only when it is a plain DynamicObject (the typeid guard). A repeated component
-        // (visit() declines it) is a DynamicObject subclass too. Mutation run (guard removed, same test): still passes, because ComponentValue,
         // Reconciler::mountValue walks a plain DynamicObject slot value (CompositeCardItem's footer) property by property. A ComponentValue is
         // also a DynamicObject and its properties ARE in the property map (ArgCheck sets them), so without the typeid guard a component that
         // visit() declined (here: "t" is already mounted as the header, a duplicate-reference) would be walked as if it were a literal and its
-        // children mounted under the footer. The value tree is built by hand: no program can reach this shape, because the footer's schema
+        // children mounted under the footer's keys. The value tree is built by hand: no program can reach this shape, because the footer's schema
         // (price: BoldText | MetricIndicatorWithStrikethrough, button: Button) rejects a Stack and drops the whole footer before the reconciler
-        // sees it; that is why the program-based version of this test could not tell the guard from its absence.
+        // sees it, so a program-based version of this test could not tell the guard from its absence.
         beginTest ("aDeclinedComponentInASlotObjectIsNotWalkedAsALiteral");
         {
             auto registry = fmRegistry();
@@ -601,10 +599,10 @@ struct CardFamilyTests : juce::UnitTest
             int under = 0;
 
             for (const auto& address : addresses)
-                if (address.startsWith ("k/footer"))
+                if (address.startsWith ("k/"))
                     ++under;
 
-            expectEquals (under, 0, "nothing mounts under the footer's keys: " + addresses.joinIntoString (", "));
+            expectEquals (under, 0, "nothing mounts under any key of the footer: " + addresses.joinIntoString (", "));
             expect (addresses.contains ("t"), "the header mounted it once");
             expectEquals (reconciler.diagnostics().size(), (size_t) 1, "one duplicate-reference for the second mention");
         }

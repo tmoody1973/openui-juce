@@ -1,5 +1,6 @@
 #include "../FormTestHarness.h"
 #include <openui_juce/components/cards/CardBlockLayout.h>
+#include <openui_juce/components/ToneLabel.h>
 
 using namespace openui;
 using namespace openui::formtest;
@@ -347,6 +348,58 @@ struct CardLookTests : juce::UnitTest
             juce::Graphics g (image);
             render::paintRestingShadow (g, juce::Rectangle<float> (20.0f, 20.0f, 40.0f, 30.0f), 4.0f, render::ShadowSize::medium, flat);
             expectEquals ((int) image.getPixelAt (40, 51).getAlpha(), 0, "shadowScale 0 flattens it");
+        }
+
+        beginTest ("contextImageVariantFollowsTheSourceNotTheDecode");
+        {
+            // contextCardBlock.tsx: `variant = backgroundImage ? "image" : bgColor`. The ink, the overlay and the Tag follow the source alone, so a
+            // picture that never answers, or fails, still gets white ink on the overlay (never a dark title beside a dark pill on a light panel).
+            for (const bool fails : { false, true })
+                for (const auto th : { theme::Theme::light, theme::Theme::dark, theme::Theme::highContrast })
+                {
+                    const auto what = juce::String (fails ? "fails" : "never answers") + " / " + theme::folderName (th) + ": ";
+                    auto release = std::make_shared<std::atomic<bool>> (false);
+                    FmHarness h;
+                    h.panel.setTheme (th);
+                    h.panel.setImageFetcher ([release, fails] (const juce::URL&) -> std::optional<juce::MemoryBlock>
+                    {
+                        while (! fails && ! release->load())
+                            juce::Thread::sleep (5);   // a server that never answers (the test lets go at the end)
+
+                        return std::nullopt;
+                    });
+                    h.load ("root = ContextCardBlock([a])\na = ContextCardItem(\"a\", \"Title\", \"Body text\", null, \"https://example.test/a.png\", \"x\")\n");
+                    fmPump (fails ? 200 : 40);
+                    auto* a = clSized (h, "a", 320);
+                    expect (a != nullptr, what + "the card is built");
+
+                    if (a != nullptr)
+                    {
+                        const auto& t = theme::tokensFor (th);
+                        std::function<void (juce::Component&)> visit = [&] (juce::Component& c)
+                        {
+                            if (auto* label = dynamic_cast<openui::render::ToneLabel*> (&c))
+                            {
+                                const auto ink = label->findColour (juce::Label::textColourId);
+
+                                if (label->getText() == "Title")
+                                    expect (clNear (ink, t.highContrast ? t.displayInk : t.displayInk.withMultipliedAlpha (0.6f)), what + "the title is display ink");
+                                else if (label->getText() == "Body text")
+                                    expect (clNear (ink, t.displayInk), what + "the body is display ink");
+                            }
+
+                            for (auto* child : c.getChildren())
+                                visit (*child);
+                        };
+                        visit (*a);
+
+                        const float overlay = t.dark ? 0.6f : 0.4f;
+                        const auto pixel = clRender (*a).getPixelAt (a->getWidth() - 20, a->getHeight() / 2);
+                        expect (clNear (pixel, t.panel.overlaidWith (t.display.withAlpha (overlay))), what + "the overlay is drawn over the panel before any picture");
+                    }
+
+                    release->store (true);
+                }
         }
 
         beginTest ("overlayFollowsThemeBrightnessNotPointerIdentity");

@@ -65,10 +65,14 @@ namespace openui::render
             to, copied from the vendored library. */
         juce::var librarySpec (const juce::String& root = "Stack") const;
 
-        /** Standard components the schemas refer to that nobody registered. A slot that lists one is still a
-            component-only slot (spec 8.4), so the Panel and Reconciler hand this to the lang layer directly.
-            It is never written into `librarySpec`, which is what gets exported as `openui-spec.json`. */
-        juce::StringArray unregisteredComponents() const;
+        /** Standard components `librarySpec` carries in `$defs` without listing them in `properties`: ones a schema refers to
+            that nobody registered. A slot that lists one is still a component-only slot (spec 8.4), so the Panel and Reconciler
+            hand this to the lang layer directly. Read off the spec it is given, so a host-supplied spec gets its own list.
+            It is never written into the spec, which is what gets exported as `openui-spec.json`. */
+        static juce::StringArray unregisteredIn (const juce::var& librarySpec);
+
+        /** `unregisteredIn (librarySpec())`. */
+        juce::StringArray unregisteredComponents() const  { return unregisteredIn (librarySpec()); }
 
         /** The definition for `name`, only when `librarySpec`'s `schema.$defs[name]` is JSON-equal
             to the schema it was registered with (same keys in the same order, same values).
@@ -85,7 +89,6 @@ namespace openui::render
         static juce::String standardDescription (const juce::String& name);
 
     private:
-        juce::var buildSpec (const juce::String& root, juce::StringArray* unregisteredOut) const;
         std::vector<ComponentDef> defs;
     };
 }

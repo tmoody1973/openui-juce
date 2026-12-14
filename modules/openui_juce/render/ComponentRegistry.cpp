@@ -307,16 +307,21 @@ namespace openui::render
         return nullptr;
     }
 
-    juce::var ComponentRegistry::librarySpec (const juce::String& root) const  { return buildSpec (root, nullptr); }
-
-    juce::StringArray ComponentRegistry::unregisteredComponents() const
+    juce::StringArray ComponentRegistry::unregisteredIn (const juce::var& librarySpec)
     {
         juce::StringArray names;
-        buildSpec ("Stack", &names);
+        const auto& schema = librarySpec["schema"];
+        const auto standardNames = registryStandardLibrary()["schema"]["properties"];
+
+        if (auto* definitions = schema["$defs"].getDynamicObject())
+            for (const auto& entry : definitions->getProperties())
+                if (! schema["properties"].hasProperty (entry.name) && standardNames.hasProperty (entry.name))
+                    names.add (entry.name.toString());
+
         return names;
     }
 
-    juce::var ComponentRegistry::buildSpec (const juce::String& root, juce::StringArray* unregisteredOut) const
+    juce::var ComponentRegistry::librarySpec (const juce::String& root) const
     {
         auto* components = new juce::DynamicObject();
         auto* properties = new juce::DynamicObject();
@@ -345,8 +350,6 @@ namespace openui::render
         refs.insert ("ActionExpression");
         const auto standardDefs = registryStandardLibrary()["schema"]["$defs"];
         std::set<juce::String> done;
-        const auto standardNames = registryStandardLibrary()["schema"]["properties"];
-        juce::StringArray unregistered;
 
         while (! refs.empty())
         {
@@ -357,10 +360,6 @@ namespace openui::render
                 continue;
 
             definitions->setProperty (name, standardDefs[juce::Identifier (name)].clone());
-
-            if (standardNames.hasProperty (name))   // a standard component nobody registered: still a component to a slot (spec 8.4)
-                unregistered.add (name);
-
             registryCollectRefs (standardDefs[juce::Identifier (name)], refs);
         }
 
@@ -371,9 +370,6 @@ namespace openui::render
         schema->setProperty ("required", juce::var (names));
         schema->setProperty ("additionalProperties", false);
         schema->setProperty ("$defs", juce::var (definitions));
-
-        if (unregisteredOut != nullptr)   // internal channel: the exported spec (R12) carries no non-standard key
-            *unregisteredOut = unregistered;
 
         auto* spec = new juce::DynamicObject();
         spec->setProperty ("root", root);

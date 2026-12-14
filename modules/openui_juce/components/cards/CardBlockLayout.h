@@ -25,6 +25,43 @@ namespace openui::render::cards
         context?}` and gives `{type, params}` with the item context merged last (it wins a clash). */
     juce::var withItemContext (const juce::var& action, const juce::var& context);
 
+    // Small readers shared by the Snippet, Overview, Context, Composite and Visual items.
+    /** A string prop of a component value, else void (the reference reads only strings: `getStringProp`). */
+    inline juce::var cardStringProp (const juce::var& component, const char* name)
+    {
+        if (const auto* c = lang::asComponent (component))
+            if (const auto v = c->getProperty (name); v.isString())
+                return v;
+
+        return {};
+    }
+
+    inline juce::var cardRawProp (const juce::var& component, const char* name)
+    {
+        if (const auto* c = lang::asComponent (component))
+            return c->getProperty (name);
+
+        return {};
+    }
+
+    inline juce::var cardFirstString (const juce::var& a, const juce::var& b)  { return a.isString() ? a : b; }
+
+    inline RenderedComponent* cardFirstLive (const std::vector<juce::Component::SafePointer<juce::Component>>& list)
+    {
+        for (const auto& m : list)
+            if (m != nullptr)
+                if (auto* r = dynamic_cast<RenderedComponent*> (m.getComponent()))
+                    return r;
+
+        return nullptr;
+    }
+
+    inline void cardSetIfSet (juce::DynamicObject& o, const char* name, const juce::var& v)
+    {
+        if (! v.isVoid())
+            o.setProperty (name, v);
+    }
+
     /** Registers the four card block components (called by registerDateMetricsCards). */
     void registerCardBlocks (ComponentRegistry&);
     void registerContextCompositeVisual (ComponentRegistry&);   // ContextCardItem/Block, CompositeCardItem/Block, VisualCardItem/Block

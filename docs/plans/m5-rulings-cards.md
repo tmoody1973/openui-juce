@@ -95,8 +95,8 @@ in one never runs the card's action. The legacy action shape is only exercised b
 
 **Decided.** `Reconciler::mountValue` now walks a plain object value (not a component) in a slot and mounts the components found in its properties, in written
 order, each at the object's address plus its key (`k0/footer/price`). Before this a slot value that was an object was ignored, so the Button and price in
-`CompositeCardItem`'s `footer: {price, button}` never rendered. The card tells price from button by the object's keys (`price` first, then `button`), so the
-price is above the button whatever order they were written in.
+`CompositeCardItem`'s `footer: {price, button}` never rendered. The card tells price from button by whether the child holds a button (not by the object's keys), so the
+price is above the button whatever order they were written in. Code order (`footerParts()`): every child that holds a `juce::Button` goes last, in written order; the rest keep their written order above it. The keys are not read.
 
 **Why.** The footer is the only object-valued slot in the library; the change is five lines and only runs when a slot holds an object.
 **Cost if wrong.** A future component whose slot is an object of components and which wants them left unmounted would have to say so. None does today.
@@ -128,8 +128,7 @@ The reference's radii (12 and 16) become `radiusLarge`, and its 10 px panel radi
   picture to 1.04 (`--clickable:hover::before`). Resting shadows: Composite `--openui-shadow-m`, Visual `--openui-shadow-s`, Snippet `--openui-shadow-s` (`snippetCardBlock.css`, `.openui-value-card--clickable`) and Overview `--openui-shadow-m` (`overviewCardBlock.css`, `.openui-overview-card--clickable`), clickable and not hovered
   (hover sets `box-shadow: none`), drawn by the block under the cards through `paintRestingShadow` (`components/RestingShadow.h`, shared with the
   charts' tracks and segments at Merge 3), with the CSS layers `0 dy blur -2px` and the light and dark alphas of `openui-defaults.css` line 1 (shadow-s
-  .02/.04 light, .06/.10 dark; shadow-m .025/.05 light, .08/.12 dark). Assumption, not confirmed on a rendered page: the first definition of each token
-  is the light set. The strength reads from the theme (`Tokens::dark` picks the set, `Tokens::shadowScale` multiplies it: 1, and 0 in high contrast),
+  .02/.04 light, .06/.10 dark; shadow-m .025/.05 light, .08/.12 dark). The light set is confirmed: the first definition of each token is the light set. The strength reads from the theme (`Tokens::dark` picks the set, `Tokens::shadowScale` multiplies it: 1, and 0 in high contrast),
   so one token flattens every shadow (Task 4.2 decides whether the faint shadows stay).
 - Blur: `Image::applyGaussianBlurEffect` swaps red and blue in a copy on macOS (measured), so the backdrop blur uses the software
   `ImageConvolutionKernel::createGaussianBlur (2)` (sigma 2, as `blur(2px)`) on a cached ARGB image of what the card paints behind the pill. The cache

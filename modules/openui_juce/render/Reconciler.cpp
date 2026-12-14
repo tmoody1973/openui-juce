@@ -257,7 +257,10 @@ namespace openui::render
     };
 
     Reconciler::Reconciler (const ComponentRegistry& r, juce::var librarySpec)
-        : registry (r), spec (std::move (librarySpec)), unregistered (r.unregisteredComponents()) {}
+        : Reconciler (r, librarySpec, ComponentRegistry::unregisteredIn (librarySpec)) {}
+
+    Reconciler::Reconciler (const ComponentRegistry& r, juce::var librarySpec, juce::StringArray unregisteredNames)
+        : registry (r), spec (std::move (librarySpec)), unregistered (std::move (unregisteredNames)) {}
 
     Reconciler::~Reconciler()
     {

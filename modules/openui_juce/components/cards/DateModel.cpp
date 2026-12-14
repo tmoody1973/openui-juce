@@ -119,6 +119,19 @@ namespace openui::render::cards
         return dmFromDays (int (juce::jlimit<juce::int64> (dmMinDays, dmMaxDays, target)));
     }
 
+    namespace { std::optional<Ymd> dmTodayOverride; }
+
+    void overrideToday (std::optional<Ymd> day)  { dmTodayOverride = day; }
+
+    Ymd todayYmd()
+    {
+        if (dmTodayOverride)
+            return moveDay (*dmTodayOverride, 0);
+
+        const auto now = juce::Time::getCurrentTime();
+        return moveDay ({ now.getYear(), now.getMonth() + 1, now.getDayOfMonth() }, 0);
+    }
+
     Ymd moveMonth (Ymd v, int months)
     {
         const auto index = juce::int64 (v.y) * 12 + (juce::jlimit (1, 12, v.m) - 1) + months;

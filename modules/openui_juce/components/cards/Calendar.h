@@ -6,6 +6,11 @@
 #include <functional>
 #include <optional>
 
+namespace openui::render
+{
+    class OverlayHost;
+}
+
 namespace openui::render::cards
 {
     /** One month of days, Sunday first, with a month and a year drop-down (1900 to 2100) and no navigation buttons: what the DatePicker
@@ -61,6 +66,11 @@ namespace openui::render::cards
         std::optional<Ymd> from, to;
         bool syncing = false;
     };
+
+    /** The one way a Calendar is opened: builds it for `range`, selects `from` and `to`, focuses `from` (or today), and shows it in `host`'s
+        popover layer under `anchor`. `onPick` hears days, `onDismiss` Escape and outside clicks. Returns the Calendar the host now owns. */
+    Calendar* openCalendarPopover (OverlayHost& host, juce::Component& anchor, bool range, std::optional<Ymd> from, std::optional<Ymd> to,
+                                   std::function<void (Ymd)> onPick, std::function<void()> onDismiss);
 
     /** Implemented by the DatePicker field, so a test can read and drive it without a mouse. */
     struct DatePickerView

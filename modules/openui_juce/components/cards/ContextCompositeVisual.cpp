@@ -212,7 +212,8 @@ namespace openui::render::cards
         void lookAndFeelChanged() override  { CardItemBase::lookAndFeelChanged(); applyInk(); }
         void parentHierarchyChanged() override  { CardItemBase::parentHierarchyChanged(); applyInk(); }
 
-        bool imageShown() const  { return picture.state() == ImPicture::State::shown; }
+        bool imageShown() const  { return picture.state() == ImPicture::State::shown; }   // the picture is decoded (drawing, the blur behind the Tag)
+        bool hasImage() const  { return bgSrc.isString(); }                                // the image variant: ink, overlay, Tag
 
     protected:
         void addContext (juce::DynamicObject& o) const override
@@ -239,12 +240,12 @@ namespace openui::render::cards
             g.setColour (clickable() || bgColor.toString() == "gray" ? t.field : t.panel);
             g.fillPath (shape);
 
-            if (imageShown())
+            if (hasImage())   // the variant follows the source, as the reference's `variant = backgroundImage ? "image" : bgColor` does: the overlay is there before the picture is
             {
                 const float overlay = t.dark ? cvCtxOverlayDark : cvCtxOverlayLight;   // --openui-overlay: 0.6 on a dark ground
-                cvPaintCover (g, t, picture, shape, box, box, overlay, overlay);
+                cvPaintCover (g, t, picture, shape, box, box, overlay, overlay);   // draws the picture only once it has decoded
 
-                if (auto* tag = firstTag())
+                if (auto* tag = firstTag(); tag != nullptr && imageShown())
                     tagBlur.paint (g, tag->getBounds(), cvTagRadius, cvStamp (picture, t, 1.0f, overlay, overlay),
                                    [&] (juce::Graphics& ig) { cvPaintCover (ig, t, picture, shape, box, box, overlay, overlay); });
             }
@@ -253,14 +254,13 @@ namespace openui::render::cards
         juce::Colour chevronColour() const override
         {
             const auto& t = theme::themeOf (*this);
-            return imageShown() ? t.displayInk : t.ink.withAlpha (0.7f);
+            return hasImage() ? t.displayInk : t.ink.withAlpha (0.7f);
         }
 
     private:
         RenderedComponent* firstTag() const
         {
-            const auto live = cvLive (tagMounted);
-            return live.empty() ? nullptr : live.front();
+            return cardFirstLive (tagMounted);
         }
 
         bool showsTop() const  { return titleRun.present || firstTag() != nullptr; }
@@ -280,10 +280,12 @@ namespace openui::render::cards
         /** White on a picture (re-derived on every look change: a fixed colour would go stale), else the theme's own inks. */
         void applyInk()
         {
-            if (imageShown())
+            if (hasImage())
             {
-                const auto ink = theme::themeOf (*this).displayInk;
-                titleRun.label.setTone (ink.withMultipliedAlpha (cvCtxTitleOnImage));   // .openui-context-card--variant-image .title-text { opacity: .6 }
+                const auto& t = theme::themeOf (*this);
+                const auto ink = t.displayInk;
+                // .openui-context-card--variant-image .title-text { opacity: .6 } is a soft look; high contrast takes the full ink
+                titleRun.label.setTone (t.highContrast ? ink : ink.withMultipliedAlpha (cvCtxTitleOnImage));
                 bodyRun.label.setTone (ink);
             }
             else

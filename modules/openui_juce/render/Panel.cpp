@@ -33,9 +33,14 @@ namespace openui::render
     }
 
     Panel::Panel (const ComponentRegistry& registry, juce::var librarySpec, lang::FunctionMap functions, lang::ToolProvider& tools)
-        : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec, registry.unregisteredComponents()), std::move (functions), tools)),
+        : Panel (registry, librarySpec, ComponentRegistry::unregisteredIn (librarySpec), std::move (functions), tools)
+    {
+    }
+
+    Panel::Panel (const ComponentRegistry& registry, juce::var librarySpec, juce::StringArray unregistered, lang::FunctionMap functions, lang::ToolProvider& tools)
+        : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec, unregistered), std::move (functions), tools)),
           servicesImpl (std::make_shared<PanelServices> (PanelServices { &overlayHost, &imageLoader })),
-          reconcilerImpl (std::make_shared<Reconciler> (registry, librarySpec)),
+          reconcilerImpl (std::make_shared<Reconciler> (registry, librarySpec, unregistered)),
           vblank (this, [this] { if (dirty) reconcileNow(); })
     {
         JUCE_ASSERT_MESSAGE_THREAD

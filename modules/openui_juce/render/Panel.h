@@ -64,6 +64,12 @@ namespace openui::render
         /** Takes the library spec from the caller (the one the program is evaluated against). */
         Panel (const ComponentRegistry&, juce::var librarySpec, lang::FunctionMap, lang::ToolProvider&);
 
+    private:
+        /** `unregistered` is worked out once, from `librarySpec`, for the lang layer and the Reconciler alike. */
+        Panel (const ComponentRegistry&, juce::var librarySpec, juce::StringArray unregistered, lang::FunctionMap, lang::ToolProvider&);
+
+    public:
+
         ~Panel() override;
 
         /** The Runtime's stream calls. `streaming` (RenderContext::streaming) is true from the first

@@ -116,8 +116,7 @@ public:
 
             expect (! isComponentOnlySlot (slot, SchemaContext::fromSchema (spec["schema"])), "without the host's list, Widget is data and the slot is mixed");
             expect (isComponentOnlySlot (slot, SchemaContext::fromSchema (spec["schema"], { "Widget" })), "with it, every branch is a component");
-            expect (! spec["schema"].hasProperty ("x-unregistered-components"), "the schema the host exports has no x- key");
-            expect (! cardSlotStandard()["schema"].hasProperty ("x-unregistered-components"));
+            // The exported spec carrying no x- key is asserted where a real export is made (RegistryTests, R12), not on this hand-built one.
 
             const auto lib = Library::fromJson (spec, { "Widget" });
             expect (lib.has_value());

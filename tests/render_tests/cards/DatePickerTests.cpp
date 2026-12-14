@@ -522,8 +522,8 @@ struct DatePickerTests : juce::UnitTest
         beginTest ("todayRingIsNeutralNotTheLiveAccent");
         {
             Calendar cal (false);
-            const auto now = juce::Time::getCurrentTime();
-            cal.setFocusDay ({ now.getYear(), now.getMonth() + 1, now.getDayOfMonth() });
+            struct PinToday { PinToday() { overrideToday (Ymd { 2026, 6, 15 }); } ~PinToday() { overrideToday (std::nullopt); } } pin;   // a fixed date: a run across midnight must not move today
+            cal.setFocusDay (todayYmd());
             cal.setSelection (std::nullopt, std::nullopt);
             expect (dpPaintedPixels (cal) > 0, "paints");
             expectEquals (dpColouredPixels (cal), 0, "the accent is for what is live or just changed (decision 008), so today's ring is grey");

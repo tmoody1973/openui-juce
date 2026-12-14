@@ -53,9 +53,6 @@ namespace openui::render
         struct Scrim;
         struct AnchorWatcher;
         void componentBeingDeleted (juce::Component&) override;
-        void componentMovedOrResized (juce::Component&, bool wasMoved, bool wasResized) override;
-        void componentVisibilityChanged (juce::Component&) override;
-        void componentParentHierarchyChanged (juce::Component&) override;
         void dismissPopover();
         void closePopover();
         void layoutPopover();

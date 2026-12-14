@@ -1,12 +1,12 @@
 #include "Calendar.h"
 #include "../../theme/Theme.h"
+#include "../../render/OverlayHost.h"
+#include "../Shared.h"
 
 namespace openui::render::cards
 {
     namespace
     {
-        int calDayKey (Ymd d)  { return d.y * 10000 + d.m * 100 + d.d; }
-
         constexpr int calCols = 7, calRows = 6, calYearBase = dateYearMin - 1;   // year combo id = year - calYearBase
 
         const char* const calMonthNames[12] = { "January", "February", "March", "April", "May", "June", "July", "August",
@@ -83,7 +83,7 @@ namespace openui::render::cards
         const auto cells = monthGrid (focus.y, focus.m);
 
         for (size_t i = 0; i < cells.size(); ++i)
-            if (cells[i] && calDayKey (*cells[i]) == calDayKey (day))
+            if (cells[i] && dayKey (*cells[i]) == dayKey (day))
                 return { gridBounds().getX() + (int) (i % calCols) * cellSize, gridBounds().getY() + (int) (i / calCols) * cellSize,
                          cellSize, cellSize };
 
@@ -165,19 +165,18 @@ namespace openui::render::cards
         g.drawRoundedRectangle (bounds, t.radiusMedium, 1.0f);
 
         g.setColour (theme::secondaryInkOf (*this));
-        g.setFont (juce::Font (juce::FontOptions (12.0f)));
+        g.setFont (textFontFor (textBodySm));
 
         for (int c = 0; c < calCols; ++c)
             g.drawText (calWeekdayLetters[c], padding + c * cellSize, padding + headerHeight + gap, cellSize, weekdayHeight,
                         juce::Justification::centred);
 
-        const auto now = juce::Time::getCurrentTime();
-        const auto today = calDayKey ({ now.getYear(), now.getMonth() + 1, now.getDayOfMonth() });
-        const auto fromKey = from ? calDayKey (*from) : 0;
-        const auto toKey = to ? calDayKey (*to) : 0;
+        const auto today = dayKey (todayYmd());
+        const auto fromKey = from ? dayKey (*from) : 0;
+        const auto toKey = to ? dayKey (*to) : 0;
         const auto hasFocus = hasKeyboardFocus (false);
         const auto cells = monthGrid (focus.y, focus.m);
-        g.setFont (juce::Font (juce::FontOptions (14.0f)));
+        g.setFont (textFontFor (textBodyDefault));
 
         for (size_t i = 0; i < cells.size(); ++i)
         {
@@ -185,7 +184,7 @@ namespace openui::render::cards
                 continue;
 
             const auto day = *cells[i];
-            const auto key = calDayKey (day);
+            const auto key = dayKey (day);
             const auto cell = cellBounds (day).toFloat().reduced (2.0f);
             const auto selected = key == fromKey || (to && key == toKey);
             const auto inside = from && to && fromKey < toKey && key > fromKey && key < toKey;
@@ -212,7 +211,7 @@ namespace openui::render::cards
                 g.drawRoundedRectangle (cell, t.radiusMedium, 1.5f);
             }
 
-            if (hasFocus && key == calDayKey (focus))
+            if (hasFocus && key == dayKey (focus))
             {
                 g.setColour (t.focus);
                 g.drawRoundedRectangle (cell.expanded (1.0f), t.radiusMedium, t.focusWidth);
@@ -221,5 +220,17 @@ namespace openui::render::cards
             g.setColour (selected ? t.onPrimary : t.ink);
             g.drawText (juce::String (day.d), cell.toNearestInt(), juce::Justification::centred);
         }
+    }
+
+    Calendar* openCalendarPopover (OverlayHost& host, juce::Component& anchor, bool range, std::optional<Ymd> from, std::optional<Ymd> to,
+                                   std::function<void (Ymd)> onPick, std::function<void()> onDismiss)
+    {
+        auto calendar = std::make_unique<Calendar> (range);
+        calendar->setSelection (from, to);
+        calendar->setFocusDay (from ? *from : todayYmd());
+        calendar->onPick = std::move (onPick);
+        auto* shown = calendar.get();
+        host.showPopover (std::move (calendar), anchor, std::move (onDismiss));
+        return shown;
     }
 }

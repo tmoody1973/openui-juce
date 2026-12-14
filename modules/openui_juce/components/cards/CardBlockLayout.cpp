@@ -178,6 +178,8 @@ namespace openui::render::cards
 
     void CardItemBase::setBlockClick (const CardBlockClick& next)
     {
+        // juce::var == on two ActionValues is true whatever they hold, so only the void-to-action and action-to-void transitions register here;
+        // a swap between two different actions leaves `clickable()` as it was, which is all interactionChanged() cares about.
         const bool actionChanged = ! (next.action == click.action);
         click = next;
 

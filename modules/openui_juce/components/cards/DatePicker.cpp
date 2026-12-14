@@ -57,13 +57,6 @@ namespace openui::render::cards
             return juce::var (object);
         }
 
-        Ymd dpToday()
-        {
-            const auto now = juce::Time::getCurrentTime();
-            return moveDay ({ now.getYear(), now.getMonth() + 1, now.getDayOfMonth() }, 0);
-        }
-
-        int dpKey (Ymd d)  { return d.y * 10000 + d.m * 100 + d.d; }
     }
 
     //==========================================================================
@@ -110,22 +103,10 @@ namespace openui::render::cards
                 return;   // no overlay host: the field still shows its value, there is just no popover
 
             const auto selection = dpSelectionOf (synced, range);
-            auto cal = std::make_unique<Calendar> (range);
-            cal->setSelection (selection.from, selection.to);
-            cal->setFocusDay (selection.from ? *selection.from : dpToday());
-            cal->onPick = [safe = juce::Component::SafePointer<DatePickerComponent> (this)] (Ymd day)
-            {
-                if (safe != nullptr)
-                    safe->picked (day);
-            };
-
-            calendarPtr = cal.get();
-            host->showPopover (std::move (cal), *this,
-                               [safe = juce::Component::SafePointer<DatePickerComponent> (this)]
-                               {
-                                   if (safe != nullptr)
-                                       safe->closed (true);   // Escape or a click outside: the focus goes back to the field
-                               });
+            const juce::Component::SafePointer<DatePickerComponent> safe (this);
+            calendarPtr = openCalendarPopover (*host, *this, range, selection.from, selection.to,
+                                               [safe] (Ymd day)  { if (safe != nullptr) safe->picked (day); },
+                                               [safe]  { if (safe != nullptr) safe->closed (true); });   // Escape or a click outside: the focus goes back to the field
 
             juce::Desktop::getInstance().addFocusChangeListener (this);
             listening = true;
@@ -175,7 +156,7 @@ namespace openui::render::cards
 
             const auto set = dpSelectionOf (synced, range).from.has_value();
             g.setColour (set ? t.ink : theme::hintInkOf (*this));
-            g.setFont (juce::Font (juce::FontOptions (14.0f)));
+            g.setFont (textFontFor (textBodyDefault));
             g.drawText (shownText(), getLocalBounds().withTrimmedLeft (dpTextPad).withTrimmedRight (dpChevronWidth), juce::Justification::centredLeft, true);
 
             // A chevron that points up while the calendar is open: the open state does not rely on colour.
@@ -266,8 +247,8 @@ namespace openui::render::cards
             {
                 if (current.from && ! current.to)
                 {
-                    from = dpKey (day) >= dpKey (*current.from) ? *current.from : day;
-                    to = dpKey (day) >= dpKey (*current.from) ? day : *current.from;
+                    from = dayKey (day) >= dayKey (*current.from) ? *current.from : day;
+                    to = dayKey (day) >= dayKey (*current.from) ? day : *current.from;
                 }
                 else
                 {

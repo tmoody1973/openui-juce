@@ -111,6 +111,7 @@ namespace openui::theme
         {
             Tokens t {};
             thShape (t);
+            t.highContrast = true;
             t.shadowScale = 0.0f;   // high contrast draws no shadows
 
             t.ground = thc (0xfff0f0f0);  t.panel = thc (0xffffffff);  t.field = thc (0xffffffff);

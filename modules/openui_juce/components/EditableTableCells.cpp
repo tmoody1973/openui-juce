@@ -314,22 +314,18 @@ namespace openui::render
                 if (host == nullptr || isOpen())
                     return;   // no overlay host: the cell stays a text cell
 
-                const auto now = juce::Time::getCurrentTime();
                 const auto day = cards::parseIsoDate (current);
-                auto calendar = std::make_unique<cards::Calendar> (false);
-                calendar->setSelection (day, std::nullopt);
-                calendar->setFocusDay (day ? *day : cards::Ymd { now.getYear(), now.getMonth() + 1, now.getDayOfMonth() });
                 const juce::Component::SafePointer<juce::Component> safe (&owner);
-                calendar->onPick = [safe, onChosen = std::move (pick)] (cards::Ymd d)  { if (safe != nullptr) onChosen (cards::formatIsoDate (d)); };
-                content = calendar.get();
-                host->showPopover (std::move (calendar), anchor, [this, safe, onDismissed = std::move (dismissed)]
-                                   {
-                                       if (safe == nullptr)
-                                           return;
+                content = cards::openCalendarPopover (*host, anchor, false, day, std::nullopt,
+                                                      [safe, onChosen = std::move (pick)] (cards::Ymd d)  { if (safe != nullptr) onChosen (cards::formatIsoDate (d)); },
+                                                      [this, safe, onDismissed = std::move (dismissed)]
+                                                      {
+                                                          if (safe == nullptr)
+                                                              return;
 
-                                       content = nullptr;
-                                       onDismissed();
-                                   });
+                                                          content = nullptr;
+                                                          onDismissed();
+                                                      });
             }
 
             /** Closes it without a `dismissed` call. */

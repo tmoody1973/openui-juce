@@ -12,42 +12,6 @@ namespace openui::render::cards
     namespace
     {
         constexpr int snippetGap = 12, overviewGap = 18, overviewTopMin = 24, overviewChevronGap = 8;
-
-        /** A string prop of a component value, else void (the reference reads only strings: `getStringProp`). */
-        juce::var cardStringProp (const juce::var& component, const char* name)
-        {
-            if (const auto* c = lang::asComponent (component))
-                if (const auto v = c->getProperty (name); v.isString())
-                    return v;
-
-            return {};
-        }
-
-        juce::var cardRawProp (const juce::var& component, const char* name)
-        {
-            if (const auto* c = lang::asComponent (component))
-                return c->getProperty (name);
-
-            return {};
-        }
-
-        juce::var cardFirstString (const juce::var& a, const juce::var& b)  { return a.isString() ? a : b; }
-
-        RenderedComponent* cardFirstLive (const std::vector<juce::Component::SafePointer<juce::Component>>& list)
-        {
-            for (const auto& m : list)
-                if (m != nullptr)
-                    if (auto* r = dynamic_cast<RenderedComponent*> (m.getComponent()))
-                        return r;
-
-            return nullptr;
-        }
-
-        void cardSetIfSet (juce::DynamicObject& o, const char* name, const juce::var& v)
-        {
-            if (! v.isVoid())
-                o.setProperty (name, v);
-        }
     }
 
     //==========================================================================

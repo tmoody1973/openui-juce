@@ -12,6 +12,9 @@ namespace openui::render::cards
         int y, m, d;
     };
 
+    /** One integer per day that sorts and compares like the date: y * 10000 + m * 100 + d. */
+    constexpr int dayKey (Ymd d)  { return d.y * 10000 + d.m * 100 + d.d; }
+
     /** The selectable window, matching the reference (Jan 1900 to Dec 2100). */
     constexpr int dateYearMin = 1900;
     constexpr int dateYearMax = 2100;
@@ -33,4 +36,9 @@ namespace openui::render::cards
     /** Keyboard moves, clamped to 1900-01-01 .. 2100-12-31. moveMonth keeps the day of month where the target month has it, else that month's last day. */
     Ymd moveDay (Ymd, int days);
     Ymd moveMonth (Ymd, int months);
+
+    /** Today from the system clock, clamped to the selectable window. The one place the clock is read: a test pins it with
+        `overrideToday` so a run across midnight cannot compare two different days; `nullopt` gives the clock back. */
+    Ymd todayYmd();
+    void overrideToday (std::optional<Ymd>);
 }

@@ -183,6 +183,7 @@ struct PopoverTests : juce::UnitTest
             r.anchor->setSize (80, 40);
             expectEquals (p->getY(), 100 + 40 + 5, "followed the resize");
             r.anchor->setVisible (false);
+            fmPump();   // the dismissal is asynchronous now: the AnchorWatcher is the only watcher of the anchor's visibility
             expect (! r.h.panel.overlay().isPopoverShowing() && r.popDismissed == 1, "hidden anchor dismisses it");
         }
 

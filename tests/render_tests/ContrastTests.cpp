@@ -188,53 +188,66 @@ struct ContrastTests : juce::UnitTest
                 if (sample.chunks.empty())
                     continue;
 
-                auto registry = fmRegistry();
-                FmTools tools;
-                render::Panel panel (registry, {}, tools);
-                panel.setImageFetcher (fmCannedImages());   // no network: a small PNG for every image URL
-                panel.setTheme (th);
-                panel.setSize (480, 3000);
-                panel.setVisible (true);
-                panel.push (sample.chunks.front());
-                panel.end();
-                panel.flushForTesting();
-
-                const auto image = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
-                std::vector<CtText> texts;
-                ctCollect (&panel, &panel, texts);
-                double lowest = 1000.0;
-                int counted = 0;
-
-                for (const auto& t : texts)
+                // Image cards are measured in both states: the picture still pending (its dark placeholder ground) and decoded.
+                for (const bool loaded : { false, true })
                 {
-                    juce::Colour ground;
-                    const auto area = panel.getLocalArea (t.owner, t.owner->getLocalBounds());
+                    if (loaded && ! sample.chunks.front().contains ("://"))
+                        continue;   // no image URL in the sample: nothing to wait for
 
-                    if (t.ownGround)   // a fill under the text, rounded at the corners: sample inside the left padding, mid height
+                    auto registry = fmRegistry();
+                    FmTools tools;
+                    render::Panel panel (registry, {}, tools);
+                    panel.setImageFetcher (fmCannedImages());   // no network: a small PNG for every image URL
+                    panel.setTheme (th);
+                    panel.setSize (480, 3000);
+                    panel.setVisible (true);
+                    panel.push (sample.chunks.front());
+                    panel.end();
+                    panel.flushForTesting();
+
+                    if (loaded)   // the canned PNG decodes off the message thread: pump until it has landed, then look again
                     {
-                        if (! image.getBounds().contains (area) || area.getWidth() < 8)
+                        fmPump (100);
+                        panel.flushForTesting();
+                    }
+
+                    const auto image = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+                    std::vector<CtText> texts;
+                    ctCollect (&panel, &panel, texts);
+                    double lowest = 1000.0;
+                    int counted = 0;
+
+                    for (const auto& t : texts)
+                    {
+                        juce::Colour ground;
+                        const auto area = panel.getLocalArea (t.owner, t.owner->getLocalBounds());
+
+                        if (t.ownGround)   // a fill under the text, rounded at the corners: sample inside the left padding, mid height
+                        {
+                            if (! image.getBounds().contains (area) || area.getWidth() < 8)
+                                continue;
+
+                            ground = image.getPixelAt (area.getX() + 4, area.getCentreY());
+                        }
+                        else if (! ctGround (image, area, ground))
+                        {
                             continue;
+                        }
 
-                        ground = image.getPixelAt (area.getX() + 4, area.getCentreY());
-                    }
-                    else if (! ctGround (image, area, ground))
-                    {
-                        continue;
+                        ++counted;
+                        const auto ratio = fmContrast (t.colour, ground);
+                        const auto floor = ctFloorFor (t, th);
+                        lowest = std::min (lowest, ratio);
+                        expect (ratio >= floor, juce::String (ctThemeName (th)) + " " + sample.title + (loaded ? " (picture loaded)" : " (picture pending)") + ": " + t.kind + " \"" + t.text.substring (0, 30) + "\" is " + juce::String (ratio, 2)
+                                                 + ":1 (needs " + juce::String (floor, 1) + ") text " + t.colour.toDisplayString (true)
+                                                 + " on " + ground.toDisplayString (false));
                     }
 
-                    ++counted;
-                    const auto ratio = fmContrast (t.colour, ground);
-                    const auto floor = ctFloorFor (t, th);
-                    lowest = std::min (lowest, ratio);
-                    expect (ratio >= floor, juce::String (ctThemeName (th)) + " " + sample.title + ": " + t.kind + " \"" + t.text.substring (0, 30) + "\" is " + juce::String (ratio, 2)
-                                             + ":1 (needs " + juce::String (floor, 1) + ") text " + t.colour.toDisplayString (true)
-                                             + " on " + ground.toDisplayString (false));
+                    measured += counted;
+                    ++samplesChecked;
+                    logMessage (juce::String ("contrast ") + ctThemeName (th) + " " + sample.title + (loaded ? " (picture loaded)" : " (picture pending)") + ": " + juce::String (counted) + " texts, lowest "
+                                + (counted > 0 ? juce::String (lowest, 2) + ":1" : juce::String ("n/a")));
                 }
-
-                measured += counted;
-                ++samplesChecked;
-                logMessage (juce::String ("contrast ") + ctThemeName (th) + " " + sample.title + ": " + juce::String (counted) + " texts, lowest "
-                            + (counted > 0 ? juce::String (lowest, 2) + ":1" : juce::String ("n/a")));
             }
 
             expect (samplesChecked > 0 && measured > 0, "the sweep measured something");

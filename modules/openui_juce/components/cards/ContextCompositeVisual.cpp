@@ -19,7 +19,7 @@ namespace openui::render::cards
         constexpr int cvVisMinHeight = 280, cvVisInset = 12, cvVisTopMin = 24, cvVisChevron = 16, cvVisPadX = 10, cvVisPadY = 8;
         constexpr float cvBlurRadius = 2.0f, cvZoom = 1.04f, cvTagRadius = 6.0f;   // blur(2px); .openui-visual-card--clickable:hover::before; a size sm Tag's corner
         constexpr int cvBlurMargin = 4;                                          // the blur reads this far past the area it is drawn in
-        constexpr float cvCtxOverlayLight = 0.4f, cvCtxOverlayDark = 0.6f, cvCtxTitleOnImage = 0.6f, cvVisChipAlpha = 0.4f, cvVisGradTop = 0.12f, cvVisGradBottom = 0.56f;
+        constexpr float cvCtxOverlayLight = 0.5f, cvCtxOverlayDark = 0.6f, cvCtxTitleOnImage = 0.6f, cvVisChipAlpha = 0.4f, cvVisGradTop = 0.12f, cvVisGradBottom = 0.56f;
 
         std::vector<RenderedComponent*> cvLive (const std::vector<juce::Component::SafePointer<juce::Component>>& list)
         {
@@ -244,7 +244,16 @@ namespace openui::render::cards
 
             if (hasImage())   // the variant follows the source, as the reference's `variant = backgroundImage ? "image" : bgColor` does: the overlay is there before the picture is
             {
-                const float overlay = t.dark ? cvCtxOverlayDark : cvCtxOverlayLight;   // --openui-overlay: 0.6 on a dark ground
+                // --openui-overlay is 0.6 on a dark ground; on a light one the reference's 0.4 leaves the 60% title at 4.09:1 over the canned test
+                // picture, so it is 0.5 here (4.53:1), a deviation recorded in m5-rulings-cards.md
+                const float overlay = t.dark ? cvCtxOverlayDark : cvCtxOverlayLight;
+
+                if (! imageShown())   // pending or failed: a dark placeholder ground, so the light ink never sits on the light panel
+                {
+                    g.setColour (t.display);
+                    g.fillPath (shape);
+                }
+
                 cvPaintCover (g, t, picture, shape, box, box, overlay, overlay);   // draws the picture only once it has decoded
 
                 if (auto* tag = firstTag(); tag != nullptr && imageShown())

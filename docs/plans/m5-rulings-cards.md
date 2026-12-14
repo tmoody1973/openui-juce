@@ -182,3 +182,28 @@ reader moves focus with `focusChangedDirectly`, so an out-of-view card it lands 
 (`grabKeyboardFocus`) also scrolls it; no component in the renderer does that today. `focusChangedDirectly` also fires when a window is re-activated and focus
 returns to the card that held it, so a card that was scrolled out of view while the window was in the background is brought back into view then. The hook is a `CardBlockView` method so a test can call it
 offscreen; `scrollIntoViewOnlyForKeyboardFocus` checks click (no scroll), direct (scroll), Tab (scroll) and null.
+
+## Ruling 15: an image ContextCard reads before and after its picture; Show All is a small primary Button (pre-merge round, MOO-951)
+
+**Decided.** Readable text outranks the exact strength of the reference overlay. (1) Until the picture has decoded, and when it fails, the image variant
+paints an opaque `display` ground (the theme's near-black, black in high contrast) under the overlay, so the light ink never sits on the light panel.
+(2) With the picture loaded, the light-theme overlay is 0.5, not the reference's 0.4. (3) `ImageGallery`'s Show All is the shared button face in the
+reference's variant and size (`ImageGallery.js` line 41: `<Button variant="primary" size="small">`; `imageGallery.css` `.openui-gallery__show-all-button`:
+absolute, bottom 5px, right 5px), and it is raised above the tiles.
+
+Deviation from `contextCardBlock.css` (`.openui-context-card--variant-image::before { background: var(--openui-overlay) }`, 0.4 light and 0.6 dark):
+
+| State | Reference | Ours | Contrast before | Contrast after |
+| --- | --- | --- | --- | --- |
+| Pending or failed, light | overlay over the light panel | `display` ground, overlay on it | title 1.73:1, body 2.39:1 | title 6.44:1, body 16.6:1 |
+| Pending or failed, high contrast | overlay over the panel | black ground | 2.85:1 (needs 7) | 21:1 |
+| Loaded, light (canned 0x3366cc picture) | overlay 0.4 | overlay 0.5 | title (60% ink) 4.09:1 | title 4.53:1, body 9.6:1 |
+| Loaded, dark | overlay 0.6 | unchanged | 5.0:1 | 5.0:1 |
+
+Show All before: a plain `TextButton` painted by the host look and covered by the last tile (children were added after it), measured 3.11:1 in light and
+3.91:1 in high contrast over the picture. After: the primary Button face, 32 px high, above the tiles, its own fill under its ink (4.5:1 and 7:1 by the
+face's own fill search).
+
+Cost: 0.5 passes by 0.03 on the canned picture only; a bright real photograph can still sit under the title at less than 4.5:1 (the reference has the
+same weakness). Tests: `Contrast` now measures every sample that has an image URL twice, picture pending and picture loaded; `CardLook`
+`contextImageVariantFollowsTheSourceNotTheDecode` pins the placeholder ground and its contrast, `overlayFollowsThemeBrightnessNotPointerIdentity` pins 0.5.

@@ -393,9 +393,9 @@ struct CardLookTests : juce::UnitTest
                         };
                         visit (*a);
 
-                        const float overlay = t.dark ? 0.6f : 0.4f;
                         const auto pixel = clRender (*a).getPixelAt (a->getWidth() - 20, a->getHeight() / 2);
-                        expect (clNear (pixel, t.panel.overlaidWith (t.display.withAlpha (overlay))), what + "the overlay is drawn over the panel before any picture");
+                        expect (clNear (pixel, t.display), what + "the placeholder ground is the theme's display colour under the overlay, not the panel");
+                        expect (fmContrast (t.displayInk, pixel) >= (t.highContrast ? 7.0 : 4.5), what + "the ink reads on the placeholder");
                     }
 
                     release->store (true);
@@ -419,8 +419,8 @@ struct CardLookTests : juce::UnitTest
                 if (a != nullptr)
                 {
                     const bool dark = tk.ground.getPerceivedBrightness() < 0.5f;
-                    expect (clNear (clRender (*a).getPixelAt (5, a->getHeight() / 2), base.overlaidWith (tk.display.withAlpha (dark ? 0.6f : 0.4f))),
-                            "the overlay is 0.6 on a dark ground and 0.4 on a light one, in every theme, chosen from the ground's brightness");
+                    expect (clNear (clRender (*a).getPixelAt (5, a->getHeight() / 2), base.overlaidWith (tk.display.withAlpha (dark ? 0.6f : 0.5f))),
+                            "the overlay is 0.6 on a dark ground and 0.5 on a light one (the reference's 0.4, raised to carry the title's 4.5:1), chosen from the ground's brightness");
                 }
             }
         }

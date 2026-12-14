@@ -697,6 +697,20 @@ namespace openui::render::markdown
         }
     }
 
+    std::vector<juce::Colour> MdLayout::textColours() const
+    {
+        std::vector<juce::Colour> out;
+
+        for (auto& p : placed)
+            for (auto& item : p.layout->items)
+                if (item.kind == layoutimpl::Item::text)
+                    for (auto& line : item.layout)
+                        for (auto* run : line.runs)
+                            out.push_back (run->colour);
+
+        return out;
+    }
+
     std::optional<juce::String> MdLayout::linkAt (juce::Point<float> p) const
     {
         for (auto& l : allLinks)

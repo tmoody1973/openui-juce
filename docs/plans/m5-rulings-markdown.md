@@ -65,3 +65,25 @@ caller passes `themeOf (*this)`, which is the light tokens.
   back is free.
 - Weight: JUCE offers regular and bold (700) only. Headings (reference 600) and strong (560) both use bold; there is no intermediate
   weight to chase in snapshots.
+
+## Ruling M6: MarkDownRenderer view (Task 2.3)
+
+**Decided.**
+- Colours come from one place. MdLayout never calls `themeOf`: every colour it bakes in (`link`, `border`, `hairline`, `display`,
+  `codePlain`, `primary`, chip and quote-bar derivations) is read from the `Tokens` and the two inks the view passes to the 3-argument
+  `setTokens`. The view resolves them in `paint()`, `lookAndFeelChanged()` and `parentHierarchyChanged()` (`themeOf (*this)`, the look's
+  `Label::textColourId`, `secondaryInkOf (*this)`), and a different tokens object or ink empties the cache. So a `Panel::setTheme` or a
+  look change rebuilds the laid-out runs, not only the next paint. No change to MdLayout was needed for the carried 2.2 note.
+  Under a host look that is not an OpenUILookAndFeel, `themeOf` answers the light tokens (its documented contract): the body and
+  secondary inks follow the host look, the structural colours (link, rules, code ground) stay the light tokens.
+- `MdLayout::textColours()` (new, read-only) lists the colour of every cached text run, so a test reads the theme switch from the
+  laid-out text. `MarkdownView` (in MdLayout.h) is the test seam, as `TableView` is for Table.
+- Variants: `clear` paints nothing and has no padding; `card` fills the `field` token and `sunk` the `ground` token, both with padding 16
+  and corner `radiusLarge` (the reference's 8 px is a CSS value; the theme owns corners). The reference's `$foreground` and `$sunk` have no
+  exact token, so these two are the nearest surfaces; cost if wrong: a fill colour change in one function.
+- Code blocks: the layout runs with `setPaintCodeBlocks (false)`. The view keeps one M4 CodeBlock child per entry of `codeBlocks()`,
+  reused by index (never recreated by a re-parse), re-fed only when its language or source changed, and put on its rectangle.
+  Extra children are destroyed when the document loses a block.
+- Links: a click (mouse up without a drag) on a link rectangle runs `Runtime::trigger (href, form, ActionValue { OpenUrl (href) })`,
+  the path a Button's OpenUrl action takes; the host sees an `open_url` event with `params.url`. The view opens nothing and does no
+  scheme check; what to open is the host's decision.

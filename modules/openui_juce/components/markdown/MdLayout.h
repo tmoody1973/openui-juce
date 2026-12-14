@@ -33,6 +33,22 @@ namespace openui::render::markdown
 
     namespace layoutimpl { struct BlockLayout; }
 
+    /** Implemented by MarkDownRenderer so a test, or the stillness check, can read and drive it without a mouse. `clickLink` runs
+        exactly what a click on that link runs (an OpenUrl action sent to the host) and is false for an index with no link.
+        `codeBlock` is the live CodeBlock child of the n-th fenced or indented block, or null. */
+    struct MarkdownView
+    {
+        virtual ~MarkdownView() = default;
+        virtual int linkCount() const = 0;
+        virtual bool clickLink (int index) = 0;
+        virtual std::vector<juce::Colour> textColours() = 0;
+        virtual int codeBlockCount() const = 0;
+        virtual juce::Component* codeBlock (int index) = 0;
+        virtual int padding() const = 0;             // 0 for "clear", 16 for "card" and "sunk"
+        virtual float cornerRadius() const = 0;      // the theme's radiusLarge for "card" and "sunk", else 0
+        virtual juce::Colour fillColour() const = 0; // transparent for "clear"
+    };
+
     /** Message thread only. A view holds one, calls setMarkdown on each re-parse, heightFor to size itself, paint from paint(),
         and dropThemeCache from lookAndFeelChanged (colours and fonts are baked into the layouts). */
     class MdLayout
@@ -73,6 +89,10 @@ namespace openui::render::markdown
 
         /** Empties the cache; the next heightFor or paint lays everything out again. */
         void dropThemeCache();
+
+        /** The colour of every text run in the cached layouts as placed (links, body, code), for a test that checks a theme switch
+            reached the laid-out text itself and not only the next paint. Empty before the first heightFor or paint. */
+        std::vector<juce::Colour> textColours() const;
 
         /** Block layouts computed so far (cache misses), and cache entries held. For tests. */
         int layoutsComputed() const noexcept   { return computed; }

@@ -1,5 +1,6 @@
 #include "Standard.h"
 #include "Shared.h"
+#include "ButtonFace.h"
 
 // Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge (Milestone 4, task 10). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 17-21 (OpenUI react-ui 0.20.3); design 6.4. The unity build lists
@@ -492,6 +493,7 @@ namespace openui::render
         public:
             ImGallery()
             {
+                showAll.setLook ({ ButtonVariant::primary, false, false, 1 });   // size small
                 showAll.setButtonText ("Show All");
                 showAll.onClick = [this] { openAt (0); };
                 addChildComponent (showAll);
@@ -537,8 +539,10 @@ namespace openui::render
                 for (size_t i = 0; i < tiles.size(); ++i)
                     tiles[i]->setBounds (rects[i]);
 
-                const auto size = showAll.getBestWidthForHeight (28);
-                showAll.setBounds (getWidth() - 5 - size, getHeight() - 5 - 28, size, 28);
+                // .openui-gallery__show-all-button: absolute, bottom 5px, right 5px; a small Button is buttonSizes[1] high and as wide as the Button makes it
+                const auto& small = buttonSizes[1];
+                const auto width = buttonPreferredWidth (1, showAll.getButtonText(), getWidth());
+                showAll.setBounds (getWidth() - 5 - width, getHeight() - 5 - small.height, width, small.height);
             }
 
             int getPreferredHeight (int width) override
@@ -599,6 +603,7 @@ namespace openui::render
                 }
 
                 showAll.setVisible (entries.size() > (size_t) imMaxTiles);
+                showAll.toFront (false);   // .openui-gallery__show-all-button is absolute, painted after the grid: above the tiles
 
                 if (before != tiles.size() || (before == 0) != entries.empty())
                 {
@@ -681,7 +686,7 @@ namespace openui::render
 
             std::vector<Entry> entries;
             std::vector<std::unique_ptr<ImTile>> tiles;
-            juce::TextButton showAll;
+            ButtonFace showAll;   // the reference's `<Button variant="primary" size="small">` (ImageGallery.js line 41), the shared button face
             ImPreview preview;
             const PanelServices* services = nullptr;   // R11 rule 5: kept until this is destroyed; its members are read at each use
             int index = 0;

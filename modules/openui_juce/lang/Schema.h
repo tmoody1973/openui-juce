@@ -12,7 +12,9 @@ namespace openui::lang
         juce::var defs;
         juce::StringArray components, actions;
 
-        static SchemaContext fromSchema (const juce::var& librarySchema);
+        /** `extraComponents`: standard components a slot may list that the schema's `properties` leaves out
+            (the host did not register them). Passed in, never read from the exported schema (R12). */
+        static SchemaContext fromSchema (const juce::var& librarySchema, const juce::StringArray& extraComponents = {});
     };
 
     /** Does `value` fit `schema`? A JSON Schema subset: type, enum, const, anyOf, $ref (#/$defs/Name),

@@ -65,6 +65,11 @@ namespace openui::lang::detail
         juce::var listItems (const CallSpec&, const PropSpec&, const Node& list, std::vector<int>& sourceIndexes);
         bool itemFits (const CallSpec&, const PropSpec&, const juce::var& item, int index, bool checkContents);
 
+        /** A list-of-lists component slot (Carousel's slides): inside an array an invalid component is left out and the
+            rest of the array stays (spec 8.4; lang-core drops the element, not the array). Each dropped element is reported
+            at `/prop/index/element`. Any other item comes back as it is. */
+        juce::var dropMisfitElements (const CallSpec&, const PropSpec&, const juce::var& item, int index);
+
         const bool ended;
         int issues = 0;        // arguments reported so far, counted even while quiet
         bool quiet = false;    // spec 3.6: while streaming, call errors wait for the end

@@ -290,13 +290,17 @@ namespace openui::lang
         }
     }
 
-    SchemaContext SchemaContext::fromSchema (const juce::var& librarySchema)
+    SchemaContext SchemaContext::fromSchema (const juce::var& librarySchema, const juce::StringArray& extraComponents)
     {
         SchemaContext ctx { librarySchema.getProperty ("$defs", juce::var()), {}, {} };
 
         if (const auto* props = librarySchema.getProperty ("properties", juce::var()).getDynamicObject())
             for (const auto& entry : props->getProperties())
                 ctx.components.add (entry.name.toString());
+
+        // A standard component that nobody registered is still a component to a slot that lists it (spec 8.4).
+        for (const auto& name : extraComponents)
+            ctx.components.addIfNotAlreadyThere (name);
 
         if (const auto* actions = librarySchema.getProperty ("actions", juce::var()).getDynamicObject())
             for (const auto& entry : actions->getProperties())

@@ -580,8 +580,8 @@ namespace openui::render::cards
 
     void CardBlockLayout::focusMovedTo (juce::Component* focus, FocusChangeType cause)
     {
-        if (cause != focusChangedByTabKey)
-            return;   // a click or a programmatic grab must not move the card out from under the pointer
+        if (cause != focusChangedByTabKey && cause != focusChangedDirectly)
+            return;   // a click must not move the card out from under the pointer; Tab and a direct move (a screen reader) do scroll
 
         const auto items = liveItems();
 

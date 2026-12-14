@@ -101,37 +101,62 @@ price is above the button whatever order they were written in.
 **Why.** The footer is the only object-valued slot in the library; the change is five lines and only runs when a slot holds an object.
 **Cost if wrong.** A future component whose slot is an object of components and which wants them left unmounted would have to say so. None does today.
 
-## Ruling 11: card clicks, images and text colours in the three families (Task 3.6)
+## Ruling 11: card looks in the three families, from the reference source (Task 3.6, fix round 1)
 
-**Decided.**
-- Context: the title is a string (own label, secondary ink, 14 px) or a Tag (mounted); the body is plain text, 16 px bold (weight 560 is JUCE Bold). No title
-  string and no Tag means no title node and no 24 px slot. `bgColor` "gray" is the card's default tint here, so it changes nothing. The card is `field` when
-  clickable and `panel` otherwise (the "highlight" and "highlight-subtle" steps), with no border, and a 16 px chevron at 0.7 opacity.
-- A background image is decoded by `ImPicture` (the Task M4 loader) but painted by the card, clipped to `radiusLarge`, under a 40% overlay of the `display`
-  token (Context) or a vertical gradient from 12% to 56% (Visual). While it is loading or after it fails the card shows its plain fill and its normal inks.
-  Text over a shown image is the `displayInk` token (white in every theme), re-derived on every look change.
-- Visual: the tag is whatever Tag the model wrote; the reference forces size `sm`, a black 40% pill and white text, and the card does not restyle a Tag it
-  does not own. The chevron sits in a 24 px `display` 40% chip. The body panel (`panel` token, `radiusMedium`, 8 px by 10 px padding) exists only with a body.
-- Composite: 12 px padding and a 1 px border (13 px), gap 12 between header, body and footer, 8 px between body children and footer children. The footer is
-  pinned to the bottom. A clickable card has the stronger (secondary ink) border instead of a chevron.
-- Radii come from `radiusLarge` (4 px), not the reference's 12 and 16; the reference's 10 px panel is `radiusMedium`.
+**Decided.** Values come from `tools/export-library/node_modules/@openuidev/react-ui/dist/layered/styles/` (minified, one line per file, so the
+selector is cited). Colours go through theme tokens: highlight-subtle is `panel`, highlight is `field`, foreground is `panel`, sunk-light is `ground`.
+The reference's radii (12 and 16) become `radiusLarge`, and its 10 px panel radius `radiusMedium`.
+
+- Context (`contextCardBlock.css`): 12 px padding, gap 18 (`space-l`), top slot minimum 24, no border, a 16 px chevron at 0.7
+  (`.openui-context-card__chevron`). Background: `--static` is highlight-subtle (`panel`); `--clickable` and `--variant-gray` are highlight (`field`),
+  and `--variant-gray` overrides `--static`, so a static card with bgColor "gray" has the stronger tint. Other bgColor variants (info, success,
+  warning, danger) are not drawn: the card keeps its default tint. With an image: overlay `--openui-overlay`, 0.4 in light and 0.6 in dark
+  (`--variant-image::before`); the title is white at 0.6 (`--variant-image .title-text`); the tag keeps the Tag the model wrote.
+- Composite (`compositeCardBlock.css`): 12 px padding plus a 1 px border, gap 12 between header, body and footer, body children 12 apart
+  (`.openui-composite-card__body { gap: space-m }`), footer children 8 apart (`space-s`), footer pinned to the bottom (`margin-top: auto`). Static
+  background is sunk-light (`ground`); clickable is foreground (`panel`) with `border-interactive` (the stronger border). No chevron.
+- Visual (`visualCardBlock.css`): min height 280, background highlight-subtle (`panel`) whether clickable or not, a 1 px border that is
+  `border-interactive` whenever the card is clickable (not only on hover), gradient 0.12 to 0.56, top row padding 12 and minimum 24, the 24 px chip at
+  black 0.4 with a 16 px chevron, bottom panel margin 12 and padding 8 by 10 (`__bottom`). The panel is `field` (foreground) so it stands out from the
+  `panel` card. The Tag is not restyled (the reference forces size sm on a black pill).
+- Not done: the Visual gradient is painted only over a decoded image (the reference always paints it, over the plain background too); Context's
+  info, success, warning and danger variants; backdrop blur; hover scale and shadows.
+
+Tests: `contextTintsAndInk`, `compositeBodyGapTintAndFooterOrder`, `visualTintAndBorder` (pixel probes against tokens).
+Earlier versions of this ruling guessed the body gap at 8, left bgColor "gray" as a no-op and used a fixed 0.4 overlay; the source says otherwise.
 
 ## Ruling 12: a Button inside a Composite card fires only its own action (Task 3.6, divergence from the reference)
 
-**Decided.** The reference fires both the Button's action and the card's. Here a Button in a card slot runs its own action and the card's does not, as for
-every other card (Ruling 9). **Why:** two actions for one click would send two messages to the assistant, one of them about a card the person was not aiming at.
-Tested through the real Button component mounted with `mountSlot` (`compositeButtonFiresOnlyItsOwnAction`): the test hit-tests with `getComponentAt`, runs the
-button's click, then gives the card the mouse-up as the deep listener would hear it (`originalComponent` the button); JUCE has no offscreen API for the whole
-dispatch. **Cost if wrong:** a prompt that relies on the card action firing after the Button would need the Button's action to say so.
+**Decided.** The reference fires both the Button's action and the card's (the card's `onClick` is on an ancestor `div` and Button does not stop
+propagation). Here a Button in a card slot runs its own action and the card's does not, as for every other card (Ruling 9). **Why:** two actions for
+one click would send two messages to the assistant, one of them about a card the person was not aiming at. In real JUCE dispatch the Button takes the
+mouse-up and the card never hears it, so this holds by dispatch itself; the `originalComponent` guard in `CardItemBase::mouseUp` is a second line of
+defence. `compositeButtonFiresOnlyItsOwnAction` mounts the real Button through `mountSlot`, hit-tests with `getComponentAt`, runs the Button's click, and
+exercises the guard with a mouse-up whose `originalComponent` is the Button (JUCE has no offscreen API for the whole dispatch). **Cost if wrong:** a
+prompt that relies on the card action firing after the Button would need the Button's action to say so.
 
-## Ruling 13: a DatePicker in a Modal in a card block (Task 3.6, Review Focus 4)
+## Ruling 13: Modal, Button and DatePicker nesting in a Composite card (Task 3.6, Review Focus 4; corrected in fix round 1)
 
-**Decided, by test `datePickerInModalInCardBlock`.** A Modal is accepted in a CompositeCardItem body by the vendored schema. A DatePicker reaches a Modal only
-through a Form and FormControl (the Modal's children list has none directly; the direct form is the R9 drop, `type-mismatch /children/0`). With the Form the
-Modal opens in the Panel's overlay host, the date field inside it opens its calendar popover in that same host above the modal, and no desktop window is
-created. A Button written directly in a Composite body is dropped by R9 (`type-mismatch /body/0`); the rest of the card renders.
+**Decided, by test.** The vendored schema (`vendor/openui-react-ui-0.20.3/library.json`, `CompositeCardItem.body`) allows Text, BoldText,
+MetricIndicatorInline, IconText, Image, AreaChart, BarChart, LineChart, ListBlock, TagBlock and EntityList. It does not allow a Modal or a Button. The brief's
+branch applies: the R9 drop. Measured:
+- `datePickerInModalInCardBlock`: a statically written Modal (and the Form and DatePicker inside it) in a Composite body gives
+  `type-mismatch CompositeCardItem /body/1`; the Modal and DatePicker do not mount, the rest of the card and the other card render, nothing crashes,
+  no desktop window is created.
+- `buttonInCompositeBodyIsDropped`: a Button in the body gives `type-mismatch CompositeCardItem /body/1`; the rest renders.
+- `datePickerDirectlyInModalIsDropped`: a DatePicker written straight in a Modal gives `type-mismatch Modal /children/0` (it must sit in a Form and
+  FormControl).
 
-## Ruling 14: a card scrolls into view only for Tab focus (Task 3.6, from the Task 3.5 review)
+An earlier version of this ruling said the schema accepts a Modal in the body. That was wrong: its test reached the Modal through a reference that
+depends on `$show`, which `ArgCheck` only kind-checks (`dependsOnRuntime` at `ArgCheck.cpp` checkArg; the item is kept unless it is written as a fixed
+wrong kind). That case is kept as `datePickerInModalThroughRuntimeReference` and proves only that such a Modal opens its overlay, with the date popover
+above it, inside a card and without a desktop window. It is a gap in run-time checking, not something the schema permits. I did not compare it with the
+reference lang-core: **open question for the controller** whether the reference also lets a run-time reference through or this is an R9 gap to close.
 
-**Decided.** `CardBlockLayout::focusMovedTo (focused, cause)` scrolls the strip only when `cause` is `focusChangedByTabKey`. A mouse click on a half-visible card
-used to scroll it from under the pointer, and the click was dropped. The hook is the `CardBlockView` method so a test can call it offscreen.
+## Ruling 14: a card scrolls into view for Tab and for a direct focus move, not for a mouse click (Task 3.6, from the Task 3.5 review; revised in fix round 1)
+
+**Decided.** `CardBlockLayout::focusMovedTo (focused, cause)` scrolls the strip when `cause` is `focusChangedByTabKey` or `focusChangedDirectly`. A mouse
+click (`focusChangedByMouseClick`) does not: a click on a half-visible card used to scroll it from under the pointer, and the click was dropped. A screen
+reader moves focus with `focusChangedDirectly`, so an out-of-view card it lands on is brought into view. Cost: a program that grabs focus on a card
+(`grabKeyboardFocus`) also scrolls it; no component in the renderer does that today. The hook is a `CardBlockView` method so a test can call it
+offscreen; `scrollIntoViewOnlyForKeyboardFocus` checks click (no scroll), direct (scroll), Tab (scroll) and null.

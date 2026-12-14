@@ -12,9 +12,9 @@ namespace openui::render::cards
     namespace
     {
         constexpr int cvCtxInset = 12, cvCtxGap = 18, cvCtxTopMin = 24, cvCtxChevron = 16, cvCtxChevronGap = 8;
-        constexpr int cvCompInset = 13, cvCompGap = 12, cvCompBodyGap = 8, cvCompFooterGap = 8;   // 12 px padding + 1 px border
+        constexpr int cvCompInset = 13, cvCompGap = 12, cvCompBodyGap = 12, cvCompFooterGap = 8;   // 12 px padding + 1 px border
         constexpr int cvVisMinHeight = 280, cvVisInset = 12, cvVisTopMin = 24, cvVisChevron = 16, cvVisPadX = 10, cvVisPadY = 8;
-        constexpr float cvCtxOverlay = 0.4f, cvVisChipAlpha = 0.4f, cvVisGradTop = 0.12f, cvVisGradBottom = 0.56f;
+        constexpr float cvCtxOverlayLight = 0.4f, cvCtxOverlayDark = 0.6f, cvCtxTitleOnImage = 0.6f, cvVisChipAlpha = 0.4f, cvVisGradTop = 0.12f, cvVisGradBottom = 0.56f;
 
         std::vector<RenderedComponent*> cvLive (const std::vector<juce::Component::SafePointer<juce::Component>>& list)
         {
@@ -179,11 +179,15 @@ namespace openui::render::cards
             const auto box = getLocalBounds().toFloat();
             juce::Path shape;
             shape.addRoundedRectangle (box, t.radiusLarge);
-            g.setColour (clickable() ? t.field : t.panel);   // the subtle highlight; clickable is the stronger one
+            // highlight-subtle when static; highlight when clickable or bgColor "gray" (--variant-gray overrides --static)
+            g.setColour (clickable() || bgColor.toString() == "gray" ? t.field : t.panel);
             g.fillPath (shape);
 
             if (imageShown())
-                cvPaintCover (g, t, picture, shape, box, cvCtxOverlay, cvCtxOverlay);
+            {
+                const float overlay = &t == &theme::tokensFor (theme::Theme::dark) ? cvCtxOverlayDark : cvCtxOverlayLight;   // --openui-overlay
+                cvPaintCover (g, t, picture, shape, box, overlay, overlay);
+            }
         }
 
         juce::Colour chevronColour() const override
@@ -219,7 +223,7 @@ namespace openui::render::cards
             if (imageShown())
             {
                 const auto ink = theme::themeOf (*this).displayInk;
-                titleRun.label.setTone (ink);
+                titleRun.label.setTone (ink.withMultipliedAlpha (cvCtxTitleOnImage));   // .openui-context-card--variant-image .title-text { opacity: .6 }
                 bodyRun.label.setTone (ink);
             }
             else
@@ -249,8 +253,7 @@ namespace openui::render::cards
             headerAlt = cvStr (cardStringProp (header, "alt"));
             titleVar = headerTitle.isString() ? headerTitle : headerAlt;
             bodyCount = p.props["body"].getArray() != nullptr ? p.props["body"].getArray()->size() : 0;
-            footer = p.props["footer"];
-            const auto* footerObject = footer.getDynamicObject();
+            const auto* footerObject = p.props["footer"].getDynamicObject();
             footerPrice = footerObject != nullptr ? cvStr (cardRawProp (footerObject->getProperty ("price"), "value")) : juce::var();
             footerButton = footerObject != nullptr ? cvStr (cardRawProp (footerObject->getProperty ("button"), "label")) : juce::var();
             resized();
@@ -319,7 +322,7 @@ namespace openui::render::cards
         void paintBackground (juce::Graphics& g, const theme::Tokens& t) override
         {
             const auto box = getLocalBounds().toFloat().reduced (0.5f);
-            g.setColour (t.panel);
+            g.setColour (clickable() ? t.panel : t.ground);   // foreground when clickable, sunk-light when static
             g.fillRoundedRectangle (box, t.radiusLarge);
             g.setColour (clickable() ? theme::secondaryInkOf (*this) : t.border);   // a clickable card has the stronger border
             g.drawRoundedRectangle (box, t.radiusLarge, 1.0f);
@@ -329,27 +332,33 @@ namespace openui::render::cards
         int headerHeight (int width) const  { return cvStackHeight (cvLive (headerMounted), width, 0); }
         int footerHeight (int width) const  { return cvStackHeight (footerParts(), width, cvCompFooterGap); }
 
-        /** The footer's components, the price above the button: the object's keys say which mounted child is which. */
+        static bool cvHasButton (const juce::Component& c)
+        {
+            if (dynamic_cast<const juce::Button*> (&c) != nullptr)
+                return true;
+
+            for (auto* child : c.getChildren())
+                if (cvHasButton (*child))
+                    return true;
+
+            return false;
+        }
+
+        /** The footer's components, the price above the button. A mounted child is the button when it holds a juce::Button, so a child the
+            reconciler refused (a duplicate reference) cannot shift the others into the wrong place. */
         std::vector<RenderedComponent*> footerParts() const
         {
-            const auto live = cvLive (footerMounted);
-            std::vector<RenderedComponent*> price, button;
+            std::vector<RenderedComponent*> parts, buttons;
 
-            if (const auto* object = footer.getDynamicObject())
-            {
-                size_t next = 0;
+            for (auto* c : cvLive (footerMounted))
+                (cvHasButton (*c) ? buttons : parts).push_back (c);
 
-                for (const auto& property : object->getProperties())
-                    if (lang::asComponent (property.value) != nullptr && next < live.size())
-                        (property.name.toString() == "button" ? button : price).push_back (live[next++]);
-            }
-
-            price.insert (price.end(), button.begin(), button.end());
-            return price;
+            parts.insert (parts.end(), buttons.begin(), buttons.end());
+            return parts;
         }
 
         std::vector<juce::Component::SafePointer<juce::Component>> headerMounted, bodyMounted, footerMounted;
-        juce::var headerTitle, headerSubtitle, headerAlt, footer, footerPrice, footerButton;
+        juce::var headerTitle, headerSubtitle, headerAlt, footerPrice, footerButton;
         int bodyCount = 0;
     };
 
@@ -434,18 +443,18 @@ namespace openui::render::cards
             const auto box = getLocalBounds().toFloat();
             juce::Path shape;
             shape.addRoundedRectangle (box, t.radiusLarge);
-            g.setColour (clickable() ? t.panel : t.ground);
+            g.setColour (t.panel);   // highlight-subtle, clickable or not
             g.fillPath (shape);
 
             if (picture.state() == ImPicture::State::shown)
                 cvPaintCover (g, t, picture, shape, box, cvVisGradTop, cvVisGradBottom);
 
-            g.setColour (clickable() && isHovered() ? theme::secondaryInkOf (*this) : t.border);
+            g.setColour (clickable() ? theme::secondaryInkOf (*this) : t.border);   // border-interactive whenever clickable
             g.drawRoundedRectangle (box.reduced (0.5f), t.radiusLarge, 1.0f);
 
             if (! panel.isEmpty())   // rendered only when there is a body
             {
-                g.setColour (t.panel);
+                g.setColour (t.field);   // the reference's foreground, one step above the card
                 g.fillRoundedRectangle (panel.toFloat(), t.radiusMedium);
                 g.setColour (t.border);
                 g.drawRoundedRectangle (panel.toFloat().reduced (0.5f), t.radiusMedium, 1.0f);

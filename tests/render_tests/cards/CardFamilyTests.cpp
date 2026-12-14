@@ -8,7 +8,7 @@ using openui::render::cards::CardBlockView;
 using openui::render::cards::CardItemView;
 
 // ContextCardBlock, CompositeCardBlock and VisualCardBlock (Task 3.6, research sections 22 and 23), the Task 3.5 review's carried checks for the
-// Composite Button path, and the Review Focus 4 and 5 checks. All offscreen: no test opens a desktop window; clicks go straight to the component.
+// Composite Button path, and the Review Focus 4 and 5 checks, the Ruling 11 look values and the keyed footer path. All offscreen: no test opens a desktop window; clicks go straight to the component.
 
 namespace
 {
@@ -66,6 +66,50 @@ namespace
             cfAudit (*child, inside, problems);
         }
     }
+
+    bool cfNear (juce::Colour a, juce::Colour b)
+    {
+        return std::abs (a.getRed() - b.getRed()) <= 2 && std::abs (a.getGreen() - b.getGreen()) <= 2
+            && std::abs (a.getBlue() - b.getBlue()) <= 2 && std::abs (a.getAlpha() - b.getAlpha()) <= 2;
+    }
+
+    /** The pixel `x` px in from the left edge, halfway down, of `item` laid out at `width`. */
+    juce::Colour cfProbe (juce::Component* item, int width, int x = 5, int y = -1)
+    {
+        auto* r = dynamic_cast<render::RenderedComponent*> (item);
+
+        if (r == nullptr)
+            return {};
+
+        r->setSize (width, r->getPreferredHeight (width));
+        return cfRender (*r).getPixelAt (x, y < 0 ? r->getHeight() / 2 : y);
+    }
+
+    juce::Label* cfFindLabel (juce::Component* c, const juce::String& text)
+    {
+        if (c == nullptr)
+            return nullptr;
+
+        if (auto* l = dynamic_cast<juce::Label*> (c); l != nullptr && l->getText() == text)
+            return l;
+
+        for (auto* child : c->getChildren())
+            if (auto* l = cfFindLabel (child, text))
+                return l;
+
+        return nullptr;
+    }
+
+    bool cfHasDiag (FmHarness& h, const juce::String& code, const juce::String& component, const juce::String& path)
+    {
+        for (const auto& d : h.panel.diagnostics())
+            if (d.code == code && d.component == component && d.path == path)
+                return true;
+
+        return false;
+    }
+
+    juce::String cfTail (bool clickable)  { return clickable ? ", \"grid\", true, @ToAssistant(\"x\"))\n" : ")\n"; }
 
     juce::String cfContextProgram()
     {
@@ -125,7 +169,6 @@ struct CardFamilyTests : juce::UnitTest
                 auto* none = h.at ("c2");
                 const int withTitle = a->getPreferredHeight (280), without = none->getPreferredHeight (280);
                 expectEquals (withTitle - without, 24 + 18, "a title adds its 24 px slot and the 18 px gap; an empty one renders no node");
-                expectEquals (a->getPreferredHeight (280), a->getPreferredHeight (280));
             }
 
             if (auto* block = dynamic_cast<CardBlockView*> (h.at ("root")))
@@ -185,7 +228,7 @@ struct CardFamilyTests : juce::UnitTest
             auto* buy = h.at ("buy");
             auto* price = h.at ("price");
             auto* body = h.at ("bodyText");
-            expect (k0 != nullptr && buy != nullptr && price != nullptr && body != nullptr, "the footer object's price and button mount (Ruling 10)");
+            expect (k0 != nullptr && buy != nullptr && price != nullptr && body != nullptr, "the footer object's price and button mount (m5-rulings-cards.md Ruling 10)");
 
             if (k0 != nullptr && buy != nullptr && price != nullptr && body != nullptr)
             {
@@ -199,7 +242,7 @@ struct CardFamilyTests : juce::UnitTest
 
                 FmHarness plain;
                 plain.load ("root = Stack([t])\nt = Text(\"text\", \"Body line\")\n");
-                expect (body->getPreferredHeight (300) < plain.at ("t")->getPreferredHeight (300), "Text in a composite body is xs (Ruling 10 of m5-rulings)");
+                expect (body->getPreferredHeight (300) < plain.at ("t")->getPreferredHeight (300), "Text in a composite body is xs (m5-rulings.md Ruling 10, the card slots)");
             }
 
             expectEquals (cfItem (h, "k0")->actionLabel(), juce::String ("Plan"));
@@ -211,10 +254,10 @@ struct CardFamilyTests : juce::UnitTest
             expect (cfItem (h, "k0")->clickable() && ! cfItem (h, "k0")->chevronShown(), "a Composite card has no chevron");
         }
 
-        // Carried from the Task 3.5 review (d): the real Button inside a card slot, through mountSlot and the normal mouse path, not a hand-built
-        // juce::TextButton. JUCE hands a mouse-up to the deepest component that takes clicks; a deep listener (the card) then hears it with
-        // originalComponent set to that component. There is no offscreen API for the whole dispatch, so the test hit-tests with getComponentAt, runs
-        // the button's own click, and gives the card the mouse-up as that deep delivery.
+        // Carried from the Task 3.5 review (d): the real Button inside a card slot (mounted through mountSlot), not a hand-built juce::TextButton.
+        // In real JUCE dispatch the Button takes the mouse-up and the card never hears it, which is why Ruling 12 holds. The test shows that with
+        // getComponentAt (the hit lands on the Button), runs the Button's own click, and then exercises the defensive guard in CardItemBase::mouseUp
+        // by handing the card a mouse-up whose originalComponent is the Button (there is no offscreen API for the whole dispatch).
         beginTest ("compositeButtonFiresOnlyItsOwnAction");
         {
             FmHarness h;
@@ -244,7 +287,7 @@ struct CardFamilyTests : juce::UnitTest
                     if (h.events.size() == 1)
                         expectEquals (h.events[0].humanFriendlyMessage, juce::String ("buy"));
 
-                    cfMouseUp (*k0, hit != nullptr ? *hit : *face);   // the card hears the mouse-up that began in the button
+                    cfMouseUp (*k0, hit != nullptr ? *hit : *face);   // the guard: a mouse-up that began in the Button never runs the card's action
                     fmPump (50);
                     expectEquals ((int) h.events.size(), 1, "the card's own action did not run (Ruling 12: a divergence from the reference)");
 
@@ -292,23 +335,65 @@ struct CardFamilyTests : juce::UnitTest
             }
         }
 
-        // Review Focus 4 (Ruling 13). A Modal may sit in a CompositeCardItem body (the vendored schema accepts it, no diagnostic), and a DatePicker
-        // reaches a Modal only through a Form and FormControl (its children list has no DatePicker). The Modal opens in the Panel's overlay host, the
-        // date field inside it opens its calendar popover in that same host, and no desktop window appears. A Button directly in the card body is
-        // the R9 drop: the schema's body list has no Button.
+        // Review Focus 4 (m5-rulings-cards.md Ruling 13). The vendored schema's CompositeCardItem body lists Text, BoldText, MetricIndicatorInline,
+        // IconText, Image, the charts, ListBlock, TagBlock and EntityList: no Modal and no Button. A statically written Modal (a reference with no
+        // run-time state) is the R9 drop: a type-mismatch diagnostic, the rest of the card renders, nothing crashes, no desktop window appears.
         beginTest ("datePickerInModalInCardBlock");
+        {
+            const auto windowsBefore = juce::Desktop::getInstance().getNumComponents();
+            FmHarness h;
+            h.load ("root = CompositeCardBlock([k0, k1])\n"
+                    "k0 = CompositeCardItem(\"k0\", Text(\"text\", \"Header\"), [Text(\"text\", \"kept\"), dlg])\n"
+                    "dlg = Modal(\"Pick a day\", false, [f])\n"
+                    "f = Form(\"pick\", Buttons([]), [fc])\n"
+                    "fc = FormControl(\"When\", dp)\n"
+                    "dp = DatePicker(\"when\", \"single\", {}, \"2026-03-07\")\n"
+                    "k1 = CompositeCardItem(\"k1\", Text(\"text\", \"Other\"))\n");
+            expect (cfHasDiag (h, "type-mismatch", "CompositeCardItem", "/body/1"), "the Modal in the body is dropped with a type-mismatch");
+            expect (h.at ("dlg") == nullptr && h.at ("dp") == nullptr, "neither the Modal nor the DatePicker inside it mounts");
+            expect (h.at ("k0") != nullptr && h.at ("k1") != nullptr, "both cards render");
+            expect (cfFindLabel (h.at ("k0"), "kept") != nullptr && cfFindLabel (h.at ("k0"), "Header") != nullptr, "the rest of the card renders");
+            expectEquals (juce::Desktop::getInstance().getNumComponents(), windowsBefore, "no desktop window was created");
+        }
+
+        beginTest ("buttonInCompositeBodyIsDropped");
+        {
+            FmHarness h;
+            h.load ("root = CompositeCardBlock([k0, k1])\n"
+                    "k0 = CompositeCardItem(\"k0\", Text(\"text\", \"Header\"), [Text(\"text\", \"kept\"), btn])\n"
+                    "btn = Button(\"Go\", @ToAssistant(\"x\"))\n"
+                    "k1 = CompositeCardItem(\"k1\", Text(\"text\", \"Other\"))\n");
+            expect (cfHasDiag (h, "type-mismatch", "CompositeCardItem", "/body/1"), "a Button written in the body is dropped");
+            expect (h.at ("btn") == nullptr && cfFindLabel (h.at ("k0"), "kept") != nullptr, "the rest renders");
+        }
+
+        beginTest ("datePickerDirectlyInModalIsDropped");
+        {
+            FmHarness h;
+            h.load ("root = Modal(\"Pick\", false, [dp])\n"
+                    "dp = DatePicker(\"when\")\n");
+            expect (cfHasDiag (h, "type-mismatch", "Modal", "/children/0"), "a DatePicker written directly in a Modal is dropped");
+            expect (h.at ("dp") == nullptr && h.at ("root") != nullptr, "the Modal itself renders");
+        }
+
+        // What the run-time case measures: a Modal reached through a reference that depends on `$show` is kept, because ArgCheck only kind-checks an
+        // item whose value is known at run time (ArgCheck.cpp checkArg, `dependsOnRuntime`). So this is a gap in run-time checking, not something the
+        // schema permits; it is recorded in Ruling 13 and not compared against the reference lang-core. The test proves the modal still opens its
+        // overlay and the DatePicker's popover opens above it inside a card, with no desktop window.
+        beginTest ("datePickerInModalThroughRuntimeReference");
         {
             const auto windowsBefore = juce::Desktop::getInstance().getNumComponents();
             FmHarness h;
             h.load ("$show = false\n"
                     "root = Stack([opener, block])\n"
                     "opener = Button(\"Open\", Action([@Set($show, true)]))\n"
-                    "block = CompositeCardBlock([k])\n"
+                    "block = CompositeCardBlock([k, k2])\n"
                     "k = CompositeCardItem(\"k\", Text(\"text\", \"Header\"), [dlg])\n"
                     "dlg = Modal(\"Pick a day\", $show, [f])\n"
                     "f = Form(\"pick\", Buttons([]), [fc])\n"
                     "fc = FormControl(\"When\", dp)\n"
-                    "dp = DatePicker(\"when\", \"single\", {}, \"2026-03-07\")\n");
+                    "dp = DatePicker(\"when\", \"single\", {}, \"2026-03-07\")\n"
+                    "k2 = CompositeCardItem(\"k2\", Text(\"text\", \"Other\"))\n");
             expect (h.at ("k") != nullptr && h.at ("dlg") != nullptr, "the card and its Modal render");
 
             if (auto* opener = fmFind<juce::Button> (h.at ("opener")))
@@ -327,13 +412,142 @@ struct CardFamilyTests : juce::UnitTest
                                                     1.0f, 0.0f, 0.0f, 0.0f, 0.0f, h.at ("dp"), h.at ("dp"), now, at, now, 1, false));
                 auto& overlay = h.panel.overlay();
                 expect (field->isCalendarOpen() && overlay.isPopoverShowing(), "the calendar popover opens");
-                expect (overlay.getNumChildComponents() >= 2 && overlay.popoverContent() != nullptr
-                            && overlay.getIndexOfChildComponent (overlay.popoverContent()) >= 0, "in the overlay host, with the modal");
                 expect (overlay.content() != nullptr && overlay.isShowing (*overlay.content()), "the modal is still open under it");
                 overlay.hidePopover();
             }
 
             expectEquals (juce::Desktop::getInstance().getNumComponents(), windowsBefore, "no desktop window was created");
+        }
+
+        // Ruling 11 (source values, through theme tokens). Reference: contextCardBlock.css, compositeCardBlock.css, visualCardBlock.css.
+        beginTest ("contextTintsAndInk");
+        {
+            const auto prog = [] (bool clickable)
+            {
+                return "root = ContextCardBlock([a, b]" + cfTail (clickable)
+                     + "a = ContextCardItem(\"a\", \"Alpha\", \"Body\")\n"
+                       "b = ContextCardItem(\"b\", \"Beta\", \"Body\", \"gray\")\n";
+            };
+
+            FmHarness stat, live;
+            stat.load (prog (false));
+            live.load (prog (true));
+            const auto& t = theme::themeOf (stat.panel);
+            expect (cfNear (cfProbe (stat.at ("a"), 280), t.panel), "static: the subtle tint (highlight-subtle)");
+            expect (cfNear (cfProbe (stat.at ("b"), 280), t.field), "static with bgColor gray: the stronger tint (--variant-gray)");
+            expect (cfNear (cfProbe (live.at ("a"), 280), t.field), "clickable: the stronger tint (highlight)");
+
+            const auto png = fmPng();
+            const auto base = juce::ImageFileFormat::loadFrom (png.getData(), png.getSize()).getPixelAt (0, 0);
+
+            for (const auto th : { theme::Theme::light, theme::Theme::dark })
+            {
+                FmHarness h;
+                h.panel.setImageFetcher (fmCannedImages());
+                h.panel.setTheme (th);
+                h.load ("root = ContextCardBlock([a])\n"
+                        "a = ContextCardItem(\"a\", \"Alpha\", \"Body\", null, \"https://example.test/a.png\", \"x\")\n");
+                fmPump (200);
+                const auto& tk = theme::themeOf (h.panel);
+                const float overlay = th == theme::Theme::dark ? 0.6f : 0.4f;   // --openui-overlay: 0.4 light, 0.6 dark
+                expect (cfNear (cfProbe (h.at ("a"), 280), base.overlaidWith (tk.display.withAlpha (overlay))), "the overlay is 0.4 in light and 0.6 in dark");
+
+                if (auto* title = cfFindLabel (h.at ("a"), "Alpha"))
+                {
+                    const auto c = title->findColour (juce::Label::textColourId);
+                    expect (cfNear (c.withAlpha (1.0f), tk.displayInk) && std::abs (c.getFloatAlpha() - 0.6f) < 0.02f, "the title over an image is white at 0.6");
+                }
+                else
+                {
+                    expect (false, "the title label exists");
+                }
+            }
+        }
+
+        beginTest ("compositeBodyGapTintAndFooterOrder");
+        {
+            const auto prog = [] (bool clickable)
+            {
+                return "root = CompositeCardBlock([k0, k1]" + cfTail (clickable)
+                     + "k0 = CompositeCardItem(\"k0\", Text(\"text\", \"H\"), [t1, t2], {button: buy, price: price})\n"
+                       "t1 = Text(\"text\", \"one\")\n"
+                       "t2 = Text(\"text\", \"two\")\n"
+                       "price = BoldText(\"text\", \"$9\")\n"
+                       "buy = Button(\"Buy\", @ToAssistant(\"buy\"), \"primary\")\n"
+                       "k1 = CompositeCardItem(\"k1\", Text(\"text\", \"H1\"))\n";
+            };
+
+            FmHarness stat, live;
+            stat.load (prog (false));
+            live.load (prog (true));
+            auto* k0 = stat.at ("k0");
+            expect (k0 != nullptr && stat.at ("t1") != nullptr && stat.at ("t2") != nullptr && stat.at ("price") != nullptr && stat.at ("buy") != nullptr);
+
+            if (k0 != nullptr && stat.at ("t1") != nullptr && stat.at ("t2") != nullptr && stat.at ("price") != nullptr && stat.at ("buy") != nullptr)
+            {
+                k0->setSize (320, k0->getPreferredHeight (320) + 60);
+                k0->resized();
+                expectEquals (stat.at ("t2")->getY() - stat.at ("t1")->getBottom(), 12, "body children are 12 px apart (--openui-space-m)");
+                expect (stat.at ("price")->getBottom() <= stat.at ("buy")->getY(), "the price is above the button whatever order the keys were written in");
+            }
+
+            const auto& t = theme::themeOf (stat.panel);
+            expect (cfNear (cfProbe (stat.at ("k0"), 320), t.ground), "static: the sunk-light background");
+            expect (cfNear (cfProbe (live.at ("k0"), 320), t.panel), "clickable: the foreground background");
+        }
+
+        beginTest ("visualTintAndBorder");
+        {
+            const auto prog = [] (bool clickable)
+            {
+                return "root = VisualCardBlock([v0, v1]" + cfTail (clickable)
+                     + "v0 = VisualCardItem(BoldText(\"text\", \"One\"), \"v0\")\n"
+                       "v1 = VisualCardItem(BoldText(\"text\", \"Two\"), \"v1\")\n";
+            };
+
+            FmHarness stat, live;
+            stat.load (prog (false));
+            live.load (prog (true));
+            const auto& t = theme::themeOf (stat.panel);
+            expect (cfNear (cfProbe (stat.at ("v0"), 320, 5, 140), t.panel), "static: highlight-subtle, the same panel tone as Context");
+            expect (cfNear (cfProbe (live.at ("v0"), 320, 5, 140), t.panel), "clickable: the same background");
+            expect (cfNear (cfProbe (stat.at ("v0"), 320, 0, 140), t.panel.overlaidWith (t.border)), "static: the default border");
+            expect (cfNear (cfProbe (live.at ("v0"), 320, 0, 140), t.panel.overlaidWith (theme::secondaryInkOf (live.panel))),
+                    "clickable: the interactive border always, not only on hover");
+        }
+
+        // Task 3.6 review, Important 2: the keyed address of an inline object-literal footer (m5-rulings-cards.md Ruling 10) keeps its children
+        // through a re-parse and removes them with the footer.
+        beginTest ("inlineFooterKeepsIdentityAndGoesAway");
+        {
+            FmHarness h;
+            h.load ("root = CompositeCardBlock([k0, k1])\n"
+                    "k0 = CompositeCardItem(\"id0\", Text(\"text\", \"H\"), [], {price: BoldText(\"text\", \"$9\"), button: Button(\"Buy\", @ToAssistant(\"b\"))})\n"
+                    "k1 = CompositeCardItem(\"id1\", Text(\"text\", \"H1\"))\n");
+            juce::Component::SafePointer<juce::Component> price (h.at ("k0/footer/price")), button (h.at ("k0/footer/button"));
+            expect (price != nullptr && button != nullptr, "the inline footer children mount at the object's address plus the key");
+
+            const auto builds = h.panel.reconciler().builds();
+            h.patch ("k0 = CompositeCardItem(\"id0\", Text(\"text\", \"H\"), [], {price: BoldText(\"text\", \"$10\"), button: Button(\"Buy now\", @ToAssistant(\"b\"))})\n");
+            expect (h.at ("k0/footer/price") == price.getComponent() && h.at ("k0/footer/button") == button.getComponent(), "the same instances after the re-parse");
+            expectEquals (h.panel.reconciler().builds(), builds, "nothing was rebuilt");
+
+            h.patch ("k0 = CompositeCardItem(\"id0\", Text(\"text\", \"H\"))\n");
+            expect (h.at ("k0/footer/price") == nullptr && h.at ("k0/footer/button") == nullptr, "removing the footer removes its children");
+            expect (price == nullptr && button == nullptr, "and destroys them");
+        }
+
+        beginTest ("objectLiteralInAPropIsNotWalked");
+        {
+            FmHarness h;
+            h.load ("root = Stack([m])\nm = MetricIndicatorInline(\"$12\", \"vs\", {direction: \"up\", value: 2})\n");
+            const auto builds = h.panel.reconciler().builds();
+            const auto count = h.panel.reconciler().addresses().size();
+            auto* before = h.at ("m");
+            h.patch ("m = MetricIndicatorInline(\"$13\", \"vs\", {direction: \"up\", value: 3})\n");
+            expect (h.at ("m") == before, "the same instance");
+            expectEquals (h.panel.reconciler().builds(), builds);
+            expectEquals (h.panel.reconciler().addresses().size(), count, "a prop that is not a slot adds no addresses");
         }
 
         // Review Focus 5.

@@ -587,7 +587,7 @@ struct CardBlockTests : juce::UnitTest
 
         // Task 3.5 review: JUCE reports a mouse-click focus change through the same callback as a Tab, and scrolling then moved a half-visible
         // card out from under the pointer, so the click that caused it was dropped. Only Tab (the keyboard) scrolls.
-        beginTest ("scrollIntoViewOnlyForKeyboardFocus");
+        beginTest ("scrollIntoViewOnlyForKeyboardFocus");   // not for a mouse click; Tab and a direct move both scroll
         {
             FmHarness h;
             h.load (cbOverview (6, "\"carousel\""));
@@ -603,10 +603,12 @@ struct CardBlockTests : juce::UnitTest
                 expectEquals (block->scrollX(), 0, "a click on a card leaves the strip where it is");
 
                 block->focusMovedTo (last, juce::Component::focusChangedDirectly);
-                expectEquals (block->scrollX(), 0, "so does a programmatic grab");
-
-                block->focusMovedTo (last, juce::Component::focusChangedByTabKey);
                 const auto bounds = block->itemBounds()[5];
+                expect (block->scrollX() > 0 && bounds.getRight() <= block->scrollX() + 400,
+                        "a direct focus move (a screen reader) scrolls the card into view (m5-rulings-cards.md Ruling 14)");
+
+                block->setScrollX (0);
+                block->focusMovedTo (last, juce::Component::focusChangedByTabKey);
                 expect (block->scrollX() > 0 && bounds.getRight() <= block->scrollX() + 400, "Tab scrolls the card into view");
 
                 block->focusMovedTo (nullptr, juce::Component::focusChangedByTabKey);   // focus left the block: nothing to do, no crash

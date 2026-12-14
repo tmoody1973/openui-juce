@@ -22,22 +22,6 @@ namespace
 
     using CsShot = tests::SampleShot;
 
-    bool csBlank (const juce::Image& image)
-    {
-        if (! image.isValid() || image.getWidth() <= 0 || image.getHeight() <= 0)
-            return true;
-
-        const juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readOnly);
-        const auto first = pixels.getPixelColour (0, 0);
-
-        for (int y = 0; y < image.getHeight(); ++y)
-            for (int x = 0; x < image.getWidth(); ++x)
-                if (pixels.getPixelColour (x, y) != first)
-                    return false;
-
-        return true;
-    }
-
     void csLabel (juce::Graphics& g, theme::Theme th, juce::Rectangle<int> strip, const juce::String& text)
     {
         const auto& t = theme::tokensFor (th);
@@ -178,7 +162,7 @@ struct ContactSheetTests : juce::UnitTest
         {
             if (! tests::writePng (image, file))
                 problems.add ("could not write " + file.getFullPathName());
-            else if (csBlank (image))
+            else if (tests::isBlank (image))
                 problems.add ("blank picture: " + file.getFullPathName());
             else
                 written.push_back (file);

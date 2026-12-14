@@ -1,6 +1,8 @@
 #include "SnapshotSupport.h"
 #include "DefaultRun.h"
 
+#include <set>
+
 using namespace openui;
 
 // Milestone 5, Task 4.3 (MOO-952): snapshot baselines. Each of the 82 components with a factory, drawn in each of the three themes
@@ -95,6 +97,7 @@ struct SnapshotTests : juce::UnitTest
             }
 
             int matched = 0;
+            std::set<const tests::SampleShot*> distinct;
 
             for (const auto& name : names)
             {
@@ -107,10 +110,16 @@ struct SnapshotTests : juce::UnitTest
                 }
 
                 const auto baseline = snBaseline (folder, name);
+                distinct.insert (shot);
+
+                if (th == tests::snapshotThemes[0] && shot->title != name)
+                    logMessage ("snapshots: " + name + " borrows the " + shot->title + " sample");
 
                 if (record)
                 {
-                    if (tests::writePng (shot->image, baseline))
+                    if (tests::isBlank (shot->image))
+                        expect (false, "blank picture, not recorded: " + baseline.getFullPathName());
+                    else if (tests::writePng (shot->image, baseline))
                         ++recorded;
                     else
                         expect (false, "could not write " + baseline.getFullPathName());
@@ -122,7 +131,8 @@ struct SnapshotTests : juce::UnitTest
             }
 
             if (! record)
-                logMessage ("snapshots: " + juce::String (matched) + " of " + juce::String (names.size()) + " match (" + folder + ")");
+                logMessage ("snapshots: " + juce::String (matched) + " of " + juce::String (names.size()) + " match (" + folder + "), "
+                            + juce::String ((int) distinct.size()) + " distinct pictures");
         }
 
         if (record)

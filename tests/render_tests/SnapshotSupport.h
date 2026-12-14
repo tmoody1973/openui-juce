@@ -93,4 +93,21 @@ namespace openui::tests
         stream->flush();
         return ok;
     }
+
+    /** True when the image is invalid or every pixel is the same colour: nothing was drawn. */
+    inline bool isBlank (const juce::Image& image)
+    {
+        if (! image.isValid() || image.getWidth() <= 0 || image.getHeight() <= 0)
+            return true;
+
+        const juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readOnly);
+        const auto first = pixels.getPixelColour (0, 0);
+
+        for (int y = 0; y < image.getHeight(); ++y)
+            for (int x = 0; x < image.getWidth(); ++x)
+                if (pixels.getPixelColour (x, y) != first)
+                    return false;
+
+        return true;
+    }
 }

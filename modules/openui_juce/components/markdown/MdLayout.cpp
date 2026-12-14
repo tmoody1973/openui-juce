@@ -24,6 +24,7 @@ namespace openui::render::markdown
             juce::Rectangle<float> clip;   // empty: none
             bool codeFallback = false;     // the built-in code block painting, skipped when the view overlays its own
             juce::TextLayout layout;   // text only
+            float textWidth = 0.0f;    // text only: the laid out width (a windowed layout cannot set its own, see MdFlow.h)
         };
 
         struct BlockLayout
@@ -146,14 +147,15 @@ namespace openui::render::markdown
 
             Item item;
             item.kind = Item::text;
-            item.layout.createLayout (r.str, (float) maxWidth);
+            const auto size = flowLayout (item.layout, r.str, (float) maxWidth);
+            item.textWidth = size.width;
 
             if (rightEdge >= 0.0f && item.layout.getNumLines() > 0)
                 origin.x += rightEdge - item.layout.getLine (0).getLineBoundsX().getEnd();
 
             std::vector<Item> strikes, chips;
             origin.y += extra * 0.5f;
-            const int height = juce::jmax (0, juce::roundToInt (item.layout.getHeight() + extra));
+            const int height = juce::jmax (0, juce::roundToInt (size.height + extra));
             item.r = { origin.x, origin.y, (float) maxWidth, (float) height };
 
             for (auto& line : item.layout)

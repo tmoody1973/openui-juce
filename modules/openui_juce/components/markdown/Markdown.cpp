@@ -1,6 +1,7 @@
 #include "../Standard.h"
 #include "MdParse.h"
 #include "MdLayout.h"
+#include "MdFlow.h"
 #include "MdView.h"
 #include "MdInlines.cpp"
 #include "MdFlatten.cpp"

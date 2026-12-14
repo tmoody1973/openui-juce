@@ -165,27 +165,47 @@ on it. `hostLookColoursCode` runs a fenced block under a light and a dark `LookA
 and reads on the host ground (4.5 : 1). It failed before the change (light host: contrast 1.29). The task box has no test seam; its
 colours follow the same derivation.
 
-## Ruling M12: streaming cost of one very long paragraph (Track 2 review M-9, pre-merge tidy)
+## Ruling M12: streaming cost of one very long paragraph (Track 2 review M-9, fixed in the pre-merge tidy)
 
-Measured offscreen, one character at a time through one component, update plus `flushForTesting()` per chunk, Debug build, load average
-12.5 to 13 (a loaded machine, so read these as upper bounds). The test is `streamingCostOfOneLongParagraph`; it logs and asserts nothing
-about the clock.
+The first version of this ruling accepted the cost. The controller rejected that: streaming quality is a judged criterion. Fixed.
 
-| Characters in the paragraph | Worst chunk so far (MarkDownRenderer) | Total so far |
-| --- | --- | --- |
-| 500 | 2.7 ms | 0.5 s |
-| 1,000 | 6.2 ms (40.6 ms in the earlier, busier run) | 2.0 s (2.9 s) |
-| 1,500 | 16.8 ms | 4.6 s |
-| 3,000 | 182 ms | 28.5 s |
-| 6,000 | 354 ms | 119.7 s |
+Cause (found with `sample` on the streaming test, then measured one call at a time). Parse is linear and small (0.6 ms at 6,000
+characters). About 95 percent of each chunk was one call, `juce::TextLayout::createLayout`, shaping the whole paragraph again
+(`MdLayout::heightFor` -> `place` -> `build` -> `addText` -> `ShapedText` / `Shaper::getChunksUpToNextSafeBreak`). One call over a single
+string costs about 6 ms at 1,500 characters, 35 ms at 6,000 and 95 ms at 12,000 (Debug), so a streamed paragraph paid that again on every
+chunk and the stream was quadratic. The per-width cache in `MdLayout` was already correct: the block text changes every chunk, so it
+always missed.
 
-TextContent at 1,500 characters: worst chunk 109 ms (one spike), total 5.5 s, mean 3.7 ms. The 20,000 character run was started and
-stopped after 10 minutes without finishing; by the curve above it would take well over 10 minutes and chunks of seconds. Cost per
-chunk grows with the length of the paragraph, so the total is quadratic.
+Fix: `MdFlow.h` (`flowLayout`). Text of 1,200 characters or more (left to right, left justified, word wrapped) is cut into windows of
+about 800 characters. Each window is laid out on its own; every line of it except the last is kept (the last line may end in a word the
+window cut). The next window starts at the start of that dropped line. Greedy word wrap makes the kept lines identical to a one-shot
+layout. A window that is not the final one does not change while text is appended, so its lines are cached (keyed on the window text,
+fonts, colours, spacing and width); only the final window is laid out again per chunk. The composed `TextLayout` cannot set its own
+width and height (`recalculateSize` is private, juce_TextLayout.cpp:525), so `flowLayout` returns them (the same union of line bounds)
+and `MdLayout::Item::textWidth` carries the width to `naturalWidth()`. Anything else (short text, right to left, other justification) is
+one `createLayout` call, as before.
 
-Ruling: no change in this round. The controller's fix, re-parsing and laying out only the last block, does nothing here: one paragraph is
-one block, and the layout is already cached per top-level block per width. The real fix is a laid-out prefix cache inside one block, which
-is a layout rewrite, not a tidy. Accepted because the stream a model produces is many short blocks (a block under about 1,000
-characters stays under 16 ms), and a single paragraph past about 1,500 characters is not a case the product asks for. The ceiling is
-named in `MarkDownRenderer.cpp` (`ponytail:` comment). Revisit if a recorded replay or a live response shows a stall: the upgrade path is
-to keep the previous parse and line layout and re-lay out from the last unfinished line.
+Measured offscreen through `Panel` (push plus `flushForTesting` per chunk), Debug build, paragraph of n characters, last 150 characters
+arriving one at a time. Before is the median and worst chunk with the windows switched off (mutation run, load average 27 to 30); after
+is the fixed build (load average 23).
+
+| Characters | Median chunk before | After | Worst chunk before | After |
+| --- | --- | --- | --- | --- |
+| 1,500 | 8.8 ms | 3.2 ms | 73 ms | 3.6 ms |
+| 3,000 | 17.6 ms | 4.2 ms | 54 ms | 11.8 ms |
+| 6,000 | 35.9 ms | 5.1 ms | 89 ms | 8.6 ms |
+
+Median ratio 6,000 over 1,500: 4.07 before, 1.59 after (MarkDownRenderer); TextContent 1.53 after. The worst chunk at 6,000 is under
+16 ms on a machine at load average 23. What remains of the growth is linear and small: the parse, and building the window keys.
+Per-chunk cost before the fix was linear in the length of the paragraph (the whole-paragraph layout), so the stream was quadratic; it
+is now flat to within 1.6x across a 4x longer paragraph, so the stream is close to linear. The earlier 11x worst-chunk figures at 3,000 and
+6,000 characters were mostly load spikes on top of that linear growth.
+
+Coalescing (reported, not changed): `Panel::push` parses synchronously on every call, but reconciling and layout (the expensive part,
+`markDirty` then `handleAsyncUpdate` or the vblank) happen once per message-thread callback. Several chunks that arrive between two
+callbacks therefore cost one layout, not several. The transport was not touched.
+
+Tests (`MarkdownStreamingTests.cpp`, group "Markdown streaming"): `windowedLayoutEqualsOneShot` (line count, character ranges,
+baselines, left edges, run ranges, glyph counts, height and width against a single `createLayout`, three lengths at three widths);
+`shortAndRightToLeftTextIsOnePiece`; `streamingCostIsFlat` (median chunk at 6,000 characters under 3x the median at 1,500, for
+MarkDownRenderer and TextContent; no wall-clock bound). The scaling test failed with the windows off (ratio 4.07) and passes with them.

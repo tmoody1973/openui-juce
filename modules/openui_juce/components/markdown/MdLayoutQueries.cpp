@@ -35,7 +35,7 @@ namespace openui::render::markdown
             for (auto& b : blocks)
                 for (auto& item : layoutimpl::build (b, probe, context()).items)
                     if (item.kind == layoutimpl::Item::text)
-                        widest = juce::jmax (widest, item.r.getX() + item.layout.getWidth());
+                        widest = juce::jmax (widest, item.r.getX() + item.textWidth);
 
             natural = (int) std::ceil (widest);
         }

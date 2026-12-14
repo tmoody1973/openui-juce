@@ -604,62 +604,6 @@ struct MarkdownRetrofitTests : juce::UnitTest
             }
         }
 
-        beginTest ("streamingCostOfOneLongParagraph: 1,500 characters one at a time, worst chunk and total (Track 2 review M-9, Ruling M12)");
-        {
-            // Measured, not asserted against the clock: a wall-clock bound would flake under load. The numbers go to the log; the only
-            // check is that the stream ends on a laid out paragraph. The 20,000 character figures are in Ruling M12 (a run that long
-            // takes minutes, too slow for the suite).
-            juce::String paragraph;
-
-            while (paragraph.length() < 1500)
-                paragraph << "word" << juce::String (paragraph.length() % 97) << " ";
-
-            paragraph = paragraph.substring (0, 1500);
-
-            for (const char* component : { "MarkDownRenderer", "TextContent" })
-            {
-                render::ComponentRegistry registry;
-                render::registerStandardComponents (registry);
-                MrTools tools;
-                render::Panel panel (registry, {}, tools);
-                panel.setSize (420, 800);
-                panel.push (juce::String ("root = ") + component + "(\"");
-
-                double worstMs = 0.0, totalMs = 0.0;
-                int worstAt = 0;
-
-                for (int i = 0; i < paragraph.length(); ++i)
-                {
-                    const auto start = juce::Time::getHighResolutionTicks();
-                    panel.push (paragraph.substring (i, i + 1));
-                    panel.flushForTesting();
-                    const auto ms = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - start) * 1000.0;
-                    totalMs += ms;
-
-                    if (ms > worstMs)
-                    {
-                        worstMs = ms;
-                        worstAt = i;
-                    }
-
-                    if ((i + 1) % 500 == 0)
-                        logMessage (juce::String (component) + ": " + juce::String (i + 1) + " chars, worst so far " + juce::String (worstMs, 2)
-                                    + " ms, total " + juce::String (totalMs / 1000.0, 2) + " s");
-                }
-
-                panel.push ("\")\n");
-                panel.end();
-                panel.flushForTesting();
-                double load[3] = { 0, 0, 0 };
-                getloadavg (load, 3);
-                logMessage (juce::String (component) + ": 1500 chars one at a time: worst chunk " + juce::String (worstMs, 2)
-                            + " ms (at char " + juce::String (worstAt) + "), total " + juce::String (totalMs / 1000.0, 2)
-                            + " s, mean " + juce::String (totalMs / 1500.0, 3) + " ms, load average " + juce::String (load[0], 2));
-                auto* root = panel.reconciler().find ("root");
-                expect (root != nullptr && root->getHeight() > 0, juce::String (component) + ": the stream ends on a laid out paragraph");
-            }
-        }
-
         beginTest ("themeSwitchReachesMarkdownColours: one Text switches light to dark and its ink and link colours follow");
         {
             FmHarness h;

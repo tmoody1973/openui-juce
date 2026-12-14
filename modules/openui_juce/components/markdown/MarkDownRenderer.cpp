@@ -44,8 +44,6 @@ namespace openui::render
                     shown = text;
                     parsed = true;
                     sizeChanged = true;
-                    // ponytail: the whole text is re-parsed and re-laid out on every streamed chunk, so one paragraph of n characters costs O(n) per chunk
-                    // and O(n squared) over the stream (about 16 ms a chunk at 1,500 characters, Ruling M12). Upgrade path: a prefix line-layout cache.
                     layout.setMarkdown (text, markdown::MdProfile::commonMark);
                     requestRepaint();
                 }

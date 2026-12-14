@@ -537,6 +537,34 @@ struct PanelTests : juce::UnitTest
                                           juce::String (title) + ": " + id + " streamed one character at a time");
                     }
         }
+
+        // Re-review Important 1: JUCE calls resized() only when the size changes, so a stale container that its parent MOVES
+        // without resizing must still be laid out again. Row [x, m]: one pass widens x (m moves right) and t inside m (m keeps its
+        // size: t stays narrower than `wide`, and m's column does not stretch its children).
+        beginTest ("aStaleContainerThatOnlyMovesIsLaidOutAgain");
+        {
+            const juce::String program = "root = Stack([x, m], \"row\")\nm = Stack([wide, t], \"column\", \"m\", \"start\")\n"
+                                         "wide = TextContent(\"A much wider line\")\n";
+            const auto bounds = [] (formtest::FmHarness& h, const char* id)
+            {
+                auto* c = h.at (id);
+                return c != nullptr ? c->getBounds() : juce::Rectangle<int>();
+            };
+
+            formtest::FmHarness patched;
+            patched.load (program + "x = TextContent(\"L\")\nt = TextContent(\"t\")\n");
+            const auto mBefore = bounds (patched, "m"), tBefore = bounds (patched, "t");
+            patched.patch ("x = TextContent(\"Left, longer\")\nt = TextContent(\"tt tt\")\n");
+
+            formtest::FmHarness whole;
+            whole.load (program + "x = TextContent(\"Left, longer\")\nt = TextContent(\"tt tt\")\n");
+            const auto mAfter = bounds (whole, "m"), tAfter = bounds (whole, "t");
+            expect (mAfter.getX() > mBefore.getX() && mAfter.getWidth() == mBefore.getWidth() && mAfter.getHeight() == mBefore.getHeight(),
+                    "m moves and keeps its size: " + mBefore.toString() + " then " + mAfter.toString());
+            expect (tAfter.getWidth() > tBefore.getWidth(), "t grows: " + tBefore.toString() + " then " + tAfter.toString());
+            expectEquals (bounds (patched, "m").toString(), mAfter.toString(), "m is placed as in one load");
+            expectEquals (bounds (patched, "t").toString(), tAfter.toString(), "t, inside the moved m, is laid out again");
+        }
     }
 };
 

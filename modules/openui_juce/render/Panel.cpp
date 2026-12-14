@@ -359,7 +359,9 @@ namespace openui::render
             const auto children = c.getChildren();
 
             for (int i = 0; i < children.size(); ++i)
-                panelRelayoutStale (*children[i], i < (int) before.size() && children[i]->getBounds() != before[(size_t) i]);
+                // A size change, not a move: JUCE calls resized() only when the size changes (juce_Component.cpp setBounds).
+                panelRelayoutStale (*children[i], i < (int) before.size()
+                                                      && children[i]->getBounds().withZeroOrigin() != before[(size_t) i].withZeroOrigin());
         }
     }
 

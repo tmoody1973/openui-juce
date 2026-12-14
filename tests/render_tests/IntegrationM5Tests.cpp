@@ -23,9 +23,31 @@ namespace
         std::map<juce::String, int> excused;
     };
 
-    /** Everything wrong with the descendants of `parent`: a negative size, or a shown child outside its parent's bounds.
-        A child that is hidden, or has no area, draws nothing and is skipped with all it holds. A Viewport's viewed component
-        is larger than the Viewport by design: it is not held to the Viewport's bounds, but its own children are held to it.
+    /** Why a shown child with a zero-area box is by design, or "" when it is not (then it is a failure). One reason only: design 6.3,
+        a component whose preferred size is 0 renders nothing in the flow (a Modal, a Slice or Col placed directly in a Stack, a Stack
+        holding only those), and a Stack leaves it out at 0,0 with no size (Layout.cpp:189-190 for a row, :301-302 for a column,
+        :368-371). Measured now, at the parent's width, so a child left at 0 x 0 by a stale layout is not excused. */
+    juce::String imZeroAreaReason (juce::Component& child)
+    {
+        auto* rendered = dynamic_cast<render::RenderedComponent*> (&child);
+        auto* parent = child.getParentComponent();
+
+        if (rendered == nullptr || parent == nullptr)
+            return {};
+
+        const auto width = parent->getWidth();
+
+        if (rendered->getPreferredHeight (width) == 0 || rendered->getPreferredWidth (width) == 0)
+            return "renders nothing in the flow, preferred size 0 (design 6.3, Layout.cpp:368-371)";
+
+        return {};
+    }
+
+    /** Everything wrong with the descendants of `parent`: a negative size, a shown child with no area (unless
+        imZeroAreaReason names why it is by design), or a shown child outside its parent's bounds. A hidden child draws
+        nothing and is skipped with all it holds; so is a zero-area child, after it is reported or excused. A Viewport's
+        viewed component is larger than the Viewport by design: it is not held to the Viewport's bounds, but its own
+        children are held to it.
 
         Two JUCE ListBox parts overflow by design and are excluded by name (juce_ListBox.cpp, JUCE 9.0.7):
         - a ListBox header (a Table's column header) is sized max(list width, content width) and moved with the horizontal
@@ -52,10 +74,22 @@ namespace
             if (child->getWidth() < 0 || child->getHeight() < 0)
                 out.add (where + " has a negative size " + child->getBounds().toString());
 
-            if (! child->isVisible() || child->getBounds().isEmpty())
+            if (! child->isVisible())
                 continue;
 
             ++sweep.checked;
+
+            if (child->getBounds().isEmpty())   // nothing inside a box with no area can paint: JUCE clips children to it
+            {
+                const auto reason = imZeroAreaReason (*child);
+
+                if (reason.isEmpty())
+                    out.add (where + " is shown with no area " + child->getBounds().toString());
+                else
+                    ++sweep.excused[reason];
+
+                continue;
+            }
 
             const bool viewed = viewport != nullptr && child == viewport->getViewedComponent();
             const bool header = list != nullptr && child == list->getHeaderComponent();

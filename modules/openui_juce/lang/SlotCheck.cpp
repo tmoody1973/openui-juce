@@ -19,7 +19,17 @@ namespace openui::lang
     bool fitsSlot (const juce::var& value, const juce::var& schema, const SchemaContext& ctx, bool componentOnly, bool streamEnded)
     {
         if (componentOnly)
+        {
+            // A list of lists (Carousel's slides): every element of every inner list is a component (spec 8.4 looks through `items`).
+            if (const auto* list = value.getArray(); list != nullptr && isListSchema (schema))
+            {
+                const auto inner = schema.getProperty ("items", juce::var());
+                return inner.isObject() && std::all_of (list->begin(), list->end(), [&] (const juce::var& v)
+                                                        { return v.isVoid() || fitsSlot (v, inner, ctx, true, streamEnded); });
+            }
+
             return asComponent (value) != nullptr;
+        }
 
         if (fitsSchema (value, schema, ctx) || isActionList (value, schema, ctx))
             return true;

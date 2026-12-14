@@ -132,7 +132,7 @@ namespace openui::render::charts
 
         // Series marks (brief: every chart strokes and marks series i with seriesMarks[paletteIndices[i]]).
         void strokeSeries (juce::Graphics&, const juce::Path&, int series, float thickness) const;
-        void drawMarker (juce::Graphics&, juce::Point<float> centre, int series, float radius, float ringWidth = 1.0f) const;
+        void drawMarker (juce::Graphics&, juce::Point<float> centre, int series, float radius, float ringWidth = 1.0f, float alpha = 1.0f) const;
         /** `brightness` multiplies every channel of the series colour (the polar charts' hover filter); 1 leaves it as is. */
         void fillSeries (juce::Graphics&, const juce::Path& shape, int series, float brightness = 1.0f) const;
         void paintSwatch (juce::Graphics&, juce::Rectangle<float> area, int series) const;

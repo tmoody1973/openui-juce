@@ -261,19 +261,13 @@ namespace openui::render::charts
             if (isHidden (s))
                 continue;
 
-            const bool dim = opacityOf (s) < 1.0f;
+            // ScatterDots.tsx:46, 63-64: fill-opacity and stroke-opacity on each circle, so dots that overlap still stack. The alpha goes
+            // into the marker colours; a transparency layer per dot would be an offscreen image per dot.
+            const auto alpha = opacityOf (s);
 
-            // ScatterDots.tsx:46, 62-65: the opacity is set on each dot, so dots that overlap still stack; one layer per dot does the same.
             for (int i = 0; i < (int) sets[(size_t) s].points.size(); ++i)
-            {
-                if (dim)
-                    g.beginTransparencyLayer (dimmedOpacity);   // fill-opacity and stroke-opacity together
-
-                drawMarker (g, dotCentreIn (geo, sets[(size_t) s].points[(size_t) i]), s, hovered == std::make_pair (s, i) ? dotRadius * hoverScale : dotRadius, ringWidth);
-
-                if (dim)
-                    g.endTransparencyLayer();
-            }
+                drawMarker (g, dotCentreIn (geo, sets[(size_t) s].points[(size_t) i]), s,
+                            hovered == std::make_pair (s, i) ? dotRadius * hoverScale : dotRadius, ringWidth, alpha);
         }
     }
 

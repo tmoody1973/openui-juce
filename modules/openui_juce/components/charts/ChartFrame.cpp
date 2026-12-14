@@ -308,16 +308,16 @@ namespace openui::render::charts
         g.fillPath (frameStroked (path, seriesMark (series).dash, thickness));
     }
 
-    void ChartFrame::drawMarker (juce::Graphics& g, juce::Point<float> centre, int series, float radius, float ringWidth) const
+    void ChartFrame::drawMarker (juce::Graphics& g, juce::Point<float> centre, int series, float radius, float ringWidth, float alpha) const
     {
         const auto& mark = seriesMark (series);
         const auto shape = frameMarkerPath (mark.marker, centre, radius);
-        g.setColour (seriesColour (series));
+        g.setColour (seriesColour (series).withMultipliedAlpha (alpha));   // fill-opacity
         g.fillPath (shape);
 
         if (mark.marker != theme::MarkerShape::cross && mark.marker != theme::MarkerShape::plus)
         {
-            g.setColour (theme::themeOf (*this).panel);   // the reference's dot ring, $foreground at 1 px
+            g.setColour (theme::themeOf (*this).panel.withMultipliedAlpha (alpha));   // the reference's dot ring, $foreground at 1 px; stroke-opacity
             g.strokePath (shape, juce::PathStrokeType (ringWidth));
         }
     }

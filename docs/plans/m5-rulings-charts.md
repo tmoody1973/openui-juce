@@ -200,3 +200,7 @@ Cost if wrong: a stale segment position after a state the key does not see; the 
 - The long-label test compares each chart with long labels to the same chart with short labels (25x plus 100 ms), not wall-clock. With the old linear word cut it fails: radar 2257 ms against 10.8 ms.
 - `rndWrap` is declared in RoundCharts.h so a test can pin the cut index.
 
+## R-C31 Scatter dimming without layers (task 1.6, fix round 2, MOO-949)
+
+R-C30 dimmed with one transparency layer per dot; in JUCE a layer is an offscreen image the size of the clip, so a hovered paint cost N clip areas. The 0.3 is now multiplied into the marker's fill and ring colours (`drawMarker` takes an `alpha`), which is what ScatterDots.tsx:46 and :63-64 do with fill-opacity and stroke-opacity. Overlapping dimmed dots still stack. Hover stays keyed by dataset index (the reference keys by name); that goes to the whole-branch review.
+

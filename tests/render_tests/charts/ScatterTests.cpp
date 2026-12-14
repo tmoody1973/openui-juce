@@ -15,7 +15,13 @@ public:
         hovering();
         painting();
         registered();
-        reviewFixes();
+        axesBuiltOnce();
+        hoverFollowsDot();
+        degenerateData();
+        zeroLine();
+        nonFinite();
+        badElements();
+        hoveredPaintOpensNoLayers();
     }
 
 private:
@@ -291,8 +297,8 @@ private:
     }
 
     //==================================================================================================================
-    // Fix round 1 (MOO-949)
-    void reviewFixes()
+    // Fix rounds 1 and 2 (MOO-949)
+    void axesBuiltOnce()
     {
         beginTest ("scatter cost: a paint and a hit test work the axes out once each, not once per dot (review Important 1)");
         {
@@ -319,7 +325,10 @@ private:
                 expect (hoverRuns <= 2, juce::String (n) + " points: a hit test built the axes " + juce::String (hoverRuns) + " times");
             }
         }
+    }
 
+    void hoverFollowsDot()
+    {
         beginTest ("scatter hover: an edit that adds a point to an earlier dataset keeps the hover on the same dot (review Minor 1)");
         {
             auto registry = formtest::fmRegistry();
@@ -351,7 +360,10 @@ private:
             expect (! chart->hoverTarget().valid(), "the hovered dot is gone, so the hover is gone");
             expectWithinAbsoluteError (chart->opacityOf (0), 1.0f, 0.001f, "and nothing is dimmed");
         }
+    }
 
+    void degenerateData()
+    {
         beginTest ("scatter data: one point and all-equal points sit at the middle of the plot, with no crash (d3 maps a zero span to 0.5)");
         {
             for (const auto& chart : { scBuild (scProps ({ scSet ("A", { { 5, 7 } }) })), scBuild (scProps ({ scSet ("A", { { 5, 7 }, { 5, 7 }, { 5, 7 } }) })) })
@@ -364,7 +376,10 @@ private:
                 expect (ccPaint (*chart).isValid());
             }
         }
+    }
 
+    void zeroLine()
+    {
         beginTest ("scatter data: a y domain across zero gets a solid zero line; a dashed one has gaps (Grid.tsx zero line)");
         {
             const auto chart = scBuild (scProps ({ scSet ("A", { { 0, -50 }, { 10, 50 } }) }));
@@ -387,7 +402,10 @@ private:
             const auto other = rowOf (g.yTicks.front());
             expect (solid (other) < 9, "an ordinary grid line has gaps");
         }
+    }
 
+    void nonFinite()
+    {
         beginTest ("scatter data: Infinity and NaN are dropped like any non-number, nothing crashes");
         {
             const auto inf = juce::var (std::numeric_limits<double>::infinity());
@@ -397,7 +415,10 @@ private:
             expect (std::isfinite (chart->geometry().x.domain[1]) && std::isfinite (chart->geometry().y.domain[1]), "the domains stay finite");
             expect (ccPaint (*chart).isValid());
         }
+    }
 
+    void badElements()
+    {
         beginTest ("scatter bad elements: data in a component slot is left out with a diagnostic; a component of the wrong type is accepted by the validator (spec 8.4) and left out by the chart");
         {
             const auto run = [&] (const juce::String& program, int datasets, int firstPoints, bool diagnosed)
@@ -430,6 +451,49 @@ private:
             run ("root = ScatterChart([ScatterSeries(\"A\", [Point(1, 2)]), Point(3, 4)])\n", 1, 1, false);
             run ("root = ScatterChart([ScatterSeries(\"A\", [Point(1, 2), ScatterSeries(\"x\", [])])])\n", 1, 1, false);
         }
+    }
+
+    /** Counts the transparency layers a paint opens: each one is an offscreen image the size of the clip. */
+    struct LayerSpy final : public juce::LowLevelGraphicsSoftwareRenderer
+    {
+        using juce::LowLevelGraphicsSoftwareRenderer::LowLevelGraphicsSoftwareRenderer;
+        void beginTransparencyLayer (float opacity) override
+        {
+            ++layers;
+            juce::LowLevelGraphicsSoftwareRenderer::beginTransparencyLayer (opacity);
+        }
+        int layers = 0;
+    };
+
+    void hoveredPaintOpensNoLayers()
+    {
+        beginTest ("scatter paint: a hovered paint dims the other datasets in the dot colours, with no transparency layer (ScatterDots.tsx:46, 63-64)");
+        juce::Array<juce::var> a, b;
+
+        for (int i = 0; i < 100; ++i)
+        {
+            a.add (scPoint (i, (i * 7) % 31));
+            b.add (scPoint (i, (i * 5) % 29));
+        }
+
+        const auto makeSet = [] (const juce::String& name, const juce::Array<juce::var>& pts)
+        {
+            auto* series = new lang::ComponentValue ("ScatterSeries", name);
+            series->setProperty ("name", name);
+            series->setProperty ("points", pts);
+            return juce::var (series);
+        };
+
+        const auto chart = scBuild (scProps ({ makeSet ("A", a), makeSet ("B", b) }));
+        chart->hoverAt (chart->dotCentre (0, 3));
+        expectWithinAbsoluteError (chart->opacityOf (1), ScatterChart::dimmedOpacity, 0.001f, "B is dimmed");
+        juce::Image img (juce::Image::ARGB, chart->getWidth(), chart->getHeight(), true);
+        LayerSpy spy (img);
+        juce::Graphics g (spy);
+        const auto before = chart->geometryRuns();
+        chart->paintEntireComponent (g, false);
+        expectEquals (spy.layers, 0, "no layer per dot");
+        expect (chart->geometryRuns() - before <= 2, "a hovered paint still builds the axes once: " + juce::String (chart->geometryRuns() - before));
     }
 
     //==================================================================================================================

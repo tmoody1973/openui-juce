@@ -207,8 +207,14 @@ private:
         for (size_t i = 0; i < longOnes.size(); ++i)
         {
             buildAt320 (shortCases[i], false);   // warm the font and glyph caches so neither side pays for them
-            const auto shortTime = buildAt320 (shortCases[i], false);
-            const auto longTime = buildAt320 (longOnes[i], true);
+            Timed shortTime { 1.0e12, true }, longTime { 1.0e12, true };
+
+            for (int run = 0; run < 3; ++run)   // the fastest of three on each side, so one load spike cannot decide it
+            {
+                shortTime.ms = std::min (shortTime.ms, buildAt320 (shortCases[i], false).ms);
+                longTime.ms = std::min (longTime.ms, buildAt320 (longOnes[i], run == 0).ms);
+            }
+
             // A ratio, not wall-clock, so machine load cancels. The linear word cut this guards against took about 300 times as long.
             expect (longTime.ms <= 25.0 * shortTime.ms + 100.0, longOnes[i].name + ": long labels took " + juce::String (longTime.ms, 0) + " ms against "
                                                               + juce::String (shortTime.ms, 0) + " ms with short labels");

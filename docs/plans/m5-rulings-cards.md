@@ -104,7 +104,7 @@ price is above the button whatever order they were written in.
 ## Ruling 11: card looks in the three families, from the reference source (Task 3.6, fix rounds 1 and 2)
 
 **Decided.** Values come from `tools/export-library/node_modules/@openuidev/react-ui/dist/layered/styles/` (minified, one line per file, so the
-selector is cited). Colours go through theme tokens: highlight-subtle is `panel`, highlight is `field`, foreground is `panel`, sunk-light is `ground`.
+selector is cited). Colours go through theme tokens: highlight-subtle is `panel`, highlight is `field`, foreground is `panel` (the Visual bottom panel is the one place it is drawn `field` instead, see that bullet), sunk-light is `ground`.
 The reference's radii (12 and 16) become `radiusLarge`, and its 10 px panel radius `radiusMedium`.
 
 - Context (`contextCardBlock.css`): 12 px padding, gap 18 (`space-l`), top slot minimum 24, no border, a 16 px chevron at 0.7
@@ -120,12 +120,12 @@ The reference's radii (12 and 16) become `radiusLarge`, and its 10 px panel radi
 - Visual (`visualCardBlock.css`): min height 280, background highlight-subtle (`panel`) whether clickable or not, a 1 px border that is
   `border-interactive` whenever the card is clickable (not only on hover), the gradient 0.12 to 0.56 (`::after`, unconditional: painted over the plain
   background as well as over a picture), top row padding 12 and minimum 24, the 24 px chip at black 0.4 with a 16 px chevron, bottom panel margin 12
-  and padding 8 by 10 (`__bottom`). The bottom panel is drawn in `field` (foreground) so it stands out from the `panel` card. The Tag in the top row
+  and padding 8 by 10 (`__bottom`). The bottom panel is drawn in `field`, not in the foreground token's `panel`: a deliberate deviation, because here the card's own ground is already `panel` and a `panel` bottom would vanish into it. The Tag in the top row
   is the same dark pill as the Context one (always, as `__tag .openui-tag` forces size sm on rgba(0,0,0,.4)), with a 2 px backdrop blur under it
   and under the chip.
 - Hover and resting shadow. A clickable Context, Composite or Visual card, and the Task 3.5 Snippet and Overview items, scale to 0.995 about their
   centre on hover (`:hover { transform: scale(0.995) }`, `setTransform`, so neighbours and layout do not move). A clickable Visual card zooms its
-  picture to 1.04 (`--clickable:hover::before`). Resting shadows: Composite `--openui-shadow-m` and Visual `--openui-shadow-s`, clickable and not hovered
+  picture to 1.04 (`--clickable:hover::before`). Resting shadows: Composite `--openui-shadow-m`, Visual `--openui-shadow-s`, Snippet `--openui-shadow-s` (`snippetCardBlock.css`, `.openui-value-card--clickable`) and Overview `--openui-shadow-m` (`overviewCardBlock.css`, `.openui-overview-card--clickable`), clickable and not hovered
   (hover sets `box-shadow: none`), drawn by the block under the cards through `paintRestingShadow` (`components/RestingShadow.h`, shared with the
   charts' tracks and segments at Merge 3), with the CSS layers `0 dy blur -2px` and the light and dark alphas of `openui-defaults.css` line 1 (shadow-s
   .02/.04 light, .06/.10 dark; shadow-m .025/.05 light, .08/.12 dark). Assumption, not confirmed on a rendered page: the first definition of each token

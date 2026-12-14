@@ -29,7 +29,7 @@ namespace openui::lang
     class Library
     {
     public:
-        static std::optional<Library> fromJson (const juce::var& spec);
+        static std::optional<Library> fromJson (const juce::var& spec, const juce::StringArray& extraComponents = {});
 
         const juce::String& rootComponent() const  { return root; }
         const CallSpec* findComponent (const juce::String& name) const;

@@ -562,22 +562,51 @@ struct CardFamilyTests : juce::UnitTest
 
         // Reconciler::mountValue walks an object literal in a slot only when it is a plain DynamicObject (the typeid guard). A repeated component
         // (visit() declines it) is a DynamicObject subclass too. Mutation run (guard removed, same test): still passes, because ComponentValue,
-        // BindingValue and ActionValue keep their fields outside DynamicObject's property map, so walking one finds nothing. The guard is
-        // defensive against a future subclass that does expose properties; no program text can reach that case today, so this pins the observable
-        // behaviour (a repeated component in a slot object adds no addresses) and does not claim to discriminate the guard.
-        beginTest ("aRepeatedComponentInASlotObjectIsNotWalkedAsALiteral");
+        // Reconciler::mountValue walks a plain DynamicObject slot value (CompositeCardItem's footer) property by property. A ComponentValue is
+        // also a DynamicObject and its properties ARE in the property map (ArgCheck sets them), so without the typeid guard a component that
+        // visit() declined (here: "t" is already mounted as the header, a duplicate-reference) would be walked as if it were a literal and its
+        // children mounted under the footer. The value tree is built by hand: no program can reach this shape, because the footer's schema
+        // (price: BoldText | MetricIndicatorWithStrikethrough, button: Button) rejects a Stack and drops the whole footer before the reconciler
+        // sees it; that is why the program-based version of this test could not tell the guard from its absence.
+        beginTest ("aDeclinedComponentInASlotObjectIsNotWalkedAsALiteral");
         {
-            FmHarness h;
-            h.load ("root = CompositeCardBlock([k])\n"
-                    "k = CompositeCardItem(\"k\", Text(\"text\", \"H\"), [Text(\"text\", \"B\")], {price: t, button: t})\n"
-                    "t = Stack([Text(\"text\", \"inner\")])\n");
+            auto registry = fmRegistry();
+            render::Reconciler reconciler (registry, registry.librarySpec());
+
+            juce::var text (new lang::ComponentValue ("Text", "x"));
+            text.getDynamicObject()->setProperty ("text", "inner");
+
+            auto* shared = new lang::ComponentValue ("Stack", "t");
+            shared->name = "t";
+            shared->setProperty ("children", juce::Array<juce::var> { text });
+            const juce::var sharedValue (shared);
+
+            juce::DynamicObject::Ptr footer (new juce::DynamicObject());   // a plain literal, as the evaluator builds one
+            footer->setProperty ("button", sharedValue);
+
+            auto* item = new lang::ComponentValue ("CompositeCardItem", "k");
+            item->name = "k";
+            item->setProperty ("header", sharedValue);
+            item->setProperty ("footer", juce::var (footer.get()));
+
+            lang::Evaluated evaluated;
+            evaluated.root = juce::var (item);
+            evaluated.entry = "k";
+
+            lang::Store store;
+            render::RenderContext ctx;
+            expect (reconciler.reconcile (evaluated, store, ctx) != nullptr, "the item mounts");   // the root is owned by the reconciler
+
+            const auto addresses = reconciler.addresses();
             int under = 0;
 
-            for (const auto& address : h.panel.reconciler().addresses())
-                if (address.contains ("/button/") || address.contains ("/price/"))
+            for (const auto& address : addresses)
+                if (address.startsWith ("k/footer"))
                     ++under;
 
-            expectEquals (under, 0, "no address below the object's keys: a repeated component is not walked as a literal");
+            expectEquals (under, 0, "nothing mounts under the footer's keys: " + addresses.joinIntoString (", "));
+            expect (addresses.contains ("t"), "the header mounted it once");
+            expectEquals (reconciler.diagnostics().size(), (size_t) 1, "one duplicate-reference for the second mention");
         }
 
         // Review Focus 5.

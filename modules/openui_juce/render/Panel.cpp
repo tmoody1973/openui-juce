@@ -6,9 +6,9 @@ namespace openui::render
     {
         constexpr int panelTimerMs = 50;
 
-        lang::Library panelLibrary (const juce::var& spec)
+        lang::Library panelLibrary (const juce::var& spec, const juce::StringArray& unregistered)
         {
-            auto library = lang::Library::fromJson (spec);
+            auto library = lang::Library::fromJson (spec, unregistered);
             jassert (library.has_value());   // the registry's own spec always parses
             return library.value_or (lang::Library{});
         }
@@ -33,7 +33,7 @@ namespace openui::render
     }
 
     Panel::Panel (const ComponentRegistry& registry, juce::var librarySpec, lang::FunctionMap functions, lang::ToolProvider& tools)
-        : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec), std::move (functions), tools)),
+        : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec, registry.unregisteredComponents()), std::move (functions), tools)),
           servicesImpl (std::make_shared<PanelServices> (PanelServices { &overlayHost, &imageLoader })),
           reconcilerImpl (std::make_shared<Reconciler> (registry, librarySpec)),
           vblank (this, [this] { if (dirty) reconcileNow(); })

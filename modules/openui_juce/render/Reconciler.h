@@ -96,6 +96,7 @@ namespace openui::render
 
         const ComponentRegistry& registry;
         juce::var spec;
+        juce::StringArray unregistered;   // the registry's unregistered standard components, taken at construction
         std::map<juce::String, Entry> live;
         std::vector<lang::Diagnostic> warnings;
         int buildCount = 0, updateCount = 0, passCount = 0;

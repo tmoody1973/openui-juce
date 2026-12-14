@@ -63,6 +63,7 @@ target_sources(lang_tests PRIVATE
     lang_tests/StandardLibraryTests.cpp
     lang_tests/SourceIndexTests.cpp
     lang_tests/CarryForwardTests.cpp
+    lang_tests/CardSlotTests.cpp
     ${fixture_support_sources})
 add_test(NAME lang_tests COMMAND lang_tests)
 

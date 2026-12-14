@@ -63,9 +63,6 @@ namespace openui::render::cards
         virtual bool fadeRight() const = 0;
     };
 
-    /** True on a dark theme: what the reference's `.dark` token set and a stronger overlay are chosen by (a token, not pointer identity or a name). */
-    inline bool cardGroundIsDark (const theme::Tokens& t)  { return t.dark; }
-
     /** What a test reads of an item and drives without a mouse. */
     struct CardItemView
     {
@@ -148,9 +145,8 @@ namespace openui::render::cards
 
         bool isHovered() const  { return hovered; }
 
-        /** `.openui-*-card--clickable:hover { transform: scale(0.995) }`; the largest the shadow reaches past a card (4 + 6 - 2, rounded up). */
+        /** `.openui-*-card--clickable:hover { transform: scale(0.995) }`. */
         static constexpr float cardHoverScale = 0.995f;
-        
 
     private:
         void hoverChanged();

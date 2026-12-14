@@ -252,8 +252,8 @@ namespace openui::lang::detail
         juce::Array<juce::var> kept;
 
         for (int i = 0; i < items->size(); ++i)
-            if (itemFits (spec, prop, items->getReference (i), i, true))
-                kept.add (items->getReference (i));
+            if (const auto item = dropMisfitElements (spec, prop, items->getReference (i), i); itemFits (spec, prop, item, i, true))
+                kept.add (item);
 
         value = kept;
         return true;
@@ -273,14 +273,42 @@ namespace openui::lang::detail
             const auto& item = *list.children[i];
             const bool runtime = dependsOnRuntime (item);
 
-            if (auto r = eval (item, true); ! r.omit && ((runtime && ! hasFixedKind (item)) || itemFits (spec, prop, r.value, (int) i, ! runtime)))
+            if (auto r = eval (item, true); ! r.omit)
             {
-                kept.add (tagSourceIndex (r.value, i));
+                const auto value = runtime ? r.value : dropMisfitElements (spec, prop, r.value, (int) i);
+
+                if (! ((runtime && ! hasFixedKind (item)) || itemFits (spec, prop, value, (int) i, ! runtime)))
+                    continue;
+
+                kept.add (tagSourceIndex (value, i));
                 sourceIndexes.push_back ((int) i);   // every kept item, components or not (m3-rulings.md Ruling 9)
             }
         }
 
         return kept;
+    }
+
+    juce::var ArgChecker::dropMisfitElements (const CallSpec& spec, const PropSpec& prop, const juce::var& item, int index)
+    {
+        const auto* elements = item.getArray();
+
+        // ponytail: one level of nesting, which is all the standard library has (Carousel); deeper lists stay all-or-nothing
+        if (elements == nullptr || ! componentOnlySlot (prop) || ! isListSchema (prop.schema["items"]))
+            return item;
+
+        juce::Array<juce::var> kept;
+
+        for (int j = 0; j < elements->size(); ++j)
+        {
+            const auto& element = elements->getReference (j);
+
+            if (element.isVoid() || asComponent (element) != nullptr)
+                kept.add (element);
+            else
+                reportArg ("type-mismatch", spec.name, "/" + prop.name + "/" + juce::String (index) + "/" + juce::String (j));
+        }
+
+        return kept.size() == elements->size() ? item : juce::var (kept);
     }
 
     bool ArgChecker::itemFits (const CallSpec& spec, const PropSpec& prop, const juce::var& item, int index, bool checkContents)

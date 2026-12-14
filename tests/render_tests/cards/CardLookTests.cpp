@@ -271,10 +271,17 @@ struct CardLookTests : juce::UnitTest
             const juce::String compItems = "a = CompositeCardItem(\"a\", Text(\"text\", \"H\"))\nb = CompositeCardItem(\"b\", Text(\"text\", \"H\"))\n";
             const juce::String visItems = "a = VisualCardItem(BoldText(\"text\", \"One\"), \"a\")\nb = VisualCardItem(BoldText(\"text\", \"Two\"), \"b\")\n";
             const juce::String ctxItems = "a = ContextCardItem(\"a\", \"T\", \"B\")\nb = ContextCardItem(\"b\", \"T\", \"B\")\n";
+            // snippetCardBlock.css .openui-value-card--clickable { box-shadow: var(--openui-shadow-s) }; overviewCardBlock.css .openui-overview-card--clickable { box-shadow: var(--openui-shadow-m) }
+            const juce::String snipItems = "a = SnippetCardItem(\"a\", IconText(Icon(\"star\"), \"neutral\", \"m\", \"T\", \"S\"), Text(\"number\", \"1\"))\n"
+                                           "b = SnippetCardItem(\"b\", IconText(Icon(\"star\"), \"neutral\", \"m\", \"T\", \"S\"), Text(\"number\", \"2\"))\n";
+            const juce::String overItems = "a = OverviewCardItem(\"a\", IconText(Icon(\"star\"), \"neutral\", \"m\", \"T\"), MetricIndicatorInline(\"1\", \"u\"))\n"
+                                           "b = OverviewCardItem(\"b\", IconText(Icon(\"star\"), \"neutral\", \"m\", \"T\"), MetricIndicatorInline(\"2\", \"u\"))\n";
 
             for (const auto& [block, items, expectShadow] : { std::tuple<juce::String, juce::String, bool> { "CompositeCardBlock", compItems, true },
                                                               std::tuple<juce::String, juce::String, bool> { "VisualCardBlock", visItems, true },
-                                                              std::tuple<juce::String, juce::String, bool> { "ContextCardBlock", ctxItems, false } })
+                                                              std::tuple<juce::String, juce::String, bool> { "ContextCardBlock", ctxItems, false },
+                                                              std::tuple<juce::String, juce::String, bool> { "SnippetCardBlock", snipItems, true },
+                                                              std::tuple<juce::String, juce::String, bool> { "OverviewCardBlock", overItems, true } })
             {
                 FmHarness live, stat;
                 live.load (program (block, items, true));

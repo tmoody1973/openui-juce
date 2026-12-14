@@ -54,6 +54,9 @@ namespace openui::render::cards
     class SnippetCardItem final : public CardItemBase
     {
     public:
+        // snippetCardBlock.css: .openui-value-card--clickable { box-shadow: var(--openui-shadow-s) }, none on hover and when static
+        std::optional<ShadowSize> restingShadow() const override  { return ShadowSize::small; }
+
         void update (const ComponentProps& p, const RenderContext& ctx) override
         {
             takeContext (ctx);
@@ -152,6 +155,9 @@ namespace openui::render::cards
     class OverviewCardItem final : public CardItemBase
     {
     public:
+        // overviewCardBlock.css: .openui-overview-card--clickable { box-shadow: var(--openui-shadow-m) }, none on hover and when static
+        std::optional<ShadowSize> restingShadow() const override  { return ShadowSize::medium; }
+
         void update (const ComponentProps& p, const RenderContext& ctx) override
         {
             takeContext (ctx);

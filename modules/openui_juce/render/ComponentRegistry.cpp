@@ -307,7 +307,16 @@ namespace openui::render
         return nullptr;
     }
 
-    juce::var ComponentRegistry::librarySpec (const juce::String& root) const
+    juce::var ComponentRegistry::librarySpec (const juce::String& root) const  { return buildSpec (root, nullptr); }
+
+    juce::StringArray ComponentRegistry::unregisteredComponents() const
+    {
+        juce::StringArray names;
+        buildSpec ("Stack", &names);
+        return names;
+    }
+
+    juce::var ComponentRegistry::buildSpec (const juce::String& root, juce::StringArray* unregisteredOut) const
     {
         auto* components = new juce::DynamicObject();
         auto* properties = new juce::DynamicObject();
@@ -363,8 +372,8 @@ namespace openui::render
         schema->setProperty ("additionalProperties", false);
         schema->setProperty ("$defs", juce::var (definitions));
 
-        if (unregistered.size() > 0)   // read by SchemaContext::fromSchema; absent once all 82 are registered
-            schema->setProperty ("x-unregistered-components", juce::var (unregistered));
+        if (unregisteredOut != nullptr)   // internal channel: the exported spec (R12) carries no non-standard key
+            *unregisteredOut = unregistered;
 
         auto* spec = new juce::DynamicObject();
         spec->setProperty ("root", root);

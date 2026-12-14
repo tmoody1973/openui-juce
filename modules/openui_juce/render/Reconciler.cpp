@@ -256,7 +256,8 @@ namespace openui::render
         int order = 0;
     };
 
-    Reconciler::Reconciler (const ComponentRegistry& r, juce::var librarySpec) : registry (r), spec (std::move (librarySpec)) {}
+    Reconciler::Reconciler (const ComponentRegistry& r, juce::var librarySpec)
+        : registry (r), spec (std::move (librarySpec)), unregistered (r.unregisteredComponents()) {}
 
     Reconciler::~Reconciler()
     {
@@ -275,7 +276,7 @@ namespace openui::render
         ++passCount;
         const juce::Component::SafePointer<juce::Component> focused (juce::Component::getCurrentlyFocusedComponent());
 
-        Pass pass { store, lang::SchemaContext::fromSchema (spec["schema"]), {}, {}, 0 };
+        Pass pass { store, lang::SchemaContext::fromSchema (spec["schema"], unregistered), {}, {}, 0 };
         auto* root = visit (pass, evaluated.root, evaluated.entry.isNotEmpty() ? evaluated.entry : juce::String ("(root)"), ctx);
 
         for (auto& [address, entry] : live)

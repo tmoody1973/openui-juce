@@ -241,7 +241,7 @@ namespace openui::render::cards
 
             if (imageShown())
             {
-                const float overlay = cardGroundIsDark (t) ? cvCtxOverlayDark : cvCtxOverlayLight;   // --openui-overlay: 0.6 on a dark ground
+                const float overlay = t.dark ? cvCtxOverlayDark : cvCtxOverlayLight;   // --openui-overlay: 0.6 on a dark ground
                 cvPaintCover (g, t, picture, shape, box, box, overlay, overlay);
 
                 if (auto* tag = firstTag())

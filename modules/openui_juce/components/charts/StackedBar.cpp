@@ -69,13 +69,18 @@ namespace openui::render::charts
         }
     }
 
-    juce::Rectangle<float> SingleStackedBarChart::segmentBounds (int entry) const
+    const SingleStackedBarChart::SegmentLayout& SingleStackedBarChart::segmentLayout() const
     {
         const auto track = trackBounds();
+        const auto total = visibleTotal();
+
+        if (layout.valid && juce::exactlyEqual (layout.width, track.getWidth()) && juce::exactlyEqual (layout.total, total) && layout.boxes.size() == slices().size())
+            return layout;
+
+        ++layoutCount;
         std::vector<float> basis;
         std::vector<int> owner;   // the slice each basis belongs to; a segment with no data is not rendered (SegmentedBar.tsx:183), so it has no gap either
         const auto content = std::max (0.0f, track.getWidth() - 2.0f * padding);
-        const auto total = visibleTotal();
 
         for (int i = 0; i < (int) slices().size(); ++i)
             if (slices()[(size_t) i].raw)
@@ -85,19 +90,42 @@ namespace openui::render::charts
                 owner.push_back (i);
             }
 
-        const auto at = std::find (owner.begin(), owner.end(), entry);
-
-        if (at == owner.end())
-            return {};
-
+        layout.boxes.assign (slices().size(), {});
         const auto widths = rndFlexWidths (basis, content, (float) std::max (0, (int) basis.size() - 1) * gap, minSegmentWidth);
-        const auto index = (size_t) (at - owner.begin());
         float x = track.getX() + padding;
 
-        for (size_t i = 0; i < index; ++i)
+        for (size_t i = 0; i < owner.size(); ++i)
+        {
+            layout.boxes[(size_t) owner[i]] = { x, track.getY() + padding, widths[i], track.getHeight() - 2.0f * padding };
             x += widths[i] + gap;
+        }
 
-        return { x, track.getY() + padding, widths[index], track.getHeight() - 2.0f * padding };
+        layout.valid = true;
+        layout.width = track.getWidth();
+        layout.total = total;
+        return layout;
+    }
+
+    juce::Rectangle<float> SingleStackedBarChart::segmentBounds (int entry) const
+    {
+        const auto& boxes = segmentLayout().boxes;
+        return entry >= 0 && entry < (int) boxes.size() ? boxes[(size_t) entry] : juce::Rectangle<float>();
+    }
+
+    void SingleStackedBarChart::update (const ComponentProps& p, const RenderContext& ctx)
+    {
+        layout.valid = false;   // new data
+        SliceFrame::update (p, ctx);
+    }
+
+    void SingleStackedBarChart::resized()
+    {
+        layout.valid = false;   // a new size
+    }
+
+    void SingleStackedBarChart::dropThemeCaches()
+    {
+        layout.valid = false;   // nothing in the layout reads the theme today, but a cache that outlives a theme change is the next bug
     }
 
     juce::Rectangle<float> SingleStackedBarChart::segmentLineBounds (int entry) const

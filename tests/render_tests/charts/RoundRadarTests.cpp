@@ -351,6 +351,44 @@ private:
             expect (rcDistance (seen[0], seen[1]) > 12.0, "light and dark differ");
             chart->setLookAndFeel (nullptr);
         }
+        // Task 1.5 review: the grid is drawn in the border token, and in high contrast that token is a dark grey chosen for 3:1 non-text contrast
+        // against the panel, so every ring and spoke has to land on the page in that colour at full strength, not a faint tint of it.
+        beginTest ("radar high contrast: all five rings and the spokes are drawn in the high contrast border colour, at least 3:1 against the panel");
+        {
+            theme::OpenUILookAndFeel contrast (theme::Theme::highContrast);
+            const auto chart = rcBuild<RadarChart> (radarProps (rcStrings ({ "N", "E", "S", "W" }), ccList ({ ccSeries ("A", rcNumbers ({ 1, 1, 1, 1 })) })), 600);
+            chart->setLookAndFeel (&contrast);
+            const auto& k = theme::themeOf (*chart);
+            expect (formtest::fmContrast (k.border, k.panel) >= 3.0, "the border token is 3:1 against the panel in high contrast: " + juce::String (formtest::fmContrast (k.border, k.panel)));
+            const auto img = ccPaint (*chart);
+            const auto c = chart->centre();
+            const auto rings = chart->ringRadii();
+            expectEquals ((int) rings.size(), 5);
+
+            for (size_t i = 0; i < rings.size(); ++i)
+            {
+                // the middle of the edge between axis 0 (up) and axis 1 (right): off the spokes, on the ring only
+                const auto a0 = RadarChart::axisAngle (0, 4), a1 = RadarChart::axisAngle (1, 4);
+                const auto mid = juce::Point<float> (c.x + rings[i] * (float) (std::cos (a0) + std::cos (a1)) / 2.0f, c.y + rings[i] * (float) (std::sin (a0) + std::sin (a1)) / 2.0f);
+                double best = 1.0e9;
+
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        best = std::min (best, rcDistance (img.getPixelAt ((int) std::floor (mid.x) + dx, (int) std::floor (mid.y) + dy), k.border));
+
+                expect (best <= 0.5 * rcDistance (k.border, k.panel), "ring " + juce::String ((int) i) + " reaches the border colour on its best pixel, distance " + juce::String (best));
+            }
+
+            const auto spoke = juce::Point<float> (c.x, c.y - 0.5f * rings[4]);   // axis 0 runs straight up
+            double bestSpoke = 1.0e9;
+
+            for (int dx = -1; dx <= 1; ++dx)
+                bestSpoke = std::min (bestSpoke, rcDistance (img.getPixelAt ((int) std::floor (spoke.x) + dx, (int) std::floor (spoke.y)), k.border));
+
+            expect (bestSpoke <= 0.5 * rcDistance (k.border, k.panel), "the spoke too, distance " + juce::String (bestSpoke));
+            chart->setLookAndFeel (nullptr);
+        }
+
     }
 
 };

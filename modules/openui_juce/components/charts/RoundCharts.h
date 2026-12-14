@@ -161,12 +161,34 @@ namespace openui::render::charts
         float opacityOf (int entry) const;   ///< 1, or 0.5 for every segment but the hovered one while one is hovered
         /** "{value}" then "{percentage}%" as the tooltip's Value and Percentage rows read. */
         juce::String percentageText (int entry) const;
+        /** How many times the flex freeze loop has run for this chart: once per layout, not once per paint, hit test or tooltip. */
+        int layoutRuns() const noexcept  { return layoutCount; }
+
+        void update (const ComponentProps&, const RenderContext&) override;
+        void resized() override;
 
     protected:
         void paintPlot (juce::Graphics&, juce::Rectangle<float> plot) override;
         HoverTarget targetAt (juce::Point<float>, juce::Rectangle<float> plot) const override;
         std::vector<TooltipItem> tooltipItems (HoverTarget) const override;
         std::optional<juce::Point<float>> tooltipAnchor (HoverTarget) const override;   // the segment's top centre
+        void dropThemeCaches() override;
+
+    private:
+        /** Every segment's rectangle, one per slice (empty for no data), found once per layout. A layout is the track width and the visible
+            total; the data, a size change and a theme change drop it too. */
+        struct SegmentLayout
+        {
+            bool valid = false;
+            float width = 0.0f;
+            double total = 0.0;
+            std::vector<juce::Rectangle<float>> boxes;
+        };
+
+        const SegmentLayout& segmentLayout() const;
+
+        mutable SegmentLayout layout;
+        mutable int layoutCount = 0;
     };
 
     //==================================================================================================================

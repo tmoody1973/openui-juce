@@ -291,8 +291,9 @@ private:
         }
 
         // .openui-segmented-bar { overflow: hidden }: when the 2 px minimums alone do not fit, the row is cut at the track, not painted past it.
-        // Mutation run: with the clip removed this still passes, because JUCE already clips a component to its own bounds and the track spans them;
-        // so the test guards the outcome (nothing painted past the track), not the clip call itself.
+        // chart->paint (g) is called straight into an image wider than the track: paintEntireComponent would clip to the component's own bounds,
+        // which hides a missing clip (the tests that came with task 1.5 probed outside the component and so could not fail). Mutation run: with
+        // the reduceClipRegion (shape) in paintPlot removed, the probe past the track's right edge reads a segment colour and this fails.
         beginTest ("singleBar: segments that cannot fit are clipped to the track (overflow: hidden)");
         {
             juce::Array<juce::var> labels, values;
@@ -300,19 +301,24 @@ private:
             for (int i = 0; i < 300; ++i)
             {
                 labels.add ("s" + juce::String (i));
-                values.add (0);
+                values.add (i == 0 ? 1000 : 0);   // one large value and the rest zero: 299 minimums of 2 px and their gaps are 1196 px, the track 600
             }
 
             const auto chart = rcBuild<SingleStackedBarChart> (rcProps (labels, values), 600);
             const auto& k = theme::themeOf (*chart);
-            juce::Image img (juce::Image::ARGB, 800, chart->getHeight(), true);
+            const auto track = chart->trackBounds();
+            expect (chart->segmentBounds (299).getRight() > track.getRight() + 50.0f, "the layout really overflows the track: " + juce::String (chart->segmentBounds (299).getRight()));
+            juce::Image img (juce::Image::ARGB, 1400, chart->getHeight(), true);
             {
                 juce::Graphics g (img);
                 g.fillAll (k.panel);
-                chart->paintEntireComponent (g, false);
+                chart->paint (g);
             }
             const auto y = (int) chart->segmentBounds (0).getCentreY();
-            expect (rcDistance (img.getPixelAt (700, y), k.panel) <= 2.0, "nothing is painted past the track's right edge");
+
+            for (const int x : { 604, 700, 900 })
+                expect (rcDistance (img.getPixelAt (x, y), k.panel) <= 2.0, "nothing is painted past the track's right edge, at x " + juce::String (x));
+
             expect (rcDistance (img.getPixelAt (300, y), k.panel) > 6.0, "while the track itself is painted");
         }
 
@@ -405,14 +411,89 @@ private:
             expectEquals (chart->slices()[0].label, juce::String ("Web"), "written order");
             expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 0.75f * 590.0f, 0.01f, "3 of 4 of (592 - one gap of 2)");
 
+            const auto runsBefore = chart->layoutRuns();
             panel.beginPatch();
             panel.pushPatch ("nums = [3, 3]\n");
             panel.endPatch();
             panel.flushForTesting();
             expect (dynamic_cast<SingleStackedBarChart*> (panel.reconciler().find ("root")) == chart);
             expectWithinAbsoluteError (chart->segmentBounds (1).getWidth(), 295.0f, 0.01f, "the edit is read in place: half of 590");
+            chart->segmentBounds (0);
+            expect (chart->layoutRuns() > runsBefore, "the edited data found a new layout, not the old one");
             expectEquals ((int) panel.diagnostics().size(), 0);
         }
+        // Task 1.5 review: the flex freeze loop ran again on every paint, hit test and tooltip. It runs once per layout now: the data, the size and
+        // the theme each start a new one, and nothing else does. Mutation run: with the cache bypassed this fails on the first count.
+        beginTest ("singleBar: the segment layout is found once and reused by paint, hit testing, the tooltip and the legend; size and theme each redo it");
+        {
+            theme::OpenUILookAndFeel dark (theme::Theme::dark);
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C", "D" }), rcNumbers ({ 5, 3, 0, 9 })), 600);
+            chart->segmentBounds (0);
+            const auto base = chart->layoutRuns();
+            expect (base >= 1, "the first look found a layout");
+
+            for (int i = 0; i < 5; ++i)
+            {
+                ccPaint (*chart);
+                chart->hoverAt (chart->segmentBounds (1).getCentre());
+                chart->tooltipText();
+                chart->segmentLineBounds (3);
+            }
+
+            expectEquals (chart->layoutRuns(), base, "five rounds of paint, hover and tooltip reused the layout");
+
+            chart->setSize (500, chart->getHeight());
+            chart->segmentBounds (0);
+            chart->segmentBounds (1);
+            expectEquals (chart->layoutRuns(), base + 1, "a new width found one new layout");
+
+            chart->setLookAndFeel (&dark);
+            chart->segmentBounds (0);
+            chart->segmentBounds (2);
+            expectEquals (chart->layoutRuns(), base + 2, "a theme change found one new layout");
+            chart->setLookAndFeel (nullptr);
+
+            chart->segmentBounds (0);
+            expectEquals (chart->layoutRuns(), base + 3, "and switching back one more");
+        }
+
+        // Task 1.5 review: the 1 px line across each segment is the link blue at 30 percent (light and high contrast). In high contrast a segment
+        // is told apart by its mark, so the line is a finish on top of it: it must still be drawn, in the span the stylesheet gives it, and
+        // must not spill into the gap or the padding beside the segment.
+        beginTest ("singleBar high contrast: the segment line is the link colour at 30 percent over a plain segment, 5 px in from each side, and nowhere else");
+        {
+            theme::OpenUILookAndFeel contrast (theme::Theme::highContrast);
+            const auto chart = rcBuild<SingleStackedBarChart> (rcProps (rcStrings ({ "A", "B", "C" }), rcNumbers ({ 1, 1, 1 })), 600);
+            chart->setLookAndFeel (&contrast);
+            const auto& k = theme::themeOf (*chart);
+            const auto img = ccPaint (*chart);
+            int checked = 0;
+
+            for (int e = 0; e < 3; ++e)
+            {
+                const auto line = chart->segmentLineBounds (e);
+                const auto box = chart->segmentBounds (e);
+                expect (! line.isEmpty(), "segment " + juce::String (e) + " has a line");
+                expect (line.getX() >= box.getX() + SingleStackedBarChart::lineInset - 0.01f && line.getRight() <= box.getRight() - SingleStackedBarChart::lineInset + 0.01f,
+                        "the line is inset 5 px on each side of its segment");
+
+                if (! chart->markIsPlain (e))
+                    continue;   // a marked segment carries a pattern over its fill, so only a plain one has a known colour under the line
+
+                ++checked;
+                const auto expected = chart->seriesColour (e).interpolatedWith (k.link, SingleStackedBarChart::lineAlphaLight);
+                const auto y = (int) line.getY();
+                const auto onLine = img.getPixelAt ((int) line.getCentreX(), y);
+                const auto beside = img.getPixelAt ((int) line.getCentreX(), y - 3);
+                expect (rcDistance (onLine, expected) <= 8.0, "the line is the series colour with the link colour at 30 percent, distance " + juce::String (rcDistance (onLine, expected)));
+                expect (rcDistance (onLine, beside) > 6.0, "and it differs from the segment around it, distance " + juce::String (rcDistance (onLine, beside)));
+                expect (rcDistance (img.getPixelAt ((int) (box.getX() + 2.0f), y), chart->seriesColour (e)) <= 8.0, "inside the 5 px inset the segment is its plain colour");
+            }
+
+            expect (checked >= 1, "the theme has at least one plain segment to probe");
+            chart->setLookAndFeel (nullptr);
+        }
+
     }
 };
 

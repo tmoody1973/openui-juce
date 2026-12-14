@@ -49,7 +49,6 @@ namespace openui::render::markdown
         virtual float cornerRadius() const = 0;      // the theme's radiusLarge for "card" and "sunk", else 0
         virtual juce::Colour fillColour() const = 0; // transparent for "clear"
         virtual int repaintRequests() const = 0;     // repaints the view asked for itself, so a test can tell an idle update from a busy one
-        virtual int sizeInvalidations() const = 0;   // times it asked the panel to re-measure: an unchanged re-parse asks none
         virtual int layoutsComputed() const = 0;     // text layouts built so far
     };
 

@@ -269,8 +269,8 @@ namespace openui::render
             ImImageText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)
             {
                 addAndMakeVisible (picture);
-                runs[0]->useMarkdown (false);   // the title and subtitle are inline markdown (Task 2.4)
-                runs[1]->useMarkdown (false);
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);   // the title and subtitle are inline markdown (Task 2.4)
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
@@ -341,8 +341,8 @@ namespace openui::render
             {
                 addAndMakeVisible (picture);
                 contentTop = imBanner + imTextGap;
-                runs[0]->useMarkdown (false);
-                runs[1]->useMarkdown (false);
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override

@@ -1,6 +1,7 @@
 #include "../FormTestHarness.h"
 #include "../SnapshotCompare.h"
 #include <openui_juce/components/markdown/MdView.h>
+#include <openui_juce/components/ToneLabel.h>
 
 // Milestone 5, Task 2.4 (MOO-950): inline and full Markdown inside the existing text components. Offscreen: no test here opens a
 // window. A component's text is a MdTextView child of its label; these tests read it through the view's test seam.
@@ -60,6 +61,79 @@ namespace
     };
 
     juce::String mdBody() { return "**b** `c` [l](https://x.test/a)"; }
+
+    juce::String mdEscaped (const juce::String& t)  { return t.replace ("\\", "\\\\").replace ("\"", "\\\"").replace ("\n", "\\n"); }
+
+    struct MrTools final : lang::ToolProvider
+    {
+        juce::StringArray toolNames() const override  { return {}; }
+
+        void call (const juce::String&, const juce::var&, std::function<void (lang::ToolResult)> done) override
+        {
+            lang::ToolResult r;
+            r.ok = false;
+            r.code = "tool-error";
+            done (std::move (r));
+        }
+    };
+
+    int mrRootLayouts = 0;
+
+    /** A column root that counts how often it is laid out: a child that asks the panel to re-measure lands here. */
+    struct MrCountingRoot final : render::RenderedComponent
+    {
+        void update (const render::ComponentProps&, const render::RenderContext&) override {}
+
+        int getPreferredHeight (int width) override
+        {
+            int total = 0;
+
+            for (auto* c : getChildren())
+                if (auto* r = dynamic_cast<render::RenderedComponent*> (c))
+                    total += r->getPreferredHeight (width);
+
+            return total;
+        }
+
+        void resized() override
+        {
+            ++mrRootLayouts;
+            int y = 0;
+
+            for (auto* c : getChildren())
+                if (auto* r = dynamic_cast<render::RenderedComponent*> (c))
+                {
+                    const auto h = r->getPreferredHeight (getWidth());
+                    r->setBounds (0, y, getWidth(), h);
+                    y += h;
+                }
+        }
+    };
+
+    /** The OpenUI view and the label that hosts it, as a screen reader reaches it. */
+    juce::Label* mdHostLabel (MdTextView& v)  { return dynamic_cast<juce::Label*> (v.getParentComponent()); }
+
+    /** Presses and releases the mouse on whatever sits at `p` (in `root`'s coordinates), the way a click reaches it. */
+    juce::Component* mdClickAt (juce::Component& root, juce::Point<int> p)
+    {
+        auto* target = root.getComponentAt (p);
+
+        if (target == nullptr)
+            return nullptr;
+
+        const auto local = target->getLocalPoint (&root, p.toFloat());
+        const auto now = juce::Time::getCurrentTime();
+        const auto make = [&] (bool up)
+        {
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), local,
+                                     up ? juce::ModifierKeys() : juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier),
+                                     1.0f, juce::MouseInputSource::defaultOrientation, 0.0f, 0.0f, 0.0f, target, target, now, local, now, 1, false);
+        };
+
+        target->mouseDown (make (false));
+        target->mouseUp (make (true));
+        return target;
+    }
 }
 
 struct MarkdownRetrofitTests : juce::UnitTest
@@ -160,79 +234,279 @@ struct MarkdownRetrofitTests : juce::UnitTest
         beginTest ("plainStaysPlain: CardHeader, Card, ListBlock, ListItem, the callout titles and a step title show their asterisks");
         {
             FmHarness h;
-            h.load ("root = Stack([hdr, card, lb, co, st])\n"
+            h.load ("root = Stack([hdr, card, lb, co, tc, st])\n"
                     "hdr = CardHeader(\"**t**\", \"**s**\")\n"
                     "card = Card([hdr2])\nhdr2 = CardHeader(\"**c**\")\n"
                     "lb = ListBlock([li])\nli = ListItem(\"**i**\", \"**d**\")\n"
                     "$show = true\nco = Callout(\"info\", \"**ct**\", \"d\", $show)\n"
+                    "tc = TextCallout(\"info\", \"**tt**\", \"d\")\n"
                     "st = Steps([a])\na = StepsItem(\"**step**\", \"d\")\n");
-            h.panel.setSize (480, 800);
+            h.panel.setSize (480, 900);
             tests::renderAt (h.panel, 480);
 
+            // A plain text is not a markdown view at all (checked on the views, not on the label text).
             for (auto* v : mdViewsIn (&h.panel))
-                expect (! v->markdown().contains ("**t**") && ! v->markdown().contains ("**s**") && ! v->markdown().contains ("**c**")
-                            && ! v->markdown().contains ("**i**") && ! v->markdown().contains ("**ct**") && ! v->markdown().contains ("**step**"),
-                        "a plain text is not a markdown view: " + v->markdown());
+                for (const char* marker : { "**t**", "**s**", "**c**", "**i**", "**ct**", "**tt**", "**step**" })
+                    expect (! v->markdown().contains (marker), juce::String ("a plain text is not a markdown view: ") + marker);
 
-            const auto expectShown = [&] (const char* address, const juce::String& text)
-            {
-                bool found = false;
+            expectEquals ((int) mdViewsIn (h.at ("hdr")).size(), 0, "CardHeader has no markdown view");
+            expectEquals ((int) mdViewsIn (h.at ("tc")).size(), 0, "TextCallout (title and description) has no markdown view");
+            expectEquals ((int) mdViewsIn (h.at ("li")).size(), 0, "ListItem has no markdown view");
 
-                std::function<void (juce::Component*)> walk = [&] (juce::Component* c)
-                {
-                    if (auto* l = dynamic_cast<juce::Label*> (c))
-                        found = found || l->getText().contains (text);
-
-                    for (auto* child : c->getChildren())
-                        walk (child);
-                };
-
-                walk (h.at (address));
-                expect (found, juce::String (address) + " shows " + text + " as typed");
-            };
-
-            expectShown ("hdr", "**t**");
-            expectShown ("li", "**i**");
+            // The Callout and the step each have exactly one view, for the description and the details, never the title.
+            expectEquals ((int) mdViewsIn (h.at ("co")).size(), 1, "Callout: the description only");
+            expectEquals ((int) mdViewsIn (h.at ("st")).size(), 1, "StepsItem: the details only");
+            // ContextCard is Track 3 (MOO-951) and is not in this worktree; its title is covered when it lands.
         }
 
-        beginTest ("unchangedUpdateDoesNotInvalidateSize: a re-parse with the same text does not resize the panel");
+        beginTest ("commonMarkProfileInCalloutAndSteps: a table, ~~x~~, a task list and a single newline stay literal (reference Callout/index.tsx:6,46; Steps/index.tsx:6,33)");
+        {
+            const juce::String text = "| a | b |\n|---|---|\n| 1 | 2 |\n\n~~x~~\n\n- [ ] task\n\nline1\nline2";
+            const auto escaped = mdEscaped (text);
+            FmHarness h;
+            h.load ("$show = true\nroot = Stack([co, st, tc])\n"
+                    "co = Callout(\"info\", \"T\", \"" + escaped + "\", $show)\n"
+                    "st = Steps([a])\na = StepsItem(\"First\", \"" + escaped + "\")\n"
+                    "tc = TextContent(\"" + escaped + "\")\n");
+            h.panel.setSize (480, 1600);
+            tests::renderAt (h.panel, 480);
+
+            const auto viewOf = [&] (const char* address) -> MdTextView*
+            {
+                auto views = mdViewsIn (h.at (address));
+                return views.empty() ? nullptr : views.front();
+            };
+
+            auto* full = viewOf ("tc");
+            expect (full != nullptr);
+
+            for (auto* address : { "co", "st" })
+            {
+                auto* v = viewOf (address);
+                expect (v != nullptr, juce::String (address) + ": a markdown view holds the text");
+
+                if (v == nullptr || full == nullptr)
+                    continue;
+
+                const auto plain = v->plainText();
+                expect (plain.contains ("~~x~~"), juce::String (address) + ": ~~x~~ is literal");
+                expect (plain.contains ("[ ]"), juce::String (address) + ": the task list marker is literal");
+                expect (plain.contains ("|"), juce::String (address) + ": the table pipes are literal");
+                expect (! full->plainText().contains ("~~x~~"), "control: TextContent (GFM) strikes it through");
+                expect (v->heightFor (400) != full->heightFor (400), juce::String (address) + ": laid out differently from the GFM profile");
+                expect (v->plainText().contains ("line1 line2") || ! v->plainText().contains ("line1\nline2"),
+                        juce::String (address) + ": a single newline is a soft break, not a line break");
+            }
+        }
+
+        beginTest ("streamedReplyStaysMarkdown: every prefix, each ending in a newline too, keeps one view in Markdown mode");
         {
             FmHarness h;
-            h.load (juce::String ("root = Stack([md])\nmd = MarkDownRenderer(\"# Hi\\n\\ntext\")\n"));
-            h.panel.setSize (420, 300);
-            tests::renderAt (h.panel, 420);
+            h.load ("root = Stack([t])\nt = TextContent(\"x\")\n");
+            h.panel.setSize (400, 600);
+            const juce::String reply = "Intro\n\n- a\n- b\n\nEnd\n";
+            MdTextView* first = nullptr;
 
-            auto* view = dynamic_cast<openui::render::markdown::MarkdownView*> (h.at ("md"));
+            for (int n = 1; n <= reply.length(); ++n)
+            {
+                const auto prefix = reply.substring (0, n);
+                h.patch ("t = TextContent(\"" + mdEscaped (prefix) + "\")\n");
+                tests::renderAt (h.panel, 400);
+                auto views = mdViewsIn (h.at ("t"));
+                expectEquals ((int) views.size(), 1, "one view for prefix " + juce::String (n));
+
+                if (views.size() != 1)
+                    continue;
+
+                if (first == nullptr)
+                    first = views.front();
+
+                expect (views.front() == first, "the same view instance for prefix " + juce::String (n));
+                expectEquals (views.front()->markdown(), prefix, "the view holds the prefix as typed");
+                expect (views.front()->isVisible(), "the view stays visible");
+                expect (! prefix.containsNonWhitespaceChars() || ! views.front()->textFonts().empty(),
+                        "the view draws the prefix (a glyph run exists) at " + juce::String (n));
+            }
+        }
+
+        beginTest ("markdownTextIsReadAsPlainTextByAScreenReader: the accessibility handler reports the plain text, not the source");
+        {
+            FmHarness h;
+            h.load ("root = Stack([t, c])\nt = Text(\"text\", \"**b** `c` [l](https://x.test/a)\")\n"
+                    "c = TextContent(\"# Head\\n\\n- one\\n- two\")\n");
+            h.panel.setSize (400, 400);
+            tests::renderAt (h.panel, 400);
+
+            for (auto* address : { "t", "c" })
+            {
+                auto views = mdViewsIn (h.at (address));
+                expect (! views.empty(), juce::String (address) + ": has a view");
+
+                if (views.empty())
+                    continue;
+
+                auto* label = mdHostLabel (*views.front());
+                expect (label != nullptr);
+
+                if (label == nullptr)
+                    continue;
+
+                // Offscreen there is no native window, so Component::getAccessibilityHandler() answers null (juce_Component.cpp:3372,
+                // getWindowHandle). The handler the label would hand a screen reader is built directly instead.
+                auto* tone = dynamic_cast<render::ToneLabel*> (label);
+                expect (tone != nullptr, juce::String (address) + ": the host label is a ToneLabel");
+
+                if (tone == nullptr)
+                    continue;
+
+                const auto owned = tone->createAccessibilityHandler();
+                auto* handler = owned.get();
+                expect (handler != nullptr, juce::String (address) + ": the label builds a handler");
+
+                if (handler == nullptr)
+                    continue;
+
+                const auto plain = views.front()->plainText();
+                expect (plain.isNotEmpty());
+                expectEquals (handler->getTitle(), plain, juce::String (address) + ": the title is the plain text");
+                expect (! handler->getTitle().containsAnyOf ("*`#"), juce::String (address) + ": no markup in the title");
+                auto* value = handler->getValueInterface();
+                expect (value != nullptr);
+
+                if (value != nullptr)
+                    expectEquals (value->getCurrentValueAsString(), plain, juce::String (address) + ": the value is the plain text");
+
+                expectEquals (label->getTitle(), juce::String(), "no title is set on the component: the reconciler owns it (R11 rule 3)");
+            }
+        }
+
+        beginTest ("unchangedUpdateDoesNotRelayoutTheRoot: a re-parse with the same text asks for no re-measure (root re-layouts)");
+        {
+            const juce::String words = "word word word word word word word word word word word word word word word word word word word word word word ";
+            struct Case { juce::String name, body, extra, grown, grownExtra; };
+            const auto w = words;
+            const std::vector<Case> cases {
+                { "Text", "Text(\"text\", \"**b** x\")", "", "Text(\"text\", \"**b** " + w + "\")", "" },
+                { "BoldText", "BoldText(\"text\", \"**b** x\")", "", "BoldText(\"text\", \"**b** " + w + "\")", "" },
+                { "TextContent", "TextContent(\"# Hi\\n\\n- a\")", "", "TextContent(\"# Hi\\n\\n- a " + w + "\")", "" },
+                { "Callout", "Callout(\"info\", \"T\", \"**d**\", $show)", "$show = true\n", "Callout(\"info\", \"T\", \"**d** " + w + "\", $show)", "$show = true\n" },
+                { "StepsItem", "Steps([a])", "a = StepsItem(\"First\", \"**d**\")\n", "Steps([a])", "a = StepsItem(\"First\", \"**d** " + w + "\")\n" },
+                { "EntityList", "EntityList([{ left: \"**l**\", right: \"r\" }])", "", "EntityList([{ left: \"**l** " + w + "\", right: \"r\" }])", "" },
+                { "IconText", "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t**\", \"sub\")", "", "IconText(Icon(\"star\"), \"neutral\", \"m\", \"**t** " + w + "\", \"sub\")", "" },
+                { "MarkDownRenderer", "MarkDownRenderer(\"# Hi\\n\\ntext\")", "", "MarkDownRenderer(\"# Hi\\n\\ntext " + w + "\")", "" },
+            };
+
+            for (auto& c : cases)
+            {
+                render::ComponentRegistry registry;
+                render::registerStandardComponents (registry);
+                registry.add ({ "Counter",
+                                juce::JSON::parse (R"({"type":"object","properties":{"children":{"type":"array","items":{}}},"required":["children"]})"),
+                                "A counting column", { "children" }, [] { return std::make_unique<MrCountingRoot>(); } });
+                MrTools tools;
+                render::Panel panel (registry, {}, tools);
+                panel.setSize (300, 800);
+                const auto program = c.extra + "root = Counter([" + c.body + "])\n";
+                panel.push (program);
+                panel.end();
+                panel.flushForTesting();
+                mrRootLayouts = 0;
+                panel.applyPatch ("note = \"x\"\n");
+                panel.flushForTesting();
+                panel.applyPatch (program);   // the same props again
+                panel.flushForTesting();
+                expectEquals (mrRootLayouts, 0, c.name + ": an unchanged update lays the root out 0 times");
+
+                // The counter does count a real change (so 0 above means something).
+                panel.applyPatch (c.grownExtra + "root = Counter([" + c.grown + "])\n");
+                panel.flushForTesting();
+                expect (mrRootLayouts > 0, c.name + ": a text that wraps lays the root out again");
+            }
+        }
+
+        beginTest ("themeSwitchReachesMarkdownColours: one Text switches light to dark and its ink and link colours follow");
+        {
+            FmHarness h;
+            h.load ("root = Stack([t])\nt = Text(\"text\", \"plain [l](https://x.test/a)\")\n");
+            h.panel.setSize (300, 100);
+            tests::renderAt (h.panel, 300);
+            const auto& light = theme::tokensFor (theme::Theme::light);
+            const auto& dark = theme::tokensFor (theme::Theme::dark);
+            // A Text holds two runs, each its own view (the second is empty); the one that carries the text is the subject.
+            const auto findView = [&]() -> MdTextView*
+            {
+                for (auto* v : mdViewsIn (h.at ("t")))
+                    if (v->markdown().contains ("plain"))
+                        return v;
+
+                return nullptr;
+            };
+
+            auto* view = findView();
             expect (view != nullptr);
 
             if (view == nullptr)
                 return;
 
-            const auto base = view->sizeInvalidations();
-            h.patch ("note = \"x\"\n");   // a re-parse; md's props are unchanged
-            h.patch ("md = MarkDownRenderer(\"# Hi\\n\\ntext\")\n");
-            expectEquals (view->sizeInvalidations(), base, "an unchanged update never asks the panel to re-measure");
+            const auto before = view->textColours();
+            const auto contains = [] (const std::vector<juce::Colour>& all, juce::Colour c)
+            {
+                return std::find (all.begin(), all.end(), c) != all.end();
+            };
+            expect (contains (before, light.link), "light: the link wears the light link token");
+            expect (! contains (before, dark.link), "light: not the dark one");
 
-            h.patch ("md = MarkDownRenderer(\"# Hi\\n\\ntext, longer\")\n");
-            expect (view->sizeInvalidations() > base, "a changed text does");
+            h.panel.setTheme (theme::Theme::dark);
+            tests::renderAt (h.panel, 300);
+            expect (findView() == view, "the same view instance survives the switch");
+            const auto now = view->textColours();
+            expect (contains (now, dark.link), "dark: the link wears the dark link token");
+            expect (! contains (now, light.link), "dark: no light link left");
+            expect (! before.empty() && ! now.empty() && now.front() != before.front(), "the ink changed with the theme");
+
+            h.panel.setTheme (theme::Theme::light);
+            tests::renderAt (h.panel, 300);
+            expect (contains (view->textColours(), light.link), "and back to light");
         }
 
-        beginTest ("themeSwitchReachesMarkdownColours: a retrofitted text re-reads the look");
+        beginTest ("optionCardsLinkClick: a click on a link opens it and does not toggle; a click off it toggles (offscreen, no window)");
         {
             FmHarness h;
-            h.load ("root = Stack([t])\nt = Text(\"text\", \"plain **b**\")\n");
-            h.panel.setSize (300, 100);
-            tests::renderAt (h.panel, 300);
-            auto views = mdViewsIn (h.at ("t"));
-            expect (! views.empty());
+            h.load ("root = Form(\"f\", Buttons([]), [t])\n"
+                    "t = OptionCards(\"g\", \"multiple\", [OptionCard(\"a\", \"" + mdBody() + "\", \"sub\")])\n");
+            h.panel.setSize (480, 400);
+            h.panel.setVisible (true);   // getComponentAt skips an invisible component; there is still no window or peer
+            tests::renderAt (h.panel, 480);
+            MdTextView* view = nullptr;
 
-            if (! views.empty())
-            {
-                const auto before = views[0]->textColours();
-                expect (! before.empty());
-                const auto ink = views[0]->textColours().front();
-                expect (ink.getAlpha() > 0, "the text has an opaque ink");
-            }
+            for (auto* v : mdViewsIn (h.at ("t")))
+                if (v->markdown() == mdBody())
+                    view = v;
+
+            expect (view != nullptr);
+
+            if (view == nullptr)
+                return;
+
+            auto* pill = dynamic_cast<juce::Button*> (view->getParentComponent());
+            expect (pill != nullptr, "the title view sits in the card button");
+
+            if (pill == nullptr)
+                return;
+
+            expect (! pill->getToggleState());
+            h.events.clear();
+            const auto link = view->linkBounds (0).getCentre().toInt();
+            const auto* hitLink = mdClickAt (h.panel, h.panel.getLocalPoint (view, link));
+            expect (hitLink == view, juce::String ("the link press lands on the markdown view, not ") + (hitLink != nullptr ? typeid (*hitLink).name() : "nothing"));
+            expect (! h.events.empty() && h.events[0].type == "open_url", "the link click dispatches open_url");
+            expect (! pill->getToggleState(), "a click on the link does not toggle the card");
+
+            h.events.clear();
+            const auto* hitCard = mdClickAt (h.panel, h.panel.getLocalPoint (pill, juce::Point<int> (3, 3)));
+            expect (hitCard == pill, juce::String ("the off-link press lands on the card, not ") + (hitCard != nullptr ? typeid (*hitCard).name() : "nothing"));
+            expect (pill->getToggleState(), "a click off the link toggles the card");
+            expect (h.events.empty() || h.events[0].type != "open_url", "and opens nothing");
         }
     }
 };

@@ -268,7 +268,7 @@ namespace openui::render
                     else
                         g.drawRoundedRectangle (r, 14.0f, 1.0f);
 
-                    paintCard (g, ink, theme::secondaryInkOf (*this));
+                    paintCard (g, ink);
                     return;
                 }
 
@@ -303,23 +303,17 @@ namespace openui::render
                 icon->drawWithin (g, area, juce::RectanglePlacement::centred, 1.0f);
             }
 
-            void paintCard (juce::Graphics& g, juce::Colour ink, juce::Colour secondary)
+            /** The title and the subtitle are the two markdown children (resized()); this draws the icon tile only. */
+            void paintCard (juce::Graphics& g, juce::Colour ink)
             {
-                int y = 1 + choiceCardPad;
-                const auto x = 1 + choiceCardPad;
-                const auto textWidth = std::max (1, getWidth() - 2 - 2 * choiceCardPad);
+                if (! hasIcon())
+                    return;
 
-                if (hasIcon())
-                {
-                    const juce::Rectangle<float> tile ((float) x, (float) y, (float) choiceCardTile, (float) choiceCardTile);
-                    g.setColour (findColour (juce::TextEditor::backgroundColourId));
-                    g.fillRoundedRectangle (tile, 6.0f);   // radius-s
-                    drawIcon (g, ink, tile.withSizeKeepingCentre ((float) choiceChipIcon, (float) choiceChipIcon));
-                    y += choiceCardTile + choiceCardTileGap;
-                }
-
-                // The title and the subtitle are the two markdown children (resized()); this draws the tile and its icon only.
-                juce::ignoreUnused (y, textWidth, secondary);
+                const auto pad = (float) (1 + choiceCardPad);
+                const juce::Rectangle<float> tile (pad, pad, (float) choiceCardTile, (float) choiceCardTile);
+                g.setColour (findColour (juce::TextEditor::backgroundColourId));
+                g.fillRoundedRectangle (tile, 6.0f);   // radius-s
+                drawIcon (g, ink, tile.withSizeKeepingCentre ((float) choiceChipIcon, (float) choiceChipIcon));
             }
 
             const bool card;
@@ -366,6 +360,11 @@ namespace openui::render
                         p.iconName = top != nullptr && top->type == "Icon" ? fieldText (top->getProperty ("name")) : juce::String();
                         next.push_back (std::move (p));
                     }
+
+                // The link target follows the host on every pass, not only when the items change (a Runtime or form can change under
+                // identical items).
+                for (auto& pill : pills)
+                    pill->setLinkTarget (hostRuntime(), hostForm());
 
                 const auto changed = next != items || newSingle != single;
                 single = newSingle;

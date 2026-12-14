@@ -54,8 +54,8 @@ namespace openui::render
             explicit TbValueText (bool heavyValue)
                 : TextBlock ({ textBodyDefault, textBodySm }, 0, 0), heavy (heavyValue)
             {
-                runs[0]->useMarkdown (false);   // inline markdown: bold, italic, code, links (Task 2.4)
-                runs[1]->useMarkdown (false);
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);   // inline markdown: bold, italic, code, links (Task 2.4)
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override

@@ -13,7 +13,7 @@
 // the full width (the reference: width 100%, flex 1).
 //
 // CALLOUT / TEXTCALLOUT: a 2 px left border in the variant colour, padding 0 14 px (Callout) or 0 16 px (TextCallout), a
-// heavy title and a default-weight description. Description markdown is Milestone 5; it is plain text here. Callout
+// heavy title and a default-weight description. The Callout description is CommonMark markdown (Ruling M8), the TextCallout one is plain. Callout
 // `error` has its OWN colour (design 6.1; the reference draws it with the warning colours) and an unknown variant is
 // `info`; TextCallout's default is `neutral`. A Callout whose `visible` is bound to a `$variable` shows while the
 // variable is true (or the string "true"), hides otherwise, and writes false to it 3000 ms after it became visible
@@ -161,7 +161,7 @@ namespace openui::render
         class CdCallout final : public CdBanner, public CalloutControl, private juce::Timer
         {
         public:
-            CdCallout()  : CdBanner (cdCalloutPad)  { runs[1]->useMarkdown (true); }   // the description is full markdown (Task 2.4); the title stays plain
+            CdCallout()  : CdBanner (cdCalloutPad)  { runs[1]->useMarkdown (markdown::MdProfile::commonMark); }   // the description is full markdown (Task 2.4); the title stays plain
 
             ~CdCallout() override  { stopTimer(); }
 
@@ -625,8 +625,8 @@ namespace openui::render
             CdIconText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)
             {
                 addAndMakeVisible (box);
-                runs[0]->useMarkdown (false);   // the title and subtitle are inline markdown (Task 2.4)
-                runs[1]->useMarkdown (false);
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);   // the title and subtitle are inline markdown (Task 2.4)
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override

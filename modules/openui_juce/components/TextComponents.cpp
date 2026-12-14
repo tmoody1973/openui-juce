@@ -48,7 +48,7 @@ namespace openui::render
         class TextContentComponent final : public TextBlock
         {
         public:
-            TextContentComponent()  : TextBlock ({ textBodyDefault }, 0, 0)  { runs[0]->useMarkdown (true); }
+            TextContentComponent()  : TextBlock ({ textBodyDefault }, 0, 0)  { runs[0]->useMarkdown (markdown::MdProfile::textContent); }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
@@ -77,8 +77,8 @@ namespace openui::render
         public:
             InlineHeaderComponent()  : TextBlock ({ textBodyDefaultHeavy, textBodyDefault }, textSpace3xs, 0)
             {
-                runs[0]->useMarkdown (false);
-                runs[1]->useMarkdown (false);
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override

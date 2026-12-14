@@ -1,5 +1,6 @@
 #include <openui_juce/openui_juce.h>
 #include <cmath>
+#include <openui_juce/components/markdown/MdView.h>
 #include <utility>
 
 using namespace openui;
@@ -588,12 +589,19 @@ struct LayoutTextTests : juce::UnitTest
             expect (root != nullptr && root->getHeight() > 8 * 24, "and the root grew");
         }
 
-        beginTest ("Fix round 1: blank lines are measured and drawn (no truncation)");
+        // Milestone 5 (Task 2.4 fix round 1, m5-rulings-markdown.md Ruling M7): TextContent is Markdown whatever its newlines, as in the
+        // reference (TextContentWrapper.tsx:56-74: remark-gfm + remark-breaks). The M3 expectation counted every line break as a line
+        // ("a\n\nb" was 3 lines). Markdown makes "a\n\nb" two paragraphs, drops a leading or trailing blank line, and keeps a single
+        // newline as a hard break (remark-breaks). The arrives-with-its-text and every-glyph-is-drawn checks are kept, now read from the
+        // Markdown view (the label no longer paints under it).
+        beginTest ("Fix round 1: blank lines are measured and drawn (Markdown heights, no truncation)");
         {
-            const juce::String cases[] = { "a\n\nb", "\na", "a\n", "a\n\n\nb", "a\r\nb", "a\r\n\r\nb", "a\n\n" };
+            struct Blank { juce::String text; int lines; };
+            const Blank cases[] = { { "a\n\nb", 2 }, { "\na", 1 }, { "a\n", 1 }, { "a\n\n\nb", 2 }, { "a\r\nb", 2 }, { "a\r\n\r\nb", 2 }, { "a\n\n", 1 } };
 
-            for (const auto& text : cases)
+            for (const auto& c : cases)
             {
+                const auto& text = c.text;
                 auto registry = ltRegistry();
                 LtTools tools;
                 render::Panel panel (registry, {}, tools);
@@ -616,32 +624,36 @@ struct LayoutTextTests : juce::UnitTest
 
                 auto* label = labels[0];
                 expectEquals (label->getText(), text, name + " arrives with its line breaks");
-                const auto area = label->getBorderSize().subtractedFrom (label->getLocalBounds());
-                const auto& font = label->getFont();
-                const auto maxLines = juce::jmax (1, (int) ((float) area.getHeight() / font.getHeight()));
 
-                // What Label::paint draws.
-                juce::GlyphArrangement drawn;
-                drawn.addFittedText (font, text, 0.0f, 0.0f, (float) area.getWidth(), (float) area.getHeight(),
-                                     juce::Justification::topLeft, maxLines, 1.0f);
+                render::markdown::MdTextView* view = nullptr;
+
+                for (auto* child : label->getChildren())
+                    if (auto* v = dynamic_cast<render::markdown::MdTextView*> (child))
+                        view = v;
+
+                expect (view != nullptr, name + ": drawn by the Markdown view");
+
+                if (view == nullptr)
+                    continue;
+
                 int shown = 0, wanted = 0;
 
-                for (int i = 0; i < drawn.getNumGlyphs(); ++i)
-                    if (! juce::CharacterFunctions::isWhitespace (drawn.getGlyph (i).getCharacter()))
+                for (auto ch : view->plainText())
+                    if (! juce::CharacterFunctions::isWhitespace (ch))
                         ++shown;
 
-                for (auto c : text)
-                    if (! juce::CharacterFunctions::isWhitespace (c))
+                for (auto ch : text)
+                    if (! juce::CharacterFunctions::isWhitespace (ch))
                         ++wanted;
 
-                expectEquals (shown, wanted, name + ": every line is drawn");
-                expect (drawn.getBoundingBox (0, -1, true).getBottom() <= (float) area.getHeight() + 0.5f,
-                        name + ": the drawn text is inside the label");
+                expectEquals (shown, wanted, name + ": every glyph is drawn");
+                const auto lineHeight = (int) std::ceil (label->getFont().getHeight());
+                expect (root->getHeight() >= c.lines * lineHeight,
+                        name + ": height " + juce::String (root->getHeight()) + " covers " + juce::String (c.lines) + " lines");
+                expect (root->getHeight() >= view->heightFor (label->getWidth()), name + ": the root covers the view's own height");
 
-                // Trailing line breaks draw nothing (and CSS ignores them), so they need no height.
-                const auto lines = 1 + text.replace ("\r\n", "\n").replace ("\r", "\n").trimCharactersAtEnd ("\n").retainCharacters ("\n").length();
-                expect (root->getHeight() >= (int) std::ceil ((float) lines * font.getHeight()),
-                        name + ": height " + juce::String (root->getHeight()) + " covers " + juce::String (lines) + " lines");
+                if (c.lines == 1)
+                    expect (root->getHeight() < 2 * lineHeight, name + ": a blank edge adds no line");
             }
         }
 

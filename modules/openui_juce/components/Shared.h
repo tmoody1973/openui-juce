@@ -77,16 +77,13 @@ namespace openui::render
                 label.setBorderSize ({ 0, 0, 0, 0 });
             }
 
-            /** Switches this run to markdown (once, before its first text). `full`: the textContent profile, else inlineOnly. */
-            void useMarkdown (bool full)
+            /** Switches this run to markdown (once, before its first text), parsed under `profile`. */
+            void useMarkdown (markdown::MdProfile profile)
             {
                 if (md != nullptr)
                     return;
 
-                if (full)   md = std::make_unique<markdown::FullMarkdown>();
-                else        md = std::make_unique<markdown::InlineMarkdown>();
-
-                fullMarkdown = full;
+                md = std::make_unique<markdown::MdTextView> (profile);
                 md->setBase (style.sizePixels, style.heavy, style.lineHeight);
                 label.addAndMakeVisible (*md);
                 label.setOverlay (md.get());
@@ -101,16 +98,12 @@ namespace openui::render
             }
 
             bool isMarkdown() const noexcept  { return md != nullptr; }
-            bool mdOn() const noexcept  { return md != nullptr && ! plainBreaks; }
 
-            /** Lines `text` takes at `width`, wrapped exactly as Label's drawFittedText wraps. */
+            /** Lines `text` takes at `width`, wrapped exactly as Label's drawFittedText wraps (a plain run; a markdown run is sized by its view). */
             int lineCount (int width)
             {
                 if (text.isEmpty())
                     return 0;
-
-                if (mdOn())
-                    return std::max (1, md->heightFor (width) / std::max (1, textLineBox (style)));
 
                 if (width != measuredWidth)
                 {
@@ -132,11 +125,11 @@ namespace openui::render
             int fontHeight() const  { return (int) std::ceil (font.getHeight()); }
 
             /** Space above and below the text that centres one line in its line box. A markdown run has its line boxes inside. */
-            int padding() const  { return mdOn() ? 0 : std::max (0, textLineBox (style) - fontHeight()); }
+            int padding() const  { return isMarkdown() ? 0 : std::max (0, textLineBox (style) - fontHeight()); }
 
             int heightAt (int width)
             {
-                if (mdOn())
+                if (isMarkdown())
                     return text.isEmpty() ? 0 : md->heightFor (width);
 
                 const auto lines = lineCount (width);
@@ -150,7 +143,7 @@ namespace openui::render
             /** The widest line unwrapped; kept until the text or the style changes, as lineCount is (shaping is slow). */
             int naturalWidth() const
             {
-                if (mdOn())   // the widest line when nothing wraps (a table or a code block counts as its text)
+                if (isMarkdown())   // the widest line when nothing wraps (a table or a code block counts as its text)
                     return text.isEmpty() ? 0 : md->naturalWidth() + 1;
 
                 if (natural < 0)
@@ -172,35 +165,27 @@ namespace openui::render
                     return;
 
                 text = newText;
+                dirty = true;
                 measuredWidth = natural = -1;
+                label.setText (text, juce::dontSendNotification);   // the source: the layout and the tests read it
 
-                // Inline text keeps blank lines (leading, trailing or doubled) as written, which markdown would collapse, so
-                // such a text is drawn by the label (full markdown keeps one blank line as its paragraph break) (LayoutTextTests "Fix round 1: blank lines are measured and drawn").
+                // What a screen reader gets is the plain text, not the markup (ToneLabel hands it to JUCE's accessibility handler,
+                // so no title is set here: R11 rule 3).
                 if (md != nullptr)
                 {
-                    const auto unix = text.replace ("\r\n", "\n").replace ("\r", "\n");
-                    plainBreaks = unix.startsWithChar ('\n') || unix.endsWithChar ('\n') || unix.contains ("\n\n\n")
-                                  || (! fullMarkdown && unix.contains ("\n\n"));
-                    md->setVisible (! plainBreaks);
-                    label.setOverlay (plainBreaks ? nullptr : md.get());
-                }
-
-                if (mdOn())
-                {
                     md->setMarkdown (text);
-                    label.setText (text, juce::dontSendNotification);   // the label keeps the source text; a screen reader gets the plain text below
-                    label.setTitle (md->plainText());
-                }
-                else
-                {
-                    label.setText (text, juce::dontSendNotification);
+                    label.setAccessibleText (md->plainText());
                 }
             }
 
             void setStyle (const TextStyle& s)
             {
+                if (hasStyle (s))
+                    return;
+
                 font = textFontFor (s);
                 style = s;
+                dirty = true;
                 measuredWidth = natural = -1;
                 label.setFont (font);
 
@@ -216,8 +201,7 @@ namespace openui::render
 
             ToneLabel label;
             std::unique_ptr<markdown::MdTextView> md;
-            bool fullMarkdown = false;
-            bool plainBreaks = false;
+            bool dirty = true;   // the text or the style changed since the block last measured it
             TextStyle style;
             juce::Font font;
             juce::String text;
@@ -325,6 +309,25 @@ namespace openui::render
             void changed()
             {
                 resized();
+
+                // An unchanged update asks nobody to measure again (Task 2.4 carried item 2): a run's text or style changed, or
+                // the block's own geometry did (the card families set their margins before they call this).
+                bool any = false;
+                unsigned present = 0;
+
+                for (auto& run : runs)
+                {
+                    any = any || run->dirty;
+                    run->dirty = false;
+                    present = present * 2 + (run->present ? 1u : 0u);
+                }
+
+                const std::array<int, 5> now { contentLeft, contentRight, contentTop, (int) present, bottomMargin };
+
+                if (! any && measured == now)
+                    return;
+
+                measured = now;
                 invalidatePreferredSize();
             }
 
@@ -332,6 +335,7 @@ namespace openui::render
 
         private:
             int gap, bottomMargin;
+            std::array<int, 5> measured { -1, -1, -1, -1, -1 };
         };
 
         juce::String textProp (const ComponentProps& p, const char* name)

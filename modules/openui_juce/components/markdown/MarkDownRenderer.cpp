@@ -53,7 +53,6 @@ namespace openui::render
 
                 if (sizeChanged)
                 {
-                    ++invalidations;
                     invalidatePreferredSize();
                 }
             }
@@ -124,7 +123,6 @@ namespace openui::render
             }
 
             int repaintRequests() const override  { return repaints; }
-            int sizeInvalidations() const override  { return invalidations; }
             int layoutsComputed() const override  { return layout.layoutsComputed(); }
 
             bool clickLink (int index) override
@@ -257,7 +255,7 @@ namespace openui::render
 
             struct CodeSource { juce::String language, source; };
 
-            int repaints = 0, invalidations = 0;
+            int repaints = 0;
             markdown::MdHostTokens hostTokens;
             markdown::MdLayout layout;
             juce::String variant, shown;

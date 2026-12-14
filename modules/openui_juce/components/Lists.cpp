@@ -394,7 +394,7 @@ namespace openui::render
             LsStepsItem()  : TextBlock ({ textBodyDefaultHeavy, textBodyDefault }, 0, 0)
             {
                 contentLeft = lsBadge + lsStepGap;
-                runs[1]->useMarkdown (true);   // a step's details are full markdown; its title stays plain (Task 2.4)
+                runs[1]->useMarkdown (markdown::MdProfile::commonMark);   // a step's details are full markdown; its title stays plain (Task 2.4)
             }
 
             bool rowHasSubtitle() const override  { return false; }
@@ -479,8 +479,8 @@ namespace openui::render
             LsEntityRow()  : left (textBodyDefault), right (textBodyDefault)
             {
                 right.label.setJustificationType (juce::Justification::topRight);
-                left.useMarkdown (false);    // both cells are inline markdown (Task 2.4)
-                right.useMarkdown (false);
+                left.useMarkdown (markdown::MdProfile::inlineOnly);    // both cells are inline markdown (Task 2.4)
+                right.useMarkdown (markdown::MdProfile::inlineOnly);
                 right.md->setRightAligned (true);
             }
 

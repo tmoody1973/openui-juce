@@ -97,3 +97,48 @@ caller passes `themeOf (*this)`, which is the light tokens.
 - Clicks (fix round 1): `mouseMove` and `mouseUp` answer from the layout placed at this view's own width (`placedLayout()`), so a
   `getPreferredHeight` call at another width cannot leave stale link rectangles. `MarkdownView::linkBounds` exposes a link's
   rectangle so a test can send a real mouse up at it.
+- Theme switches (Task 2.4 fix round 1): the views do not call `MdLayout::dropThemeCache`. Each theme owns one static `Tokens` object
+  and `MdLayout::setTokens` compares that pointer (and the two inks), so a switch empties the cache on the view's next `applyTokens`
+  with no extra re-layout of the host. Test `themeSwitchReachesMarkdownColours` switches one panel light to dark to light and reads the
+  ink and link colours of the same view.
+
+## Ruling M7: blank lines in the retrofitted text components (Task 2.4 fix round 1)
+
+**Decided by the controller.** There is no plain fallback. Every retrofitted component renders through Markdown whatever its newlines
+(the earlier `plainBreaks` switch is deleted; a reply that streams in prefix by prefix stays in Markdown mode with one view instance, so
+there is no flip when a prefix ends in "\n"). Reference: TextContentWrapper.tsx:56-74 (remark-gfm, remark-breaks); the old comment at
+TextComponents.cpp "plain until Milestone 5" is gone.
+- M3 test "Fix round 1: blank lines are measured and drawn" is updated, a ruled change and not a loosening. The old expectation counted
+  every line break as a line (`1 + number of non-trailing newlines`). Markdown gives, and the test now expects, the minimum line counts
+  `"a\n\nb" 2` (two paragraphs), `"\na" 1`, `"a\n" 1`, `"a\n\n\nb" 2`, `"a\r\nb" 2` (remark-breaks: a hard break), `"a\r\n\r\nb" 2`,
+  `"a\n\n" 1` (old: 3, 2, 1, 4, 2, 3, 1). Kept: "arrives with its text" (the label holds the source) and "every glyph is drawn" (now counted
+  from `MdTextView::plainText()`, since the label paints nothing under the view). Dropped: the `Label::paint` fitted-text box check (the
+  label no longer paints). Added: the root covers the view's own height, and a blank edge adds no line.
+
+## Ruling M8: Callout description and StepsItem details use the bare CommonMark profile (Task 2.4 fix round 1)
+
+**Decided by the controller; source wins.** The reference renders both with the bare `MarkDownRenderer` (genui-lib/Callout/index.tsx:6,46;
+genui-lib/Steps/index.tsx:6,33), not TextContent's GFM-plus-breaks wrapper. So `TextRun::useMarkdown` takes an `MdProfile`: `commonMark`
+for those two, `textContent` for TextContent, `inlineOnly` for the inline components. A table, `~~x~~`, a task list and a single
+newline (a soft break, not a hard one) stay literal text in Callout and Steps; test `commonMarkProfileInCalloutAndSteps` checks it
+against a TextContent control. `InlineMarkdown` and `FullMarkdown` stay as thin views for the OptionCards pills and for tests.
+
+## Ruling M9: what a screen reader reads (Task 2.4 fix round 1)
+
+JUCE's `LabelAccessibilityHandler` reports `label.getText()` for both title and value (juce_Label.cpp:542), which is the Markdown source,
+and R11 rule 3 (RenderedComponent.h:22-24) forbids a component setting its own accessible title (the reconciler does, every pass). So
+`ToneLabel` returns its own handler while a view overlays it (`createAccessibilityHandler`), whose title and value are the plain text
+(`MdTextView::plainText()`, set by `TextRun::setText`). The label keeps the source as its text, because the M3 tests and the layout
+read it. No `setTitle` call remains. Offscreen there is no native window, so `Component::getAccessibilityHandler()` answers null
+(juce_Component.cpp:3372); the test builds the handler through `createAccessibilityHandler()` directly and says so.
+
+## Ruling M10: an unchanged update asks nobody to re-measure (Task 2.4 fix round 1)
+
+Carried item 2 is finished in the hosts. `TextRun` carries a `dirty` flag set only when `setText` or `setStyle` changes something
+(`setStyle` returns early for an equal style). `TextBlock::changed()` always re-lays itself out, but calls `invalidatePreferredSize()`
+only when a run was dirty or the block's own geometry changed (content margins, which runs are present, bottom margin), so a card
+family that moves its margins before calling `changed()` still invalidates. The test counts root re-layouts for Text, BoldText,
+TextContent, Callout, StepsItem, EntityList, IconText and MarkDownRenderer (0 on an identical re-parse, more than 0 once the text wraps
+onto more lines), not a counter inside the guard. The `sizeInvalidations()` seam and `MdTextView::onContentChanged` are removed.
+OptionCards: the link target (runtime and form) is refreshed on every `applyProps`, not only when the items change; a mouse-level test
+clicks a link inside a card (opens it, does not toggle) and off it (toggles), offscreen.

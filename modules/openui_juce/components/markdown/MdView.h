@@ -148,9 +148,6 @@ namespace openui::render::markdown
             repaint();
         }
 
-        /** Called when the text or the base changed, so the owner can re-measure. Never called for a repeat. */
-        std::function<void()> onContentChanged;
-
         int heightFor (int width)
         {
             applyTokens();
@@ -284,9 +281,6 @@ namespace openui::render::markdown
         void changed()
         {
             repaint();
-
-            if (onContentChanged)
-                onContentChanged();
         }
 
         const MdProfile profile;

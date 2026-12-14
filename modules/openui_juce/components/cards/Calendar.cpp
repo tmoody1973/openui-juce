@@ -223,13 +223,18 @@ namespace openui::render::cards
     }
 
     Calendar* openCalendarPopover (OverlayHost& host, juce::Component& anchor, bool range, std::optional<Ymd> from, std::optional<Ymd> to,
-                                   std::function<void (Ymd)> onPick, std::function<void()> onDismiss)
+                                   std::function<void (Ymd)> onPick, std::function<void()> onDismiss,
+                                   std::function<void (Calendar&)> beforeShow)
     {
         auto calendar = std::make_unique<Calendar> (range);
         calendar->setSelection (from, to);
         calendar->setFocusDay (from ? *from : todayYmd());
         calendar->onPick = std::move (onPick);
         auto* shown = calendar.get();
+
+        if (beforeShow)
+            beforeShow (*shown);
+
         host.showPopover (std::move (calendar), anchor, std::move (onDismiss));
         return shown;
     }

@@ -325,7 +325,8 @@ namespace openui::render
 
                                                           content = nullptr;
                                                           onDismissed();
-                                                      });
+                                                      },
+                                                      [this] (cards::Calendar& c)  { content = &c; });   // open before the host moves the focus: the table's focus handling reads isOpen()
             }
 
             /** Closes it without a `dismissed` call. */

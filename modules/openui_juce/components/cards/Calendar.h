@@ -68,9 +68,11 @@ namespace openui::render::cards
     };
 
     /** The one way a Calendar is opened: builds it for `range`, selects `from` and `to`, focuses `from` (or today), and shows it in `host`'s
-        popover layer under `anchor`. `onPick` hears days, `onDismiss` Escape and outside clicks. Returns the Calendar the host now owns. */
+        popover layer under `anchor`. `onPick` hears days, `onDismiss` Escape and outside clicks. Returns the Calendar the host now owns. `beforeShow` runs on it just before the host takes it (an owner that must
+        count it as open while the host moves the focus). */
     Calendar* openCalendarPopover (OverlayHost& host, juce::Component& anchor, bool range, std::optional<Ymd> from, std::optional<Ymd> to,
-                                   std::function<void (Ymd)> onPick, std::function<void()> onDismiss);
+                                   std::function<void (Ymd)> onPick, std::function<void()> onDismiss,
+                                   std::function<void (Calendar&)> beforeShow = {});
 
     /** Implemented by the DatePicker field, so a test can read and drive it without a mouse. */
     struct DatePickerView

@@ -1,0 +1,6 @@
+root = Stack([title, up, down, flat, plain], "column", "m")
+title = TextContent("MetricIndicatorInline: value, trend, subtext", "large-heavy")
+up = MetricIndicatorInline("$12,400", "vs last month", {direction: "up", value: 12.5})
+down = MetricIndicatorInline("1,204 users", "since Monday", {direction: "down", value: 3})
+flat = MetricIndicatorInline("98.6", "no change", {direction: "up", value: 0})
+plain = MetricIndicatorInline("42")

@@ -57,3 +57,16 @@ down, because the calendar takes the keyboard focus and its clicks belong to the
 **Decided.** The calendar marks today with a 1.5 px outline in `secondaryInk`, not `accent`. Decision 008 keeps the accent for whatever is
 live or just changed; today is neither. The heavier line (not colour alone) is the cue that survives the high-contrast theme. The selected
 day keeps its filled `primary` look, so the two never read alike.
+
+## Ruling 8: metric trend tone, number text and the strike line (Task 3.4, MOO-951)
+
+**Decided.** The trend of MetricIndicatorInline and MetricIndicatorWithStrikethrough prints `+n%` for `up` and `-n%` for `down`, with `n` formatted by
+`lang::toJsString` (the evaluator's JavaScript number printer: 12.5 is "12.5", 3 is "3", NaN and Infinity by name, no integer cast). An unknown direction
+or a non-number value drops the trend node. Tone follows the direction: up reads the `success` token ink, down the `danger` token ink, and a value of
+zero (or NaN) reads the `neutral` token ink, because "no change" is neither good nor bad. Inks come through `ToneLabel::setRole`, so a theme switch reaches
+the live label. The orange accent is not used. The struck `previousValue` is drawn by hand: a 1 px horizontal line the width of the measured text, at
+0.35 of the font's ascent above the baseline (about the x-height middle where a CSS line-through crosses), in the theme's secondary ink, painted over
+the children. Every update sets or clears every slot (value, previousValue, trend, subtext), so no earlier program's text or strike stays behind.
+
+**Why.** The reference colours by direction only; the zero case is the brief's, and a green "+0%" would claim a gain that is not there. The 0.35 rise is a
+reading of JUCE's metrics, not a measurement of a browser; the test holds it between 0.2 and 0.6 of the ascent.

@@ -64,6 +64,12 @@ namespace openui::render
         /** Takes the library spec from the caller (the one the program is evaluated against). */
         Panel (const ComponentRegistry&, juce::var librarySpec, lang::FunctionMap, lang::ToolProvider&);
 
+    private:
+        /** `unregistered` is worked out once, from `librarySpec`, for the lang layer and the Reconciler alike. */
+        Panel (const ComponentRegistry&, juce::var librarySpec, juce::StringArray unregistered, lang::FunctionMap, lang::ToolProvider&);
+
+    public:
+
         ~Panel() override;
 
         /** The Runtime's stream calls. `streaming` (RenderContext::streaming) is true from the first
@@ -122,6 +128,9 @@ namespace openui::render
             (ImageLoader::~ImageLoader, pool.removeAllJobs (true, -1)), so a host fetch must time out on its own, or
             closing the Panel blocks the message thread until it returns. */
         void setImageFetcher (ImageLoader::Fetch fetch)  { imageLoader.setFetcher (std::move (fetch)); }
+
+        /** The image URLs still waiting for an answer (tests wait for 0 before they look at a picture). */
+        int pendingImagesForTesting() const  { return imageLoader.pendingCount(); }
 
         /** Switches every control under the Panel to `theme`'s look. Nothing is created and nothing rebuilds; controls repaint.
             A descendant that holds the old theme's look explicitly is cleared first, so none stays on it. The current theme

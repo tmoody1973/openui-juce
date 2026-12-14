@@ -52,7 +52,7 @@ namespace openui::lang
         }
     }
 
-    std::optional<Library> Library::fromJson (const juce::var& spec)
+    std::optional<Library> Library::fromJson (const juce::var& spec, const juce::StringArray& extraComponents)
     {
         const auto schema = spec["schema"];
 
@@ -61,7 +61,7 @@ namespace openui::lang
 
         Library lib;
         lib.root = spec["root"].isString() ? spec["root"].toString() : juce::String();
-        lib.schemaContext = SchemaContext::fromSchema (schema);
+        lib.schemaContext = SchemaContext::fromSchema (schema, extraComponents);
 
         if (auto* names = schema["properties"].getDynamicObject())
         {

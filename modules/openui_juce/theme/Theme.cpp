@@ -16,6 +16,7 @@ namespace openui::theme
             t.radiusMedium = 3.0f;   // fields, displays and rows
             t.radiusLarge = 4.0f;    // cards
             t.focusWidth = 2.0f;
+            t.shadowScale = 1.0f;
 
             //            size  weight tracking upper  mono   lineHeight
             t.type.body  = { 14.0f, 400,  0.0f,  false, false, 1.2f };    // body 14 px
@@ -77,6 +78,7 @@ namespace openui::theme
         {
             Tokens t {};
             thShape (t);
+            t.dark = true;
             thCodeOnDisplay (t);
 
             // docs/mockups/*.html (charcoal)
@@ -109,6 +111,8 @@ namespace openui::theme
         {
             Tokens t {};
             thShape (t);
+            t.highContrast = true;
+            t.shadowScale = 0.0f;   // high contrast draws no shadows
 
             t.ground = thc (0xfff0f0f0);  t.panel = thc (0xffffffff);  t.field = thc (0xffffffff);
             t.hairline = thc (0xff595959);  t.border = thc (0xff3d3d3d);  t.dashedOutline = thc (0xff595959);

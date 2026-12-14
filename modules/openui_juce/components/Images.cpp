@@ -1,10 +1,11 @@
 #include "Standard.h"
 #include "Shared.h"
+#include "ButtonFace.h"
 
 // Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge (Milestone 4, task 10). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 17-21 (OpenUI react-ui 0.20.3); design 6.4. The unity build lists
 // TextComponents.cpp, Cards.cpp, Table.cpp and Modal.cpp first, so this file reuses TextBlock, TextRun, textProp, the sunk
-// fill of the card family, TblPagerButton, MdCloseButton and buttonOutlineWash.
+// fill of the card family, TblPagerButton, MoCloseButton and buttonOutlineWash.
 //
 // Every picture comes from the Panel's ImageLoader (RenderContext::services): fetched and decoded off the message thread,
 // delivered here only while the asking component is alive. A component asks again only when its URL changes, so a re-parse
@@ -266,7 +267,12 @@ namespace openui::render
         class ImImageText final : public TextBlock, public ImageShown
         {
         public:
-            ImImageText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)  { addAndMakeVisible (picture); }
+            ImImageText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)
+            {
+                addAndMakeVisible (picture);
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);   // the title and subtitle are inline markdown (Task 2.4)
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
+            }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
@@ -279,6 +285,7 @@ namespace openui::render
                 if (! runs[0]->hasStyle (titleStyle))     runs[0]->setStyle (titleStyle);
                 if (! runs[1]->hasStyle (subtitleStyle))  runs[1]->setStyle (subtitleStyle);
 
+                linkTargets (ctx);
                 runs[0]->setText (textProp (p, "title"));
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -335,10 +342,13 @@ namespace openui::render
             {
                 addAndMakeVisible (picture);
                 contentTop = imBanner + imTextGap;
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 runs[0]->setText (textProp (p, "title"));
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -471,7 +481,7 @@ namespace openui::render
 
             TextRun heading { textBodyDefaultHeavy };
             TextRun counter { textBodySm };
-            MdCloseButton close;
+            MoCloseButton close;
             ImPicture picture { (float) imRadius, false, false };
             TblPagerButton previous { "Previous image", false }, next { "Next image", true };
         };
@@ -483,6 +493,7 @@ namespace openui::render
         public:
             ImGallery()
             {
+                showAll.setLook ({ ButtonVariant::primary, false, false, 1 });   // size small
                 showAll.setButtonText ("Show All");
                 showAll.onClick = [this] { openAt (0); };
                 addChildComponent (showAll);
@@ -528,8 +539,10 @@ namespace openui::render
                 for (size_t i = 0; i < tiles.size(); ++i)
                     tiles[i]->setBounds (rects[i]);
 
-                const auto size = showAll.getBestWidthForHeight (28);
-                showAll.setBounds (getWidth() - 5 - size, getHeight() - 5 - 28, size, 28);
+                // .openui-gallery__show-all-button: absolute, bottom 5px, right 5px; a small Button is buttonSizes[1] high and as wide as the Button makes it
+                const auto& small = buttonSizes[1];
+                const auto width = buttonPreferredWidth (1, showAll.getButtonText(), getWidth());
+                showAll.setBounds (getWidth() - 5 - width, getHeight() - 5 - small.height, width, small.height);
             }
 
             int getPreferredHeight (int width) override
@@ -590,6 +603,7 @@ namespace openui::render
                 }
 
                 showAll.setVisible (entries.size() > (size_t) imMaxTiles);
+                showAll.toFront (false);   // .openui-gallery__show-all-button is absolute, painted after the grid: above the tiles
 
                 if (before != tiles.size() || (before == 0) != entries.empty())
                 {
@@ -672,7 +686,7 @@ namespace openui::render
 
             std::vector<Entry> entries;
             std::vector<std::unique_ptr<ImTile>> tiles;
-            juce::TextButton showAll;
+            ButtonFace showAll;   // the reference's `<Button variant="primary" size="small">` (ImageGallery.js line 41), the shared button face
             ImPreview preview;
             const PanelServices* services = nullptr;   // R11 rule 5: kept until this is destroyed; its members are read at each use
             int index = 0;

@@ -256,7 +256,11 @@ namespace openui::render
         int order = 0;
     };
 
-    Reconciler::Reconciler (const ComponentRegistry& r, juce::var librarySpec) : registry (r), spec (std::move (librarySpec)) {}
+    Reconciler::Reconciler (const ComponentRegistry& r, juce::var librarySpec)
+        : Reconciler (r, librarySpec, ComponentRegistry::unregisteredIn (librarySpec)) {}
+
+    Reconciler::Reconciler (const ComponentRegistry& r, juce::var librarySpec, juce::StringArray unregisteredNames)
+        : registry (r), spec (std::move (librarySpec)), unregistered (std::move (unregisteredNames)) {}
 
     Reconciler::~Reconciler()
     {
@@ -275,7 +279,7 @@ namespace openui::render
         ++passCount;
         const juce::Component::SafePointer<juce::Component> focused (juce::Component::getCurrentlyFocusedComponent());
 
-        Pass pass { store, lang::SchemaContext::fromSchema (spec["schema"]), {}, {}, 0 };
+        Pass pass { store, lang::SchemaContext::fromSchema (spec["schema"], unregistered), {}, {}, 0 };
         auto* root = visit (pass, evaluated.root, evaluated.entry.isNotEmpty() ? evaluated.entry : juce::String ("(root)"), ctx);
 
         for (auto& [address, entry] : live)
@@ -481,6 +485,13 @@ namespace openui::render
         else if (auto* child = visit (pass, value, base, ctx))
         {
             out.push_back (child);   // a single-component slot: no index segment
+        }
+        else if (auto* object = value.getDynamicObject(); object != nullptr && typeid (*object) == typeid (juce::DynamicObject))   // plain literals only, as reconcilerSameValues
+        {
+            // An object literal slot value (CompositeCardItem's footer: {price, button}): its components mount in written order,
+            // each at the object's address plus its key (m5-rulings-cards.md Ruling 10).
+            for (const auto& property : object->getProperties())
+                mountValue (pass, property.value, base + "/" + property.name.toString(), ctx, out, nullptr);
         }
     }
 

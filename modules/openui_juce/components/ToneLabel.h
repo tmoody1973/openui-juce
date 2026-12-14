@@ -59,6 +59,49 @@ namespace openui::render
             removeColour (juce::Label::textColourId);
         }
 
+        /** A child that draws the text instead of the label (a markdown view). The label then paints nothing itself, keeps its text
+            for a screen reader, and gives the child its whole area. */
+        void setOverlay (juce::Component* child)
+        {
+            overlay = child;
+            invalidateAccessibilityHandler();
+            resized();
+            repaint();
+        }
+
+        /** What a screen reader reads while an overlay draws the text: JUCE's Label reports getText(), which is the markdown source.
+            JUCE's own handler is replaced (a title set on the component would be overwritten by the reconciler, R11 rule 3). */
+        void setAccessibleText (const juce::String& plain)
+        {
+            if (plain == accessibleText)
+                return;
+
+            accessibleText = plain;
+            invalidateAccessibilityHandler();
+        }
+
+        std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+        {
+            if (overlay == nullptr)
+                return juce::Label::createAccessibilityHandler();
+
+            return std::make_unique<PlainTextHandler> (*this);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            if (overlay == nullptr)
+                juce::Label::paint (g);
+        }
+
+        void resized() override
+        {
+            juce::Label::resized();
+
+            if (overlay != nullptr)
+                overlay->setBounds (getLocalBounds());
+        }
+
         void lookAndFeelChanged() override
         {
             juce::Label::lookAndFeelChanged();
@@ -91,6 +134,33 @@ namespace openui::render
                 setColour (juce::Label::textColourId, target);
         }
 
+        /** A label as an accessibility client: the title and the value are the plain text. */
+        class PlainTextHandler final : public juce::AccessibilityHandler
+        {
+        public:
+            explicit PlainTextHandler (ToneLabel& l)
+                : juce::AccessibilityHandler (l, juce::AccessibilityRole::label, {}, { std::make_unique<Value> (l) }), owner (l) {}
+
+            juce::String getTitle() const override  { return owner.accessibleText; }
+
+        private:
+            class Value final : public juce::AccessibilityTextValueInterface
+            {
+            public:
+                explicit Value (ToneLabel& l)  : owner (l) {}
+                bool isReadOnly() const override                 { return true; }
+                juce::String getCurrentValueAsString() const override  { return owner.accessibleText; }
+                void setValueAsString (const juce::String&) override   {}
+
+            private:
+                ToneLabel& owner;
+            };
+
+            ToneLabel& owner;
+        };
+
+        juce::String accessibleText;
+        juce::Component* overlay = nullptr;
         std::optional<juce::Colour> fixedColour;
         float fade = 1.0f;
         const theme::Tone theme::Tokens::* role = nullptr;

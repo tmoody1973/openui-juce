@@ -51,8 +51,9 @@ namespace openui::render
 
     /** Which slot of a card block a component sits under, if any (m5-rulings.md Ruling 10). The card sets it for a slot
         in `adjustSlotContext`; every descendant of that slot inherits it, and the standard components that the reference
-        sizes inside a card (Text, BoldText, ListBlock, EntityList, TagBlock, Button) read it to override their own size. */
-    enum class CardSlot { none, compositeBody, compositeFooter, snippetRhs };
+        sizes inside a card (Text, BoldText, ListBlock, EntityList, TagBlock, Button) read it to override their own size. `overImage` is the
+        Visual card's tag slot and a Context card's title slot when it has a picture: a Tag there is size sm on a dark translucent pill. */
+    enum class CardSlot { none, compositeBody, compositeFooter, snippetRhs, overImage };
 
     /** Where and how the component is being rendered. The pointers are owned by the Panel and
         outlive every call; a component must not keep them past the call except `runtime`,

@@ -1,0 +1,6 @@
+root = Stack([title, grid], "column", "m")
+title = TextContent("CompositeCardBlock: header, body, and a price and button footer", "large-heavy")
+grid = CompositeCardBlock([plan, team, plain], "grid", true, @ToAssistant("Compare plans"))
+plan = CompositeCardItem("solo", IconText(Icon("star"), "neutral", "m", "Solo", "For one producer"), [Text("text", "Unlimited projects"), Text("text", "Two synths, eight effects")], {price: BoldText("text", "$9", "per month"), button: Button("Choose Solo", @ToAssistant("Choose Solo"), "primary")})
+team = CompositeCardItem("team", IconText(Icon("star"), "neutral", "m", "Team", "For a band"), [Text("text", "Shared racks"), TagBlock(["Sync", "Stems"])], {price: MetricIndicatorWithStrikethrough("$24", "per month", "$32", {direction: "down", value: 25}), button: Button("Choose Team", @ToAssistant("Choose Team"), "primary")})
+plain = CompositeCardItem("free", Text("text", "Free", "A taste of the rack"))

@@ -2,6 +2,7 @@
 
 #include "Standard.h"
 #include "ToneLabel.h"
+#include "markdown/MdView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +10,7 @@
 
 // Names the component files share (Milestone 5, task 0.4). Moved here from the file that first needed them, unchanged: the text
 // type scale, TextRun and TextBlock and textProp (TextComponents.cpp); buttonOutlineWash (Buttons.cpp); TblPagerButton
-// (Table.cpp); MdCloseButton (Modal.cpp) with its mdCross; dcPlace (Disclosure.cpp). They stay in an unnamed namespace, as they
+// (Table.cpp); MoCloseButton (Modal.cpp) with its moCross; dcPlace (Disclosure.cpp). They stay in an unnamed namespace, as they
 // were: the module is one translation unit (openui_juce.cpp), so every file that includes this sees the one copy.
 
 namespace openui::render
@@ -59,7 +60,11 @@ namespace openui::render
             return (int) std::floor (style.sizePixels * style.lineHeight + 0.5f);
         }
 
-        /** One styled juce::Label inside a text block, and what is known about its size. */
+        /** One styled juce::Label inside a text block, and what is known about its size. A run is plain text unless useMarkdown is
+            called (Task 2.4: Text, BoldText, InlineHeader, EntityList, IconText and ImageText inline; TextContent, a Callout's
+            description and a step's details full). A markdown run keeps its label, which is then a transparent holder for the
+            view: the bounds, the border, the visibility and the tone the components already set on the label all still apply, and
+            the view reads its ink from the label. CardHeader, Card, ListBlock, ListItem and a context card's title stay plain. */
         struct TextRun
         {
             explicit TextRun (const TextStyle& s)  : style (s), font (textFontFor (s))
@@ -72,7 +77,29 @@ namespace openui::render
                 label.setBorderSize ({ 0, 0, 0, 0 });
             }
 
-            /** Lines `text` takes at `width`, wrapped exactly as Label's drawFittedText wraps. */
+            /** Switches this run to markdown (once, before its first text), parsed under `profile`. */
+            void useMarkdown (markdown::MdProfile profile)
+            {
+                if (md != nullptr)
+                    return;
+
+                md = std::make_unique<markdown::MdTextView> (profile);
+                md->setBase (style.sizePixels, style.heavy, style.lineHeight);
+                label.addAndMakeVisible (*md);
+                label.setOverlay (md.get());
+                label.setInterceptsMouseClicks (false, true);   // the view takes a click only on a link
+            }
+
+            /** Where a link click in this run goes. A plain run has none. */
+            void setLinkTarget (const RenderContext& ctx)
+            {
+                if (md != nullptr)
+                    md->setLinkTarget (ctx.runtime, ctx.formName);
+            }
+
+            bool isMarkdown() const noexcept  { return md != nullptr; }
+
+            /** Lines `text` takes at `width`, wrapped exactly as Label's drawFittedText wraps (a plain run; a markdown run is sized by its view). */
             int lineCount (int width)
             {
                 if (text.isEmpty())
@@ -97,11 +124,14 @@ namespace openui::render
 
             int fontHeight() const  { return (int) std::ceil (font.getHeight()); }
 
-            /** Space above and below the text that centres one line in its line box. */
-            int padding() const  { return std::max (0, textLineBox (style) - fontHeight()); }
+            /** Space above and below the text that centres one line in its line box. A markdown run has its line boxes inside. */
+            int padding() const  { return isMarkdown() ? 0 : std::max (0, textLineBox (style) - fontHeight()); }
 
             int heightAt (int width)
             {
+                if (isMarkdown())
+                    return text.isEmpty() ? 0 : md->heightFor (width);
+
                 const auto lines = lineCount (width);
 
                 if (lines == 0)
@@ -113,6 +143,9 @@ namespace openui::render
             /** The widest line unwrapped; kept until the text or the style changes, as lineCount is (shaping is slow). */
             int naturalWidth() const
             {
+                if (isMarkdown())   // the widest line when nothing wraps (a table or a code block counts as its text)
+                    return text.isEmpty() ? 0 : md->naturalWidth() + 1;
+
                 if (natural < 0)
                 {
                     float widest = 0.0f;
@@ -132,16 +165,32 @@ namespace openui::render
                     return;
 
                 text = newText;
+                dirty = true;
                 measuredWidth = natural = -1;
-                label.setText (text, juce::dontSendNotification);
+                label.setText (text, juce::dontSendNotification);   // the source: the layout and the tests read it
+
+                // What a screen reader gets is the plain text, not the markup (ToneLabel hands it to JUCE's accessibility handler,
+                // so no title is set here: R11 rule 3).
+                if (md != nullptr)
+                {
+                    md->setMarkdown (text);
+                    label.setAccessibleText (md->plainText());
+                }
             }
 
             void setStyle (const TextStyle& s)
             {
+                if (hasStyle (s))
+                    return;
+
                 font = textFontFor (s);
                 style = s;
+                dirty = true;
                 measuredWidth = natural = -1;
                 label.setFont (font);
+
+                if (md != nullptr)
+                    md->setBase (s.sizePixels, s.heavy, s.lineHeight);
             }
 
             bool hasStyle (const TextStyle& s) const
@@ -151,6 +200,8 @@ namespace openui::render
             }
 
             ToneLabel label;
+            std::unique_ptr<markdown::MdTextView> md;
+            bool dirty = true;   // the text or the style changed since the block last measured it
             TextStyle style;
             juce::Font font;
             juce::String text;
@@ -241,6 +292,13 @@ namespace openui::render
                 return std::min (widest + contentLeft + contentRight, std::max (0, maxWidth));
             }
 
+            /** Points every markdown run's links at the host (call at the top of update()). */
+            void linkTargets (const RenderContext& ctx)
+            {
+                for (auto& run : runs)
+                    run->setLinkTarget (ctx);
+            }
+
         protected:
             /** Room kept free around the runs (the card family's border and padding); 0 for the plain text blocks. */
             int contentLeft = 0, contentRight = 0, contentTop = 0;
@@ -251,6 +309,25 @@ namespace openui::render
             void changed()
             {
                 resized();
+
+                // An unchanged update asks nobody to measure again (Task 2.4 carried item 2): a run's text or style changed, or
+                // the block's own geometry did (the card families set their margins before they call this).
+                bool any = false;
+                unsigned present = 0;
+
+                for (auto& run : runs)
+                {
+                    any = any || run->dirty;
+                    run->dirty = false;
+                    present = present * 2 + (run->present ? 1u : 0u);
+                }
+
+                const std::array<int, 5> now { contentLeft, contentRight, contentTop, (int) present, bottomMargin };
+
+                if (! any && measured == now)
+                    return;
+
+                measured = now;
                 invalidatePreferredSize();
             }
 
@@ -258,6 +335,7 @@ namespace openui::render
 
         private:
             int gap, bottomMargin;
+            std::array<int, 5> measured { -1, -1, -1, -1, -1 };
         };
 
         juce::String textProp (const ComponentProps& p, const char* name)
@@ -334,13 +412,13 @@ namespace openui::render
             bool right;
         };
 
-        constexpr float mdCross = 4.5f;   // the arms of the X in MdCloseButton
+        constexpr float moCross = 4.5f;   // the arms of the X in MoCloseButton
 
         /** The X in the header. Paints its own cross, so no icon is needed. */
-        class MdCloseButton final : public juce::Button
+        class MoCloseButton final : public juce::Button
         {
         public:
-            MdCloseButton()  : juce::Button ("Close")
+            MoCloseButton()  : juce::Button ("Close")
             {
                 setTitle ("Close");
                 setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -358,10 +436,10 @@ namespace openui::render
                 }
 
                 juce::Path cross;
-                cross.startNewSubPath (c.x - mdCross, c.y - mdCross);
-                cross.lineTo (c.x + mdCross, c.y + mdCross);
-                cross.startNewSubPath (c.x + mdCross, c.y - mdCross);
-                cross.lineTo (c.x - mdCross, c.y + mdCross);
+                cross.startNewSubPath (c.x - moCross, c.y - moCross);
+                cross.lineTo (c.x + moCross, c.y + moCross);
+                cross.startNewSubPath (c.x + moCross, c.y - moCross);
+                cross.lineTo (c.x - moCross, c.y + moCross);
                 g.setColour (ink);
                 g.strokePath (cross, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 

@@ -17,8 +17,8 @@ namespace
     // One line per family, so parallel tracks edit different lines: each track raises its own term from 0.
     constexpr int gsBaseFactories = 55;   // Milestones 3 and 4
     constexpr int gsChartsFactories = 13;   // BarChart, HorizontalBarChart, Series, LineChart, AreaChart, RadarChart, PieChart, RadialChart, SingleStackedBarChart, Slice, ScatterChart, ScatterSeries, Point
-    constexpr int gsMarkdownFactories = 0;
-    constexpr int gsCardsFactories = 0;
+    constexpr int gsMarkdownFactories = 1;
+    constexpr int gsCardsFactories = 13;
     constexpr int gsFactoriesExpected = gsBaseFactories + gsChartsFactories + gsMarkdownFactories + gsCardsFactories;
 
     juce::var gsLibrary()

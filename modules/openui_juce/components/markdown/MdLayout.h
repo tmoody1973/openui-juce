@@ -31,7 +31,7 @@ namespace openui::render::markdown
         juce::String language, source;
     };
 
-    namespace layoutimpl { struct BlockLayout; }
+    namespace layoutimpl { struct BlockLayout; struct Ctx; }
 
     /** Implemented by MarkDownRenderer so a test, or the stillness check, can read and drive it without a mouse. `clickLink` runs
         exactly what a click on that link runs (an OpenUrl action sent to the host) and is false for an index with no link.
@@ -49,6 +49,7 @@ namespace openui::render::markdown
         virtual float cornerRadius() const = 0;      // the theme's radiusLarge for "card" and "sunk", else 0
         virtual juce::Colour fillColour() const = 0; // transparent for "clear"
         virtual int repaintRequests() const = 0;     // repaints the view asked for itself, so a test can tell an idle update from a busy one
+        virtual int sizeInvalidations() const = 0;   // times it asked the panel to re-measure: an unchanged re-parse asks none
         virtual int layoutsComputed() const = 0;     // text layouts built so far
     };
 
@@ -62,6 +63,10 @@ namespace openui::render::markdown
 
         /** Parses with `profile` and calls setContent. */
         void setMarkdown (const juce::String&, MdProfile);
+
+        /** The base text: size in px, heavy or not, line height as a multiple of the size (16, regular, 1.5 by default). A text component
+            sets its own (a 14 px caption, a bold 16 px title); headings, lists and code scale from it. A different base empties the cache. */
+        void setBase (float sizePixels, bool heavy, float lineHeight);
 
         /** Replaces the document. Cache entries of blocks that are no longer in it are dropped; the rest are kept. */
         void setContent (std::vector<MdBlock>);
@@ -97,6 +102,13 @@ namespace openui::render::markdown
             reached the laid-out text itself and not only the next paint. Empty before the first heightFor or paint. */
         std::vector<juce::Colour> textColours() const;
 
+        /** The fonts of the text runs as placed, and the text with no markup (accessible text), for tests and screen readers. */
+        std::vector<juce::Font> textFonts() const;
+        juce::String plainText() const;
+
+        /** Width in px of the widest line when nothing wraps (code and tables count as their text). 0 for an empty document. */
+        int naturalWidth();
+
         /** Block layouts computed so far (cache misses), and cache entries held. For tests. */
         int layoutsComputed() const noexcept   { return computed; }
         int cachedEntries() const noexcept     { return (int) cache.size(); }
@@ -109,6 +121,7 @@ namespace openui::render::markdown
         };
 
         void place (int width);
+        layoutimpl::Ctx context() const;
 
         std::vector<MdBlock> blocks;
         std::vector<juce::String> keys;
@@ -120,6 +133,8 @@ namespace openui::render::markdown
         std::map<std::pair<juce::String, int>, std::shared_ptr<const layoutimpl::BlockLayout>> cache;
         std::vector<Placed> placed;
         std::vector<MdLink> allLinks;
-        int placedWidth = -1, totalHeight = 0, computed = 0;
+        float baseSize = 16.0f, baseLine = 1.5f;
+        bool baseHeavy = false;
+        int placedWidth = -1, totalHeight = 0, computed = 0, natural = -1;
     };
 }

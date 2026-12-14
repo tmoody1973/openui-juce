@@ -36,9 +36,9 @@
 //     round(size * line-height) px (24, 27, 21, 23 px), like a CSS line box; extra lines are one font
 //     height apart, not one line-height apart.
 //   * letter-spacing -0.01em: Font::withExtraKerningFactor (-0.01), a fraction of JUCE's font height.
-//   * Markdown (TextContent, InlineHeader and CardHeader text are markdown in the reference): shown as
-//     plain text until Milestone 5. Colours: the default LookAndFeel's text colour; the reference's
-//     secondary text colour (subtitle, description) is a theme colour, also Milestone 5.
+//   * Markdown (Task 2.4): TextContent is the full textContent profile and InlineHeader's heading and description the
+//     inlineOnly profile (TextRun::useMarkdown). CardHeader stays plain text, as in the reference. Colours: the look's
+//     text colour; the secondary ink for a description comes from the theme.
 
 namespace openui::render
 {
@@ -48,10 +48,11 @@ namespace openui::render
         class TextContentComponent final : public TextBlock
         {
         public:
-            TextContentComponent()  : TextBlock ({ textBodyDefault }, 0, 0) {}
+            TextContentComponent()  : TextBlock ({ textBodyDefault }, 0, 0)  { runs[0]->useMarkdown (true); }
 
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 runs[0]->setStyle (textBodyStyle (textProp (p, "size")));
                 runs[0]->setText (textProp (p, "text"));
                 changed();
@@ -74,10 +75,15 @@ namespace openui::render
         class InlineHeaderComponent final : public TextBlock
         {
         public:
-            InlineHeaderComponent()  : TextBlock ({ textBodyDefaultHeavy, textBodyDefault }, textSpace3xs, 0) {}
-
-            void update (const ComponentProps& p, const RenderContext&) override
+            InlineHeaderComponent()  : TextBlock ({ textBodyDefaultHeavy, textBodyDefault }, textSpace3xs, 0)
             {
+                runs[0]->useMarkdown (false);
+                runs[1]->useMarkdown (false);
+            }
+
+            void update (const ComponentProps& p, const RenderContext& ctx) override
+            {
+                linkTargets (ctx);
                 runs[0]->setText (textProp (p, "heading"));
                 runs[1]->setText (textProp (p, "description"));
                 runs[0]->present = runs[0]->text.isNotEmpty();

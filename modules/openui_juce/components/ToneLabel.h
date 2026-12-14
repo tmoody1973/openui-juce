@@ -59,6 +59,29 @@ namespace openui::render
             removeColour (juce::Label::textColourId);
         }
 
+        /** A child that draws the text instead of the label (a markdown view). The label then paints nothing itself, keeps its text
+            for a screen reader, and gives the child its whole area. */
+        void setOverlay (juce::Component* child)
+        {
+            overlay = child;
+            resized();
+            repaint();
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            if (overlay == nullptr)
+                juce::Label::paint (g);
+        }
+
+        void resized() override
+        {
+            juce::Label::resized();
+
+            if (overlay != nullptr)
+                overlay->setBounds (getLocalBounds());
+        }
+
         void lookAndFeelChanged() override
         {
             juce::Label::lookAndFeelChanged();
@@ -91,6 +114,7 @@ namespace openui::render
                 setColour (juce::Label::textColourId, target);
         }
 
+        juce::Component* overlay = nullptr;
         std::optional<juce::Colour> fixedColour;
         float fade = 1.0f;
         const theme::Tone theme::Tokens::* role = nullptr;

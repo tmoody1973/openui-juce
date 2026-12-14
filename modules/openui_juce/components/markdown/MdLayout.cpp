@@ -10,7 +10,8 @@ namespace openui::render::markdown
     {
         using theme::Tokens;
 
-        constexpr float bodySize = 16.0f, monoSize = 14.0f, bodyLine = 24.0f;   // 16 px at 1.5 (research 14, item 5)
+        constexpr float bodySize = 16.0f, bodyLine = 24.0f;   // 16 px at 1.5 (research 14, item 5)
+        constexpr float monoRatio = 14.0f / 16.0f;            // code is 14 px beside 16 px text; it scales with the base size
         constexpr int listIndent = 20, itemGap = 8, codePad = 25, quoteBar = 4, quoteIndent = 20, boxSize = 14;
         constexpr int cellPadX = 8, cellPadY = 6;
 
@@ -59,6 +60,9 @@ namespace openui::render::markdown
             const Tokens& t;
             juce::Colour ink, secondaryInk;   // from the view, so a host look's text colour is honoured
             bool italic = false;              // inside a block quote
+            float size = bodySize;            // the base text (setBase): a retrofitted component sets its own
+            float lineMul = 1.5f;
+            bool bold = false;
         };
 
         inline juce::Font fontFor (const Style& s)
@@ -86,13 +90,13 @@ namespace openui::render::markdown
                     case MdInline::Kind::text:     appendText (r, i.text, s); break;
                     case MdInline::Kind::emphasis: { auto c = s; c.italic = true; addInlines (r, i.children, c, t); break; }
                     case MdInline::Kind::strong:   { auto c = s; c.bold = true; addInlines (r, i.children, c, t); break; }
-                    case MdInline::Kind::math:     { auto c = s; c.mono = true; c.size = monoSize; appendText (r, i.text, c); break; }
+                    case MdInline::Kind::math:     { auto c = s; c.mono = true; c.size = s.size * monoRatio; appendText (r, i.text, c); break; }
                     case MdInline::Kind::code:
                     {
                         // A chip (research 14: radius 4, padding 2 px 4 px, sunk fill, 1 px border): a thin space each side is the padding.
                         auto c = s;
                         c.mono = true;
-                        c.size = monoSize;
+                        c.size = s.size * monoRatio;
                         const juce::String pad (juce::CharPointer_UTF8 ("\xe2\x80\x89"));
                         appendText (r, pad + i.text + pad, c);
                         r.spans.push_back ({ { start, r.str.getText().length() }, false, true, {} });
@@ -303,7 +307,16 @@ namespace openui::render::markdown
         }
 
         // Line boxes (research 14): body 16 px at 1.5, block quote 1.625; a heading sets 1.25 itself.
-        inline Style bodyStyle (const Ctx& c) { Style s; s.colour = c.ink; s.italic = c.italic; s.lineBox = c.italic ? 26.0f : bodyLine; return s; }
+        inline Style bodyStyle (const Ctx& c)
+        {
+            Style s;
+            s.size = c.size;
+            s.bold = c.bold;
+            s.colour = c.ink;
+            s.italic = c.italic;
+            s.lineBox = c.size * (c.italic ? 1.625f : c.lineMul);   // 24 and 26 at the default 16 px
+            return s;
+        }
 
         inline int addInlineText (BlockLayout& out, const std::vector<MdInline>& v, juce::Point<float> at, int width, Style s, const Ctx& c)
         {
@@ -378,7 +391,7 @@ namespace openui::render::markdown
             {
                 int rowH = 0;
                 Style s = bodyStyle (c);
-                s.bold = row == 0;
+                s.bold = c.bold || row == 0;
 
                 for (int col = 0; col < cols && col < (int) b.rows[row].size(); ++col)
                     rowH = juce::jmax (rowH, addInlineText (out, b.rows[row][(size_t) col],
@@ -412,7 +425,7 @@ namespace openui::render::markdown
                 {
                     auto s = bodyStyle (c);
                     s.bold = true;
-                    s.lineBox = 20.0f;   // 1.25
+                    s.lineBox = c.size * 1.25f;   // 20 at 16 px
                     // JUCE has only regular and bold (700): headings are 600 and strong 560 in the reference. Ruling M5.
                     // every level is 16 px at weight 600 (research 14, item 5)
                     out.height = addInlineText (out, b.inlines, {}, width, s, c);
@@ -424,7 +437,8 @@ namespace openui::render::markdown
 
                 case MdBlock::quote:
                 {
-                    auto inner = Ctx { c.t, c.ink, c.secondaryInk, true };
+                    auto inner = c;
+                    inner.italic = true;
                     auto kids = b.children;
                     const juce::String open (juce::CharPointer_UTF8 ("\xe2\x80\x9c")), close (juce::CharPointer_UTF8 ("\xe2\x80\x9d"));
 
@@ -467,7 +481,7 @@ namespace openui::render::markdown
                 {
                     Rich r;
                     Style s;
-                    s.size = monoSize;
+                    s.size = c.size * monoRatio;
                     s.mono = true;
                     s.colour = c.t.codePlain;
                     appendText (r, b.source.trim(), s);
@@ -542,6 +556,7 @@ namespace openui::render::markdown
     {
         blocks = std::move (next);
         keys.clear();
+        natural = -1;
 
         for (auto& b : blocks)
         {
@@ -580,6 +595,7 @@ namespace openui::render::markdown
         allLinks.clear();
         allCode.clear();
         placedWidth = -1;
+        natural = -1;
     }
 
     void MdLayout::place (int width)
@@ -610,7 +626,7 @@ namespace openui::render::markdown
 
             if (slot == nullptr)
             {
-                slot = std::make_shared<const layoutimpl::BlockLayout> (layoutimpl::build (blocks[i], width, { *tokens, ink, secondaryInk, false }));
+                slot = std::make_shared<const layoutimpl::BlockLayout> (layoutimpl::build (blocks[i], width, context()));
                 ++computed;
             }
 

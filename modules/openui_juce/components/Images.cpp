@@ -266,7 +266,12 @@ namespace openui::render
         class ImImageText final : public TextBlock, public ImageShown
         {
         public:
-            ImImageText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)  { addAndMakeVisible (picture); }
+            ImImageText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)
+            {
+                addAndMakeVisible (picture);
+                runs[0]->useMarkdown (false);   // the title and subtitle are inline markdown (Task 2.4)
+                runs[1]->useMarkdown (false);
+            }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
@@ -279,6 +284,7 @@ namespace openui::render
                 if (! runs[0]->hasStyle (titleStyle))     runs[0]->setStyle (titleStyle);
                 if (! runs[1]->hasStyle (subtitleStyle))  runs[1]->setStyle (subtitleStyle);
 
+                linkTargets (ctx);
                 runs[0]->setText (textProp (p, "title"));
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -335,10 +341,13 @@ namespace openui::render
             {
                 addAndMakeVisible (picture);
                 contentTop = imBanner + imTextGap;
+                runs[0]->useMarkdown (false);
+                runs[1]->useMarkdown (false);
             }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 runs[0]->setText (textProp (p, "title"));
                 runs[1]->setText (textProp (p, "subtitle"));
                 runs[0]->present = runs[0]->text.isNotEmpty();

@@ -159,6 +159,10 @@ namespace openui::render
         bool fieldRequired() const override        { return rules["required"].isBool() && (bool) rules["required"]; }
 
     protected:
+        /** The Panel's runtime and the enclosing form's name, for a control that dispatches a link click (Task 2.4). */
+        lang::Runtime* hostRuntime() const noexcept       { return runtime; }
+        const juce::String& hostForm() const noexcept     { return form; }
+
         virtual void applyProps (const juce::var& props) = 0;
         /** Shows the store's value (void: none) unless a person's edit has not reached the store yet. */
         virtual void applyIncoming (const juce::var& value) = 0;

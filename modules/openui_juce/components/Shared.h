@@ -2,6 +2,7 @@
 
 #include "Standard.h"
 #include "ToneLabel.h"
+#include "markdown/MdView.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,7 +60,11 @@ namespace openui::render
             return (int) std::floor (style.sizePixels * style.lineHeight + 0.5f);
         }
 
-        /** One styled juce::Label inside a text block, and what is known about its size. */
+        /** One styled juce::Label inside a text block, and what is known about its size. A run is plain text unless useMarkdown is
+            called (Task 2.4: Text, BoldText, InlineHeader, EntityList, IconText and ImageText inline; TextContent, a Callout's
+            description and a step's details full). A markdown run keeps its label, which is then a transparent holder for the
+            view: the bounds, the border, the visibility and the tone the components already set on the label all still apply, and
+            the view reads its ink from the label. CardHeader, Card, ListBlock, ListItem and a context card's title stay plain. */
         struct TextRun
         {
             explicit TextRun (const TextStyle& s)  : style (s), font (textFontFor (s))
@@ -72,11 +77,40 @@ namespace openui::render
                 label.setBorderSize ({ 0, 0, 0, 0 });
             }
 
+            /** Switches this run to markdown (once, before its first text). `full`: the textContent profile, else inlineOnly. */
+            void useMarkdown (bool full)
+            {
+                if (md != nullptr)
+                    return;
+
+                if (full)   md = std::make_unique<markdown::FullMarkdown>();
+                else        md = std::make_unique<markdown::InlineMarkdown>();
+
+                fullMarkdown = full;
+                md->setBase (style.sizePixels, style.heavy, style.lineHeight);
+                label.addAndMakeVisible (*md);
+                label.setOverlay (md.get());
+                label.setInterceptsMouseClicks (false, true);   // the view takes a click only on a link
+            }
+
+            /** Where a link click in this run goes. A plain run has none. */
+            void setLinkTarget (const RenderContext& ctx)
+            {
+                if (md != nullptr)
+                    md->setLinkTarget (ctx.runtime, ctx.formName);
+            }
+
+            bool isMarkdown() const noexcept  { return md != nullptr; }
+            bool mdOn() const noexcept  { return md != nullptr && ! plainBreaks; }
+
             /** Lines `text` takes at `width`, wrapped exactly as Label's drawFittedText wraps. */
             int lineCount (int width)
             {
                 if (text.isEmpty())
                     return 0;
+
+                if (mdOn())
+                    return std::max (1, md->heightFor (width) / std::max (1, textLineBox (style)));
 
                 if (width != measuredWidth)
                 {
@@ -97,11 +131,14 @@ namespace openui::render
 
             int fontHeight() const  { return (int) std::ceil (font.getHeight()); }
 
-            /** Space above and below the text that centres one line in its line box. */
-            int padding() const  { return std::max (0, textLineBox (style) - fontHeight()); }
+            /** Space above and below the text that centres one line in its line box. A markdown run has its line boxes inside. */
+            int padding() const  { return mdOn() ? 0 : std::max (0, textLineBox (style) - fontHeight()); }
 
             int heightAt (int width)
             {
+                if (mdOn())
+                    return text.isEmpty() ? 0 : md->heightFor (width);
+
                 const auto lines = lineCount (width);
 
                 if (lines == 0)
@@ -113,6 +150,9 @@ namespace openui::render
             /** The widest line unwrapped; kept until the text or the style changes, as lineCount is (shaping is slow). */
             int naturalWidth() const
             {
+                if (mdOn())   // the widest line when nothing wraps (a table or a code block counts as its text)
+                    return text.isEmpty() ? 0 : md->naturalWidth() + 1;
+
                 if (natural < 0)
                 {
                     float widest = 0.0f;
@@ -133,7 +173,28 @@ namespace openui::render
 
                 text = newText;
                 measuredWidth = natural = -1;
-                label.setText (text, juce::dontSendNotification);
+
+                // Inline text keeps blank lines (leading, trailing or doubled) as written, which markdown would collapse, so
+                // such a text is drawn by the label (full markdown keeps one blank line as its paragraph break) (LayoutTextTests "Fix round 1: blank lines are measured and drawn").
+                if (md != nullptr)
+                {
+                    const auto unix = text.replace ("\r\n", "\n").replace ("\r", "\n");
+                    plainBreaks = unix.startsWithChar ('\n') || unix.endsWithChar ('\n') || unix.contains ("\n\n\n")
+                                  || (! fullMarkdown && unix.contains ("\n\n"));
+                    md->setVisible (! plainBreaks);
+                    label.setOverlay (plainBreaks ? nullptr : md.get());
+                }
+
+                if (mdOn())
+                {
+                    md->setMarkdown (text);
+                    label.setText (text, juce::dontSendNotification);   // the label keeps the source text; a screen reader gets the plain text below
+                    label.setTitle (md->plainText());
+                }
+                else
+                {
+                    label.setText (text, juce::dontSendNotification);
+                }
             }
 
             void setStyle (const TextStyle& s)
@@ -142,6 +203,9 @@ namespace openui::render
                 style = s;
                 measuredWidth = natural = -1;
                 label.setFont (font);
+
+                if (md != nullptr)
+                    md->setBase (s.sizePixels, s.heavy, s.lineHeight);
             }
 
             bool hasStyle (const TextStyle& s) const
@@ -151,6 +215,9 @@ namespace openui::render
             }
 
             ToneLabel label;
+            std::unique_ptr<markdown::MdTextView> md;
+            bool fullMarkdown = false;
+            bool plainBreaks = false;
             TextStyle style;
             juce::Font font;
             juce::String text;
@@ -239,6 +306,13 @@ namespace openui::render
                         widest = std::max (widest, run->naturalWidth());
 
                 return std::min (widest + contentLeft + contentRight, std::max (0, maxWidth));
+            }
+
+            /** Points every markdown run's links at the host (call at the top of update()). */
+            void linkTargets (const RenderContext& ctx)
+            {
+                for (auto& run : runs)
+                    run->setLinkTarget (ctx);
             }
 
         protected:

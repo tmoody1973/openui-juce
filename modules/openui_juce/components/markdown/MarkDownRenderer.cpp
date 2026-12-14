@@ -28,9 +28,14 @@ namespace openui::render
                 const auto raw = lang::toJsString (p.props["variant"]);
                 const auto nextVariant = raw == "card" || raw == "sunk" ? raw : juce::String();
 
+                // Only a change in what the height depends on (the text, the variant's padding) asks the panel to re-measure: an
+                // unchanged re-parse must not resize it (carried from the 2.3 review).
+                bool sizeChanged = false;
+
                 if (nextVariant != variant)
                 {
                     variant = nextVariant;
+                    sizeChanged = true;
                     requestRepaint();
                 }
 
@@ -38,13 +43,19 @@ namespace openui::render
                 {
                     shown = text;
                     parsed = true;
+                    sizeChanged = true;
                     layout.setMarkdown (text, markdown::MdProfile::commonMark);
                     requestRepaint();
                 }
 
                 applyTokens();
                 syncCodeBlocks();
-                invalidatePreferredSize();
+
+                if (sizeChanged)
+                {
+                    ++invalidations;
+                    invalidatePreferredSize();
+                }
             }
 
             int getPreferredHeight (int width) override
@@ -113,6 +124,7 @@ namespace openui::render
             }
 
             int repaintRequests() const override  { return repaints; }
+            int sizeInvalidations() const override  { return invalidations; }
             int layoutsComputed() const override  { return layout.layoutsComputed(); }
 
             bool clickLink (int index) override
@@ -176,23 +188,12 @@ namespace openui::render
 
             juce::Point<float> toLayout (juce::Point<float> p) const  { return p - juce::Point<float> ((float) padding(), (float) padding()); }
 
-            /** True when an OpenUILookAndFeel is in force here (this view's own, else its nearest ancestor's). Otherwise a host
-                look is, and the host owns the colours (Ruling M6). */
-            bool underOpenUILook() const
-            {
-                for (const juce::Component* c = this; c != nullptr; c = c->getParentComponent())
-                    if (dynamic_cast<const theme::OpenUILookAndFeel*> (&c->getLookAndFeel()) != nullptr)
-                        return true;
-
-                return false;
-            }
-
             /** The fill of the "card" or "sunk" variant. Under the OpenUI look it is the theme's field or ground. Under a host
                 look it comes from the host's own window background, so text in the host's text colour is readable on it: sunk
                 is the background itself, card is the background nudged a few percent toward the text colour. */
             juce::Colour fillFor (const juce::String& which) const
             {
-                if (underOpenUILook())
+                if (markdown::mdUnderOpenUILook (*this))
                 {
                     const auto& t = theme::themeOf (*this);
                     return which == "sunk" ? t.ground : t.field;
@@ -204,51 +205,13 @@ namespace openui::render
                                        : background.interpolatedWith (look.findColour (juce::Label::textColourId), 0.08f);
             }
 
-            /** Host look: the light tokens with every colour the layout reads replaced by one derived from the host, so the
-                fill, body ink, secondary ink, link, rules and quote bar all come from the same look and stay readable on
-                the fill. Kept in a member because the layout holds the pointer; its cache is dropped when a colour moved. */
-            const theme::Tokens& applyTokens (juce::Colour ink)
-            {
-                const auto& look = getLookAndFeel();
-                const auto fill = variant.isEmpty() ? look.findColour (juce::ResizableWindow::backgroundColourId) : fillFor (variant);
-                auto next = theme::themeOf (*this);
-                next.ground = look.findColour (juce::ResizableWindow::backgroundColourId);
-                next.field = fill;
-                next.ink = ink;
-                next.secondaryInk = theme::secondaryInkOf (*this);
-                next.hairline = ink.withAlpha (0.2f);
-                next.border = ink.withAlpha (0.35f);
-                next.link = look.findColour (juce::HyperlinkButton::textColourId);
-
-                const auto same = hostTokensValid && hostTokens.ground == next.ground && hostTokens.field == next.field
-                                  && hostTokens.ink == next.ink && hostTokens.secondaryInk == next.secondaryInk
-                                  && hostTokens.link == next.link && hostTokens.hairline == next.hairline && hostTokens.border == next.border;
-
-                if (! same)
-                {
-                    hostTokens = next;
-                    hostTokensValid = true;
-                    layout.dropThemeCache();
-                }
-
-                layout.setTokens (hostTokens, ink, hostTokens.secondaryInk);
-                return hostTokens;
-            }
-
             /** Tokens, body ink and secondary ink as the look resolves them now; the layout empties its cache when any changed.
-                Called from paint() and from every look hook, never cached across one (the theme contract). */
+                Called from paint() and from every look hook, never cached across one (the theme contract). The rule for a host look
+                (Ruling M6) is markdown::mdApplyTokens, shared with the text components' views. */
             const theme::Tokens& applyTokens()
             {
-                const auto ink = getLookAndFeel().findColour (juce::Label::textColourId);
-
-                if (underOpenUILook())
-                {
-                    const auto& t = theme::themeOf (*this);
-                    layout.setTokens (t, ink, theme::secondaryInkOf (*this));
-                    return t;
-                }
-
-                return applyTokens (ink);
+                return markdown::mdApplyTokens (layout, hostTokens, *this, getLookAndFeel().findColour (juce::Label::textColourId),
+                                                variant.isEmpty() ? std::nullopt : std::optional<juce::Colour> (fillFor (variant)));
             }
 
             void syncCodeBlocks()
@@ -290,27 +253,12 @@ namespace openui::render
                 codeShown.resize (codeViews.size());
             }
 
-            void openLink (const juce::String& href)
-            {
-                if (runtime == nullptr)
-                    return;
-
-                // trigger() may delete the Panel and this view: copies on the stack, no member read after it.
-                auto* rt = runtime;
-                const auto form = formName;
-                auto* action = new lang::ActionValue();
-                lang::ActionStep step;
-                step.action = "OpenUrl";
-                step.args.add (href);
-                action->steps.push_back (std::move (step));
-                rt->trigger (href, form, juce::var (action));
-            }
+            void openLink (const juce::String& href)  { markdown::mdOpenLink (runtime, formName, href); }
 
             struct CodeSource { juce::String language, source; };
 
-            int repaints = 0;
-            theme::Tokens hostTokens {};
-            bool hostTokensValid = false;
+            int repaints = 0, invalidations = 0;
+            markdown::MdHostTokens hostTokens;
             markdown::MdLayout layout;
             juce::String variant, shown;
             bool parsed = false;

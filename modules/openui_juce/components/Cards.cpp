@@ -161,7 +161,7 @@ namespace openui::render
         class CdCallout final : public CdBanner, public CalloutControl, private juce::Timer
         {
         public:
-            CdCallout()  : CdBanner (cdCalloutPad) {}
+            CdCallout()  : CdBanner (cdCalloutPad)  { runs[1]->useMarkdown (true); }   // the description is full markdown (Task 2.4); the title stays plain
 
             ~CdCallout() override  { stopTimer(); }
 
@@ -184,6 +184,7 @@ namespace openui::render
                 shown = boundVar.isEmpty() || truthy;
 
                 setKind (cdCalloutKind (textProp (p, "variant")), true);
+                linkTargets (ctx);
                 setTexts (p);
                 setVisible (shown);
                 countdown (shown && boundVar.isNotEmpty());
@@ -624,10 +625,13 @@ namespace openui::render
             CdIconText()  : TextBlock ({ textBodySmHeavy, textBodySm }, 0, 0)
             {
                 addAndMakeVisible (box);
+                runs[0]->useMarkdown (false);   // the title and subtitle are inline markdown (Task 2.4)
+                runs[1]->useMarkdown (false);
             }
 
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 vertical = textProp (p, "layout") == "vertical";
                 const bool bold = (bool) p.props["bold"];
                 const TextStyle titleStyle { vertical ? 16.0f : 14.0f, bold || ! vertical, 1.5f };

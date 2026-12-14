@@ -103,7 +103,7 @@ Supports decision 015 (`docs/decisions/015-explain-this.md`). Section numbers in
 
 **Under the hood:** our own PolyBLEP oscillators (a method that keeps saw and square waves from making false high notes), `juce::ADSR` for the amp envelope, `dsp::LadderFilter` for the filter. One filter per synth, shared by all held notes (3.2, decision 8).
 
-**Timing note for the lesson:** waveform, octave, attack, decay and sustain are read when a note starts, and release when it ends. Changing them while a note is held applies to the next note (3.2). The lesson should say "play a new note" after each change.
+**Timing note for the lesson:** waveform, octave, attack, decay and sustain are read when a note starts, and release when it ends. Changing waveform, octave, attack, decay or sustain while a note is held applies to the next note; a release change still reaches the held note, because release is read when it ends (3.2). The lesson should say "play a new note" after each change.
 
 ### Oscillator parameters (two per synth, `o` is 1 or 2)
 

@@ -410,104 +410,114 @@ namespace openui::render::markdown
             return out;
         }
 
-        BlockLayout build (const MdBlock& b, int width, const Ctx& c)
+        inline BlockLayout buildHeading (const MdBlock& b, int width, const Ctx& c)
         {
             BlockLayout out;
+            auto s = bodyStyle (c);
+            s.bold = true;
+            s.lineBox = c.size * 1.25f;   // 20 at 16 px
+            // JUCE has only regular and bold (700): headings are 600 and strong 560 in the reference. Ruling M5.
+            // every level is 16 px at weight 600 (research 14, item 5)
+            out.height = addInlineText (out, b.inlines, {}, width, s, c);
+            return out;
+        }
+
+        inline BlockLayout buildQuote (const MdBlock& b, int width, const Ctx& c)
+        {
+            BlockLayout out;
+            auto inner = c;
+            inner.italic = true;
+            auto kids = b.children;
+            const juce::String open (juce::CharPointer_UTF8 ("\xe2\x80\x9c")), close (juce::CharPointer_UTF8 ("\xe2\x80\x9d"));
+
+            // The reference adds curly quotes with ::before on the first child and ::after on the last (research 14).
+            if (! kids.empty() && (kids.front().kind == MdBlock::paragraph || kids.front().kind == MdBlock::heading))
+            {
+                MdInline q;
+                q.text = open;
+                kids.front().inlines.insert (kids.front().inlines.begin(), std::move (q));
+            }
+
+            if (! kids.empty() && (kids.back().kind == MdBlock::paragraph || kids.back().kind == MdBlock::heading))
+            {
+                MdInline q;
+                q.text = close;
+                kids.back().inlines.push_back (std::move (q));
+            }
+
+            auto seq = sequence (kids, juce::jmax (1, width - quoteIndent), inner);
+            Item bar;
+            bar.colour = c.ink.withAlpha (0.7f);
+            bar.r = { 0.0f, 0.0f, (float) quoteBar, (float) seq.height };
+            out.items.push_back (std::move (bar));
+            absorb (out, seq, (float) quoteIndent, 0.0f);
+            out.height = seq.height;
+            return out;
+        }
+
+        inline BlockLayout buildRule (int width, const Ctx& c)
+        {
+            BlockLayout out;
+            Item line;
+            line.colour = c.t.border;
+            line.r = { 0.0f, 0.0f, (float) width, 1.0f };
+            out.items.push_back (std::move (line));
+            out.height = 1;
+            return out;
+        }
+
+        inline BlockLayout buildCodeBlock (const MdBlock& b, int width, const Ctx& c)
+        {
+            BlockLayout out;
+            Rich r;
+            Style s;
+            s.size = c.size * monoRatio;
+            s.mono = true;
+            s.colour = c.t.codePlain;
+            appendText (r, b.source.trim(), s);
+            BlockLayout text;
+            const int h = addText (text, r, { (float) codePad, (float) codePad }, juce::jmax (1, width - 2 * codePad), s, Wrap::none, 0.0f);
+            out.height = h + 2 * codePad;
+            Item bg;
+            bg.colour = c.t.display;
+            bg.corner = c.t.radiusMedium;
+            bg.r = { 0.0f, 0.0f, (float) width, (float) out.height };
+            bg.codeFallback = true;
+
+            for (auto& it : text.items)   // a long line is cut at the block, not drawn to the edge of the view
+            {
+                it.codeFallback = true;
+                it.clip = bg.r;
+            }
+
+            out.items.push_back (std::move (bg));
+            absorb (out, text, 0.0f, 0.0f);
+            out.codeBlocks.push_back ({ bg.r, b.language.isEmpty() ? juce::String ("text") : b.language, b.source.trim() });
+            return out;
+        }
+
+        BlockLayout build (const MdBlock& b, int width, const Ctx& c)
+        {
             width = juce::jmax (1, width);
 
             switch (b.kind)
             {
                 case MdBlock::paragraph:
+                {
+                    BlockLayout out;
                     out.height = addInlineText (out, b.inlines, {}, width, bodyStyle (c), c);
-                    break;
-
-                case MdBlock::heading:
-                {
-                    auto s = bodyStyle (c);
-                    s.bold = true;
-                    s.lineBox = c.size * 1.25f;   // 20 at 16 px
-                    // JUCE has only regular and bold (700): headings are 600 and strong 560 in the reference. Ruling M5.
-                    // every level is 16 px at weight 600 (research 14, item 5)
-                    out.height = addInlineText (out, b.inlines, {}, width, s, c);
-                    break;
+                    return out;
                 }
 
-                case MdBlock::list:  out = buildList (b, width, c); break;
-                case MdBlock::table: out = buildTable (b, width, c); break;
-
-                case MdBlock::quote:
-                {
-                    auto inner = c;
-                    inner.italic = true;
-                    auto kids = b.children;
-                    const juce::String open (juce::CharPointer_UTF8 ("\xe2\x80\x9c")), close (juce::CharPointer_UTF8 ("\xe2\x80\x9d"));
-
-                    // The reference adds curly quotes with ::before on the first child and ::after on the last (research 14).
-                    if (! kids.empty() && (kids.front().kind == MdBlock::paragraph || kids.front().kind == MdBlock::heading))
-                    {
-                        MdInline q;
-                        q.text = open;
-                        kids.front().inlines.insert (kids.front().inlines.begin(), std::move (q));
-                    }
-
-                    if (! kids.empty() && (kids.back().kind == MdBlock::paragraph || kids.back().kind == MdBlock::heading))
-                    {
-                        MdInline q;
-                        q.text = close;
-                        kids.back().inlines.push_back (std::move (q));
-                    }
-
-                    auto seq = sequence (kids, juce::jmax (1, width - quoteIndent), inner);
-                    Item bar;
-                    bar.colour = c.ink.withAlpha (0.7f);
-                    bar.r = { 0.0f, 0.0f, (float) quoteBar, (float) seq.height };
-                    out.items.push_back (std::move (bar));
-                    absorb (out, seq, (float) quoteIndent, 0.0f);
-                    out.height = seq.height;
-                    break;
-                }
-
-                case MdBlock::rule:
-                {
-                    Item line;
-                    line.colour = c.t.border;
-                    line.r = { 0.0f, 0.0f, (float) width, 1.0f };
-                    out.items.push_back (std::move (line));
-                    out.height = 1;
-                    break;
-                }
-
-                case MdBlock::codeBlock:
-                {
-                    Rich r;
-                    Style s;
-                    s.size = c.size * monoRatio;
-                    s.mono = true;
-                    s.colour = c.t.codePlain;
-                    appendText (r, b.source.trim(), s);
-                    BlockLayout text;
-                    const int h = addText (text, r, { (float) codePad, (float) codePad }, juce::jmax (1, width - 2 * codePad), s, Wrap::none, 0.0f);
-                    out.height = h + 2 * codePad;
-                    Item bg;
-                    bg.colour = c.t.display;
-                    bg.corner = c.t.radiusMedium;
-                    bg.r = { 0.0f, 0.0f, (float) width, (float) out.height };
-                    bg.codeFallback = true;
-
-                    for (auto& it : text.items)   // a long line is cut at the block, not drawn to the edge of the view
-                    {
-                        it.codeFallback = true;
-                        it.clip = bg.r;
-                    }
-
-                    out.items.push_back (std::move (bg));
-                    absorb (out, text, 0.0f, 0.0f);
-                    out.codeBlocks.push_back ({ bg.r, b.language.isEmpty() ? juce::String ("text") : b.language, b.source.trim() });
-                    break;
-                }
+                case MdBlock::heading:   return buildHeading (b, width, c);
+                case MdBlock::list:      return buildList (b, width, c);
+                case MdBlock::table:     return buildTable (b, width, c);
+                case MdBlock::quote:     return buildQuote (b, width, c);
+                case MdBlock::rule:      return buildRule (width, c);
+                case MdBlock::codeBlock: return buildCodeBlock (b, width, c);
             }
 
-            return out;
+            return {};
         }
 
         inline void keyOf (juce::String& s, const std::vector<MdInline>& v)

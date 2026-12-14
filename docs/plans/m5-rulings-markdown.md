@@ -164,3 +164,28 @@ ink, `primary` (the checked task box) is the host's `TextButton::buttonOnColourI
 on it. `hostLookColoursCode` runs a fenced block under a light and a dark `LookAndFeel_V4` and checks the code text is the host ink
 and reads on the host ground (4.5 : 1). It failed before the change (light host: contrast 1.29). The task box has no test seam; its
 colours follow the same derivation.
+
+## Ruling M12: streaming cost of one very long paragraph (Track 2 review M-9, pre-merge tidy)
+
+Measured offscreen, one character at a time through one component, update plus `flushForTesting()` per chunk, Debug build, load average
+12.5 to 13 (a loaded machine, so read these as upper bounds). The test is `streamingCostOfOneLongParagraph`; it logs and asserts nothing
+about the clock.
+
+| Characters in the paragraph | Worst chunk so far (MarkDownRenderer) | Total so far |
+| --- | --- | --- |
+| 500 | 2.7 ms | 0.5 s |
+| 1,000 | 6.2 ms (40.6 ms in the earlier, busier run) | 2.0 s (2.9 s) |
+| 1,500 | 16.8 ms | 4.6 s |
+| 3,000 | 182 ms | 28.5 s |
+| 6,000 | 354 ms | 119.7 s |
+
+TextContent at 1,500 characters: worst chunk 109 ms (one spike), total 5.5 s, mean 3.7 ms. The 20,000 character run was started and
+stopped after 10 minutes without finishing; by the curve above it would take well over 10 minutes and chunks of seconds. Cost per
+chunk grows with the length of the paragraph, so the total is quadratic.
+
+Ruling: no change in this round. The controller's fix, re-parsing and laying out only the last block, does nothing here: one paragraph is
+one block, and the layout is already cached per top-level block per width. The real fix is a laid-out prefix cache inside one block, which
+is a layout rewrite, not a tidy. Accepted because the stream a model produces is many short blocks (a block under about 1,000
+characters stays under 16 ms), and a single paragraph past about 1,500 characters is not a case the product asks for. The ceiling is
+named in `MarkDownRenderer.cpp` (`ponytail:` comment). Revisit if a recorded replay or a live response shows a stall: the upgrade path is
+to keep the previous parse and line layout and re-lay out from the last unfinished line.

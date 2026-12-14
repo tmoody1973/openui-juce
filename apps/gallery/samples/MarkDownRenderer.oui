@@ -1,0 +1,5 @@
+root = Stack([title, clear, card, sunk], "column", "m")
+title = TextContent("MarkDownRenderer: CommonMark, three variants; a fenced block is a CodeBlock, a link sends OpenUrl", "large-heavy")
+clear = MarkDownRenderer("# Heading\n\nSome **bold**, *italic* and `inline code`, and a [link](https://example.com/docs).\n\n- first\n- second\n  - nested\n\n1. one\n2. two\n\n> A quote, set in italics.\n\n```cpp\nint main()\n{\n    return 0;\n}\n```\n")
+card = MarkDownRenderer("**card** variant: padding 16, the theme's corner radius.\n\n---\n\nAfter a rule.", "card")
+sunk = MarkDownRenderer("**sunk** variant: the same padding on the ground colour.", "sunk")

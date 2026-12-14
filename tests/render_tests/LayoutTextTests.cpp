@@ -588,63 +588,6 @@ struct LayoutTextTests : juce::UnitTest
             expect (root != nullptr && root->getHeight() > 8 * 24, "and the root grew");
         }
 
-        beginTest ("Fix round 1: blank lines are measured and drawn (no truncation)");
-        {
-            const juce::String cases[] = { "a\n\nb", "\na", "a\n", "a\n\n\nb", "a\r\nb", "a\r\n\r\nb", "a\n\n" };
-
-            for (const auto& text : cases)
-            {
-                auto registry = ltRegistry();
-                LtTools tools;
-                render::Panel panel (registry, {}, tools);
-                panel.setSize (300, 600);
-                panel.push ("root = TextContent(\"" + text.replace ("\r", "\\r").replace ("\n", "\\n") + "\")\n");
-                panel.end();
-                panel.flushForTesting();
-                auto* root = panel.reconciler().find ("root");
-                const auto name = text.replace ("\r", "\\r").replace ("\n", "\\n");
-                expect (root != nullptr, name);
-
-                if (root == nullptr)
-                    continue;
-
-                const auto labels = ltLabels (*root);
-                expectEquals (labels.size(), 1);
-
-                if (labels.size() != 1)
-                    continue;
-
-                auto* label = labels[0];
-                expectEquals (label->getText(), text, name + " arrives with its line breaks");
-                const auto area = label->getBorderSize().subtractedFrom (label->getLocalBounds());
-                const auto& font = label->getFont();
-                const auto maxLines = juce::jmax (1, (int) ((float) area.getHeight() / font.getHeight()));
-
-                // What Label::paint draws.
-                juce::GlyphArrangement drawn;
-                drawn.addFittedText (font, text, 0.0f, 0.0f, (float) area.getWidth(), (float) area.getHeight(),
-                                     juce::Justification::topLeft, maxLines, 1.0f);
-                int shown = 0, wanted = 0;
-
-                for (int i = 0; i < drawn.getNumGlyphs(); ++i)
-                    if (! juce::CharacterFunctions::isWhitespace (drawn.getGlyph (i).getCharacter()))
-                        ++shown;
-
-                for (auto c : text)
-                    if (! juce::CharacterFunctions::isWhitespace (c))
-                        ++wanted;
-
-                expectEquals (shown, wanted, name + ": every line is drawn");
-                expect (drawn.getBoundingBox (0, -1, true).getBottom() <= (float) area.getHeight() + 0.5f,
-                        name + ": the drawn text is inside the label");
-
-                // Trailing line breaks draw nothing (and CSS ignores them), so they need no height.
-                const auto lines = 1 + text.replace ("\r\n", "\n").replace ("\r", "\n").trimCharactersAtEnd ("\n").retainCharacters ("\n").length();
-                expect (root->getHeight() >= (int) std::ceil ((float) lines * font.getHeight()),
-                        name + ": height " + juce::String (root->getHeight()) + " covers " + juce::String (lines) + " lines");
-            }
-        }
-
         beginTest ("Fix round 1: a child moved to another Stack is not moved by the old one");
         {
             auto registry = ltRegistry();

@@ -52,10 +52,15 @@ namespace openui::render
         {
         public:
             explicit TbValueText (bool heavyValue)
-                : TextBlock ({ textBodyDefault, textBodySm }, 0, 0), heavy (heavyValue) {}
+                : TextBlock ({ textBodyDefault, textBodySm }, 0, 0), heavy (heavyValue)
+            {
+                runs[0]->useMarkdown (markdown::MdProfile::inlineOnly);   // inline markdown: bold, italic, code, links (Task 2.4)
+                runs[1]->useMarkdown (markdown::MdProfile::inlineOnly);
+            }
 
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 const auto size = tbSizeIndex (cardTextSize (ctx, textProp (p, "size")));
                 const TextStyle valueStyle { tbValuePixels[size], heavy, 1.5f };
                 const TextStyle subtextStyle { tbSubtextPixels[size], false, 1.5f };

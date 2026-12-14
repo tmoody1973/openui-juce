@@ -248,9 +248,9 @@ namespace openui::render::cards
         auto box = getLocalBounds().toFloat().reduced (0.5f);
 
         g.setColour (live ? t.panel : t.ground);
-        g.fillRoundedRectangle (box, 14.0f);
+        g.fillRoundedRectangle (box, t.radiusLarge);
         g.setColour (live && hovered ? theme::secondaryInkOf (*this) : t.border);
-        g.drawRoundedRectangle (box, 14.0f, 1.0f);
+        g.drawRoundedRectangle (box, t.radiusLarge, 1.0f);
 
         if (! chevronShown())
             return;
@@ -277,12 +277,24 @@ namespace openui::render::cards
 
     void CardItemBase::paintOverChildren (juce::Graphics& g)
     {
-        if (! hasKeyboardFocus (false) || ! clickable())
+        if (! focused || ! clickable())
             return;
 
         const auto& t = theme::themeOf (*this);
         g.setColour (t.focus);
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (t.focusWidth * 0.5f), 14.0f, t.focusWidth);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (t.focusWidth * 0.5f), t.radiusLarge, t.focusWidth);
+    }
+
+    void CardItemBase::focusGained (FocusChangeType)
+    {
+        focused = true;
+        repaint();
+    }
+
+    void CardItemBase::focusLost (FocusChangeType)
+    {
+        focused = false;
+        repaint();
     }
 
     void CardItemBase::mouseEnter (const juce::MouseEvent&)
@@ -352,14 +364,12 @@ namespace openui::render::cards
                 return cardBlockDefaultGap;
 
             const auto text = v.toString().trim();
-            auto number = text.getCharPointer();
             const auto digits = text.initialSectionContainingOnly ("0123456789.-");
             const auto unit = text.substring (digits.length()).trim();
 
             if (digits.isEmpty() || (unit != "" && unit != "px" && unit != "rem" && unit != "em"))
                 return cardBlockDefaultGap;
 
-            juce::ignoreUnused (number);
             const auto scale = (unit == "rem" || unit == "em") ? 16.0 : 1.0;
             return std::max (0, juce::roundToInt (digits.getDoubleValue() * scale));
         }
@@ -369,8 +379,8 @@ namespace openui::render::cards
         : config (c), strip (std::make_unique<juce::Component>()), scroller (std::make_unique<Scroller>())
     {
         scroller->setViewedComponent (strip.get(), false);
-        scroller->setScrollBarsShown (false, false);
-        scroller->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::nonHover);
+        scroller->setScrollBarsShown (false, false, false, true);   // no bars, but the wheel and trackpad still scroll sideways
+        scroller->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::all);
         scroller->onScroll = [this] { repaint(); };
         addChildComponent (scroller.get());
         setWantsKeyboardFocus (false);
@@ -541,6 +551,34 @@ namespace openui::render::cards
     bool CardBlockLayout::fadeRight() const
     {
         return carousel && scrollX() + scroller->getMaximumVisibleWidth() < strip->getWidth();
+    }
+
+    void CardBlockLayout::scrollItemIntoView (int index)
+    {
+        const auto laid = plan (getWidth());
+
+        if (! carousel || index < 0 || index >= (int) laid.rects.size())
+            return;
+
+        const auto card = laid.rects[(size_t) index];
+        const int shown = scroller->getMaximumVisibleWidth();
+
+        if (card.getX() < scrollX())                       setScrollX (card.getX());
+        else if (card.getRight() > scrollX() + shown)      setScrollX (card.getRight() - shown);
+    }
+
+    void CardBlockLayout::focusOfChildComponentChanged (FocusChangeType)
+    {
+        auto* focus = getCurrentlyFocusedComponent();
+        const auto items = liveItems();
+
+        for (auto* c = focus; c != nullptr && c != this; c = c->getParentComponent())
+            for (size_t i = 0; i < items.size(); ++i)
+                if (items[i] == c)
+                {
+                    scrollItemIntoView ((int) i);   // a card tabbed to inside the strip must be in view
+                    return;
+                }
     }
 
     void CardBlockLayout::paintOverChildren (juce::Graphics& g)

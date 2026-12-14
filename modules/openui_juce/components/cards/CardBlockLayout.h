@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../render/ComponentRegistry.h"
 #include "../../render/RenderedComponent.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -21,6 +22,9 @@ namespace openui::render::cards
         stringified first); an empty context leaves it as it was. Any other object is the legacy shape `{type?, params?, url?,
         context?}` and gives `{type, params}` with the item context merged last (it wins a clash). */
     juce::var withItemContext (const juce::var& action, const juce::var& context);
+
+    /** Registers the four card block components (called by registerDateMetricsCards). */
+    void registerCardBlocks (ComponentRegistry&);
 
     /** What distinguishes one block from another. */
     struct CardBlockConfig
@@ -46,6 +50,7 @@ namespace openui::render::cards
         virtual int scrollX() const = 0;
         virtual void setScrollX (int) = 0;
         virtual int stripWidth() const = 0;
+        virtual void scrollItemIntoView (int index) = 0;   // what tabbing to a card out of sight does
         virtual bool fadeLeft() const = 0;
         virtual bool fadeRight() const = 0;
     };
@@ -87,6 +92,8 @@ namespace openui::render::cards
 
         void paint (juce::Graphics&) override;
         void paintOverChildren (juce::Graphics&) override;
+        void focusGained (FocusChangeType) override;
+        void focusLost (FocusChangeType) override;
         void mouseUp (const juce::MouseEvent&) override;
         void mouseEnter (const juce::MouseEvent&) override;
         void mouseExit (const juce::MouseEvent&) override;
@@ -108,7 +115,6 @@ namespace openui::render::cards
 
         /** The border and padding a card keeps free at every edge (1 px border, 10 px padding), and the chevron's side. */
         static constexpr int chromeInset = 11, chevronSide = 14;
-        int rightReserve() const  { return clickable() ? chevronSide : 0; }
 
     protected:
         /** Mounts one slot's children into `into` (a SafePointer list the derived class keeps per slot) and lets their clicks fall
@@ -122,7 +128,7 @@ namespace openui::render::cards
         CardBlockClick click;
         lang::Runtime* runtime = nullptr;
         juce::String formName;
-        bool streaming = false, hovered = false;
+        bool streaming = false, hovered = false, focused = false;
         std::unique_ptr<juce::Drawable> chevron;
         juce::Colour chevronInk;
     };
@@ -138,6 +144,7 @@ namespace openui::render::cards
         void setSlotChildren (const juce::String& slot, const std::vector<juce::Component*>& children) override;
         void resized() override;
         void paintOverChildren (juce::Graphics&) override;
+        void focusOfChildComponentChanged (FocusChangeType) override;
         int getPreferredHeight (int width) override;
         int getPreferredWidth (int maxWidth) override  { return std::max (0, maxWidth); }
 
@@ -148,6 +155,7 @@ namespace openui::render::cards
         int scrollX() const override;
         void setScrollX (int) override;
         int stripWidth() const override;
+        void scrollItemIntoView (int index) override;
         bool fadeLeft() const override;
         bool fadeRight() const override;
 

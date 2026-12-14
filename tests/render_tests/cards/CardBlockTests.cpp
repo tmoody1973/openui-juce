@@ -79,6 +79,27 @@ namespace
                                           &target, &original, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false));
     }
 
+    juce::Image cbRender (juce::Component& c)
+    {
+        juce::Image img (juce::Image::ARGB, std::max (1, c.getWidth()), std::max (1, c.getHeight()), true);
+        juce::Graphics g (img);
+        c.paintEntireComponent (g, false);
+        return img;
+    }
+
+    bool cbSameImage (const juce::Image& a, const juce::Image& b)
+    {
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight())
+            return false;
+
+        for (int y = 0; y < a.getHeight(); ++y)
+            for (int x = 0; x < a.getWidth(); ++x)
+                if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                    return false;
+
+        return true;
+    }
+
     juce::var cbObject (std::initializer_list<std::pair<const char*, juce::var>> pairs)
     {
         auto* o = new juce::DynamicObject();
@@ -495,26 +516,24 @@ struct CardBlockTests : juce::UnitTest
             {
                 expect (xs->getPreferredHeight (300) < lg->getPreferredHeight (300), "xs is smaller than lg (the premise)");
                 expectEquals (rhs->getPreferredHeight (300), xs->getPreferredHeight (300), "an rhs with no size is xs in a Snippet card");
-
-                if (auto* second = h.at ("b"))
-                {
-                    juce::Array<juce::Component*> found;
-
-                    for (auto* child : second->getChildren())
-                        if (dynamic_cast<render::RenderedComponent*> (child) != nullptr)
-                            found.add (child);
-
-                    bool sawLarge = false;
-
-                    for (auto* child : found)
-                        sawLarge = sawLarge || static_cast<render::RenderedComponent*> (child)->getPreferredHeight (300) >= xs->getPreferredHeight (300);
-
-                    expect (sawLarge || ! found.isEmpty(), "the card holds its children");
-                }
             }
+
+            // The rhs the model wrote as "lg" is forced to xs as well.
+            FmHarness forced;
+            forced.load ("root = Stack([block, rhsLg, plainXs])\n"
+                         "block = SnippetCardBlock([a])\n"
+                         "a = SnippetCardItem(null, IconText(Icon(\"star\"), \"neutral\", \"m\", \"Beta\"), rhsLg)\n"
+                         "rhsLg = Text(\"number\", \"4,200\", null, null, \"lg\")\n"
+                         "plainXs = Text(\"number\", \"4,200\", null, null, \"xs\")\n");
+            auto* lgInCard = forced.at ("rhsLg");
+            auto* xsAlone = forced.at ("plainXs");
+            expect (lgInCard != nullptr && xsAlone != nullptr);
+
+            if (lgInCard != nullptr && xsAlone != nullptr)
+                expectEquals (lgInCard->getPreferredHeight (300), xsAlone->getPreferredHeight (300), "an rhs written as lg is xs inside the card");
         }
 
-        // R10: a card keeps its identity through a re-parse and a theme switch.
+        // R10: a card keeps its identity through a re-parse.
         beginTest ("cardsKeepIdentity");
         {
             FmHarness h;
@@ -524,6 +543,101 @@ struct CardBlockTests : juce::UnitTest
             h.patch ("root = SnippetCardBlock([c0, c1, c2], \"grid\", true, null, 20)\n");
             expect (h.at ("c0") == first && h.at ("c1") == second, "the same live cards after a re-parse");
             expectEquals (cbBlock (h)->gapPixels(), 20);
+        }
+
+        // Review round 1: the strip must scroll for a person, not only through setScrollX.
+        beginTest ("stripScrollsByWheel");
+        {
+            FmHarness h;
+            h.load (cbOverview (6, "\"carousel\""));
+            cbSetWidth (h, 400);
+            auto* block = cbBlock (h);
+            auto* viewport = fmFind<juce::Viewport> (h.at ("root"));
+            expect (block != nullptr && viewport != nullptr);
+
+            if (block != nullptr && viewport != nullptr)
+            {
+                juce::MouseWheelDetails wheel;
+                wheel.deltaX = -1.0f;
+                wheel.deltaY = 0.0f;
+                wheel.isReversed = false;
+                wheel.isSmooth = false;
+                wheel.isInertial = false;
+                auto source = juce::Desktop::getInstance().getMainMouseSource();
+                const juce::Point<float> at { 10.0f, 10.0f };
+                viewport->mouseWheelMove (juce::MouseEvent (source, at, juce::ModifierKeys(), 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, viewport, viewport,
+                                                            juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false), wheel);
+                expect (block->scrollX() > 0, "a wheel or trackpad move scrolls the strip, scroll " + juce::String (block->scrollX()));
+                expect (viewport->getScrollOnDragMode() == juce::Viewport::ScrollOnDragMode::all, "a drag scrolls it too");
+            }
+        }
+
+        beginTest ("tabbedCardScrollsIntoView");
+        {
+            FmHarness h;
+            h.load (cbOverview (6, "\"carousel\""));
+            cbSetWidth (h, 400);
+            auto* block = cbBlock (h);
+            block->scrollItemIntoView (5);
+            const auto last = block->itemBounds()[5];
+            expect (block->scrollX() <= last.getX() && last.getRight() <= block->scrollX() + 400, "the last card is in view");
+            block->scrollItemIntoView (0);
+            expectEquals (block->scrollX(), 0, "and the first scrolls back");
+        }
+
+        beginTest ("stripScrollSurvivesReparse");
+        {
+            FmHarness h;
+            h.load (cbOverview (6, "\"carousel\""));
+            cbSetWidth (h, 400);
+            cbBlock (h)->setScrollX (150);
+            h.patch ("root = OverviewCardBlock([c0, c1, c2, c3, c4, c5], \"carousel\", true, null, 12)\n");
+            expectEquals (cbBlock (h)->scrollX(), 150, "the position is kept through a re-parse");
+        }
+
+        beginTest ("fadeIsPainted");
+        {
+            FmHarness h;
+            h.load (cbOverview (6, "\"carousel\""));
+
+            if (auto* root = h.at ("root"))
+                root->setSize (400, 200);
+
+            auto* block = cbBlock (h);
+            auto* root = h.at ("root");
+            expect (block != nullptr && root != nullptr);
+
+            if (block != nullptr && root != nullptr)
+            {
+                // The 4 px above the cards is empty, so only a fade paints there.
+                auto alphaAt = [&] (int x) { return cbRender (*root).getPixelAt (x, 1).getAlpha(); };
+
+                block->setScrollX (0);
+                expectEquals ((int) alphaAt (1), 0, "no fade at the left edge at the start");
+                expect (alphaAt (398) > 128, "a fade is painted at the right edge");
+
+                block->setScrollX (100000);
+                expect (alphaAt (1) > 128, "a fade is painted at the left edge at the end");
+                expectEquals ((int) alphaAt (398), 0, "no fade at the right edge at the end");
+            }
+        }
+
+        beginTest ("focusRingFollowsFocus");
+        {
+            FmHarness h;
+            h.load (cbSnippet (2, "@ToAssistant(\"pick\")"));
+            auto* card = h.at ("c0");
+            expect (card != nullptr);
+
+            if (card != nullptr)
+            {
+                const auto before = cbRender (*card);
+                card->focusGained (juce::Component::focusChangedDirectly);
+                const auto during = cbRender (*card);
+                expect (! cbSameImage (before, during), "the ring is painted once the card has focus");
+                card->focusLost (juce::Component::focusChangedDirectly);
+                expect (cbSameImage (before, cbRender (*card)), "and gone when it loses focus");
+            }
         }
     }
 };

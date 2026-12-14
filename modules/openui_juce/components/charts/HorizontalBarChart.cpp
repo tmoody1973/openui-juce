@@ -1,0 +1,199 @@
+#include "BarCharts.h"
+#include "ChartFrameParts.h"
+
+#include <algorithm>
+#include <cmath>
+
+// HorizontalBarChart: a label above each category's bar or bars, a fixed 40 px value axis under a body that scrolls by the
+// mouse wheel. Reference: docs/plans/research/m5-reference-behaviour.md section 5 (horizontalBarGeometry.ts). The value
+// axis ticks, the crosshair and the scrollbar are not determined there; docs/plans/m5-rulings-charts.md R-C15 and R-C16.
+namespace openui::render::charts
+{
+    using namespace frameparts;
+
+    HorizontalBarChart::HorizontalBarChart() : BarFrame (true) {}
+
+    void HorizontalBarChart::update (const ComponentProps& p, const RenderContext& ctx)
+    {
+        BarFrame::update (p, ctx);
+        // ChartFrame draws no axis titles for a chart that is not cartesian, so this one keeps its own to draw (R-C15)
+        xTitleText = p.props["xLabel"].isString() ? p.props["xLabel"].toString() : juce::String();
+        yTitleText = p.props["yLabel"].isString() ? p.props["yLabel"].toString() : juce::String();
+        repaint();
+    }
+
+    //==================================================================================================================
+    // Geometry
+
+    HorizontalBarChart::Rows HorizontalBarChart::rowsFor (juce::Rectangle<float> plot) const
+    {
+        Rows r;
+        const auto top = plot.getY() - frameMarginTop;   // the chart's own top: the plot is trimmed by the margin
+        r.body = { plot.getX(), top, plot.getWidth(), std::max (1.0f, plot.getBottom() - axisBandHeight - top) };   // chartHeight - 40
+        r.axis = { plot.getX(), r.body.getBottom(), plot.getWidth(), axisBandHeight };
+
+        const auto bars = (float) std::max (1, (int) visibleSeries().size());
+        // horizontalBarGeometry.ts :53-61: grouped n * (16 + 10) - 10 + label + 16, stacked 16 + label + 16
+        r.groupHeight = isStacked() ? barHeight + frameLine + groupPadding : bars * (barHeight + barGap) - barGap + frameLine + groupPadding;
+
+        const auto rowCount = chartData().rows();
+        r.contentHeight = (float) rowCount * r.groupHeight;
+
+        if (rowCount == 1)
+            r.contentHeight = std::max (singleRowMin, r.contentHeight);   // :68-73
+
+        const bool overflows = r.contentHeight > r.body.getHeight();
+        r.topPad = overflows ? bodyPad : (r.body.getHeight() - r.contentHeight) / 2.0f;   // :81-88
+        r.maxScroll = overflows ? r.contentHeight + 2.0f * bodyPad - r.body.getHeight() : 0.0f;
+        return r;
+    }
+
+    float HorizontalBarChart::scrollOffset() const
+    {
+        return std::clamp (scroll, 0.0f, rows().maxScroll);
+    }
+
+    void HorizontalBarChart::scrollBy (float pixels)
+    {
+        scroll = std::clamp (scrollOffset() + pixels, 0.0f, rows().maxScroll);
+        clearHover();   // the row under a still pointer has changed
+        repaint();
+    }
+
+    void HorizontalBarChart::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+    {
+        const auto r = rows();
+        const auto before = scrollOffset();
+
+        if (r.maxScroll > 0.0f)
+            scrollBy (-wheel.deltaY * r.groupHeight);   // one row per wheel unit, as the reference's snap steps one row
+
+        if (std::abs (scrollOffset() - before) < 0.001f)
+            BarFrame::mouseWheelMove (e, wheel);   // nothing to scroll (or at an end): the panel scrolls instead
+    }
+
+    float HorizontalBarChart::rowTop (int row, const Rows& r) const
+    {
+        // a single row is centred in the 80 px it is floored to
+        const auto centring = chartData().rows() == 1 ? (r.contentHeight - r.groupHeight) / 2.0f : 0.0f;
+        return r.body.getY() + r.topPad + centring + (float) row * r.groupHeight - scrollOffset();
+    }
+
+    LinearScale HorizontalBarChart::valueScale (juce::Rectangle<float> plot) const
+    {
+        const auto [lo, hi] = valueExtent();
+        const auto domain = LinearScale { { lo, hi }, { 0.0, 1.0 } }.nice().domain;
+        const auto left = plot.getX() + axisInset;   // room for the end tick labels (R-C15)
+        return { domain, { (double) left, (double) std::max (left + 1.0f, plot.getRight() - axisInset) } };
+    }
+
+    std::vector<BarMark> HorizontalBarChart::marksIn (juce::Rectangle<float> plot) const
+    {
+        std::vector<BarMark> out;
+        const auto rowCount = chartData().rows();
+
+        if (rowCount == 0 || visibleSeries().empty())
+            return out;
+
+        const auto layout = rowsFor (plot);
+        const auto scale = valueScale (plot);
+
+        for (int r = 0; r < rowCount; ++r)
+        {
+            const auto barsTop = rowTop (r, layout) + frameLine;   // the label sits above the bar
+
+            const auto segments = segmentsFor (r);
+
+            for (int k = 0; k < (int) segments.size(); ++k)
+            {
+                const auto& seg = segments[(size_t) k];
+                const auto x1 = (float) scale (seg.from), x2 = (float) scale (seg.to);
+                const auto y = barsTop + (isStacked() ? 0.0f : (float) k * (barHeight + barGap));
+                out.push_back ({ r, seg.series, { std::min (x1, x2), y, std::abs (x2 - x1), barHeight }, seg.to - seg.from, seg.rounded });
+            }
+        }
+
+        return out;
+    }
+
+    juce::Rectangle<float> HorizontalBarChart::highlightFor (int row, juce::Rectangle<float> plot) const
+    {
+        const auto layout = rowsFor (plot);
+        return { plot.getX(), rowTop (row, layout), plot.getWidth(), layout.groupHeight };
+    }
+
+    HoverTarget HorizontalBarChart::targetAt (juce::Point<float> p, juce::Rectangle<float> plot) const
+    {
+        const auto rowCount = chartData().rows();
+        const auto layout = rowsFor (plot);
+
+        if (rowCount == 0 || ! layout.body.contains (p))
+            return {};
+
+        const auto index = (int) std::floor ((p.y - rowTop (0, layout)) / layout.groupHeight);
+        return index >= 0 && index < rowCount ? HoverTarget { index, -1 } : HoverTarget {};
+    }
+
+    //==================================================================================================================
+    // Painting
+
+    void HorizontalBarChart::paintPlot (juce::Graphics& g, juce::Rectangle<float> plot)
+    {
+        const auto layout = rowsFor (plot);
+        const auto scale = valueScale (plot);
+        const auto ticks = scale.ticks (tickCountFor (plot.getWidth()));
+        const auto& k = theme::themeOf (*this);
+        const auto font = chartLabelFont();
+        const bool spansNegative = scale.domain[0] < 0.0;
+        const float dash[] { 3.0f, 3.0f };
+
+        {
+            juce::Graphics::ScopedSaveState state (g);
+            g.reduceClipRegion (layout.body.getSmallestIntegerContainer());
+
+            for (auto t : ticks)   // the dashed grid, upright this time; the zero line is solid when the domain spans negatives
+            {
+                const auto x = std::round ((float) scale (t)) + 0.5f;
+                juce::Path line;
+                line.startNewSubPath (x, layout.body.getY());
+                line.lineTo (x, layout.body.getBottom());
+                g.setColour (k.border);
+
+                if (spansNegative && std::fpclassify (t) == FP_ZERO)
+                {
+                    g.strokePath (line, juce::PathStrokeType (1.0f));
+                }
+                else
+                {
+                    juce::Path dashed;
+                    juce::PathStrokeType (1.0f).createDashedStroke (dashed, line, dash, 2);
+                    g.fillPath (dashed);
+                }
+            }
+
+            paintBars (g, plot);
+
+            g.setFont (font);
+            g.setColour (theme::secondaryInkOf (*this));
+
+            for (int r = 0; r < chartData().rows(); ++r)
+                g.drawText (truncateToWidth (chartData().categories[(size_t) r], plot.getWidth(), font),
+                            juce::Rectangle<float> (plot.getX(), rowTop (r, layout), plot.getWidth(), frameLine),
+                            juce::Justification::centredLeft, false);
+        }
+
+        g.setFont (font);
+        g.setColour (theme::secondaryInkOf (*this));
+
+        for (auto t : ticks)
+            g.drawText (formatTick (t), juce::Rectangle<float> ((float) scale (t) - 30.0f, layout.axis.getY() + 4.0f, 60.0f, frameLine),
+                        juce::Justification::centredTop, false);
+
+        if (yTitleText.isNotEmpty())
+            g.drawText (yTitleText, juce::Rectangle<float> (0.0f, 0.0f, plot.getWidth(), frameLine), juce::Justification::centredLeft, true);
+
+        if (xTitleText.isNotEmpty())
+            g.drawText (xTitleText, juce::Rectangle<float> (plot.getX(), plot.getBottom() + 4.0f, plot.getWidth(), frameLine),
+                        juce::Justification::centred, true);
+    }
+}

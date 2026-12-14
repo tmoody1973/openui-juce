@@ -477,8 +477,10 @@ namespace openui::render::charts
         dropThemeCaches();   // the base caches nothing from the theme: colours, marks and fonts are read in paint
 
         // High contrast widens the row legend's swatches, which can wrap the legend: tell the parent so it lays out again.
-        if (const auto before = lastPreferredHeight; lastAskedWidth >= 0 && getPreferredHeight (lastAskedWidth) != before)
-            invalidatePreferredSize();
+        // Ask at the width the component has now (the parent may have probed at another one), else at the last probe.
+        if (const auto before = lastPreferredHeight; const auto askAt = getWidth() > 0 ? getWidth() : lastAskedWidth)
+            if (askAt >= 0 && getPreferredHeight (askAt) != before)
+                invalidatePreferredSize();
 
         repaint();
     }

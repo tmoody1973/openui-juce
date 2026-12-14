@@ -9,7 +9,7 @@ namespace openui::render::charts
     namespace
     {
         /** The full text of a cut x label, wrapped to the tooltip's inner width (the reference's LabelTooltip). */
-        juce::TextLayout tipLabelLayout (const juce::String& text, float width, juce::Colour ink)
+        juce::TextLayout frameTipLabelLayout (const juce::String& text, float width, juce::Colour ink)
         {
             juce::AttributedString s;
             s.append (text, chartLabelFont(), ink);
@@ -52,7 +52,7 @@ namespace openui::render::charts
         {
             const auto widest = frameTextWidth (chartLabelFont(), label->full);
             const auto inner = juce::jlimit (frameTipMin, frameTipMax, std::ceil (widest) + frameTipPad * 2.0f) - frameTipPad * 2.0f;
-            const auto layout = tipLabelLayout (label->full, std::min ((float) getWidth() - frameTipPad * 2.0f, inner), {});
+            const auto layout = frameTipLabelLayout (label->full, std::min ((float) getWidth() - frameTipPad * 2.0f, inner), {});
             return placeTooltip (widest, layout.getHeight() + frameTipPad * 2.0f);
         }
 
@@ -120,7 +120,7 @@ namespace openui::render::charts
         if (const auto label = cutLabelHovered())
         {
             const auto inner = box.reduced (frameTipPad);
-            tipLabelLayout (label->full, inner.getWidth(), k.ink).draw (g, inner);
+            frameTipLabelLayout (label->full, inner.getWidth(), k.ink).draw (g, inner);
             return;
         }
 

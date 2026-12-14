@@ -1,0 +1,3 @@
+root = Stack([title, chart])
+title = TextContent("Users by language (millions)", "large-heavy")
+chart = HorizontalBarChart(["Python", "JavaScript", "Java", "TypeScript", "Go"], [Series("2025", [15.7, 14.2, 12.1, 8.5, 5.2]), Series("2026", [17.1, 14.6, 11.8, 10.2, 6.4])], "grouped", "Users (M)")

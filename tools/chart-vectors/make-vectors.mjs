@@ -15,7 +15,7 @@ const H = await load ('d3-shape/dist/d3-shape.mjs');
 const { ticks } = await load ('d3-array/dist/d3-array.mjs');
 
 // ---- linear
-const domains = [[0, 1], [0, 97], [-3.7, 12.2], [-1000, -3], [0.0013, 0.0087], [100, 0], [-5, 5], [7, 7]];
+const domains = [[0, 1], [0, 97], [-3.7, 12.2], [-1000, -3], [0.0013, 0.0087], [100, 0], [-5, 5], [7, 7], [0, 0]];
 const ranges = [[0, 300], [250, 10], [0, 1]];
 const xs = [-2000, -5, -0.5, 0, 0.3, 1, 7, 50, 97, 150, 5000];
 const linear = [];
@@ -24,7 +24,7 @@ for (const d of domains) for (const r of ranges) {
   const c = { domain: d, range: r, xs, values: xs.map (x => s (x)), inverts: xs.map (y => s.invert (y)),
               ticks: {}, nice: {} };
   for (let n = 1; n <= 12; ++n) c.ticks[n] = s.ticks (n);
-  if (d[0] !== d[1]) for (let n = 2; n <= 12; ++n) {
+  for (let n = 2; n <= 12; ++n) {   // zero span included: d3's nice() must be ported as-is there too
     const nz = S.scaleLinear ().domain (d).range (r).nice (n);
     c.nice[n] = { domain: nz.domain (), ticks: nz.ticks (n), values: xs.map (x => nz (x)) };
   }
@@ -67,7 +67,8 @@ for (const [cn, cv] of Object.entries (curves)) for (const [sn, pts] of Object.e
   lines.push ({ curve: cn, name: sn, points: pts, svg });
 }
 
-// ---- arcs (radii kept small: JUCE flattens arcs as polylines and the compare tolerance is 0.01 px)
+// ---- arcs. Small radii (<= 30) are also compared through parseSVGPath; chart radii (100 to 150) only through the recorded
+// d3 context calls ("ops"), because parseSVGPath approximates arcs with cubics that drift by about 0.04 px at r=150.
 const deg = Math.PI / 180, tau = 2 * Math.PI;
 const arcSpecs = [
   { name: 'donut', innerRadius: 15, outerRadius: 30, startAngle: 0, endAngle: tau, padAngle: 0, cornerRadius: 0 },
@@ -81,9 +82,19 @@ const arcSpecs = [
   { name: 'swappedRadii', innerRadius: 30, outerRadius: 15, startAngle: 0.5, endAngle: 2, padAngle: 0, cornerRadius: 0 },
   { name: 'padCollapse', innerRadius: 15, outerRadius: 30, startAngle: 0, endAngle: 0.02, padAngle: 0.1, cornerRadius: 0 },
   { name: 'point', innerRadius: 0, outerRadius: 0, startAngle: 0, endAngle: 1, padAngle: 0, cornerRadius: 0 },
+  // chart radii, with and without padAngle and cornerRadius
+  { name: 'chartDonut', innerRadius: 100, outerRadius: 150, startAngle: 0, endAngle: tau, padAngle: 0, cornerRadius: 0 },
+  { name: 'chartDonutPadCorner', innerRadius: 100, outerRadius: 150, startAngle: 0, endAngle: tau, padAngle: 0.5 * deg, cornerRadius: 6 },
+  { name: 'chartSectorPlain', innerRadius: 100, outerRadius: 150, startAngle: 0.3, endAngle: 1.7, padAngle: 0, cornerRadius: 0 },
+  { name: 'chartSectorPad', innerRadius: 100, outerRadius: 150, startAngle: 0.3, endAngle: 1.7, padAngle: 0.5 * deg, cornerRadius: 0 },
+  { name: 'chartSectorCorner', innerRadius: 100, outerRadius: 150, startAngle: 0.3, endAngle: 1.7, padAngle: 0, cornerRadius: 6 },
+  { name: 'chartSectorPadCorner', innerRadius: 100, outerRadius: 150, startAngle: 0.3, endAngle: 1.7, padAngle: 0.5 * deg, cornerRadius: 6 },
+  { name: 'chartInner60', innerRadius: 60, outerRadius: 100, startAngle: 2, endAngle: 3.6, padAngle: 0.02, cornerRadius: 4 },
+  { name: 'chartPie', innerRadius: 0, outerRadius: 150, startAngle: 0, endAngle: 2.2, padAngle: 0.5 * deg, cornerRadius: 6 },
+  { name: 'chartBig', innerRadius: 100, outerRadius: 150, startAngle: 0, endAngle: 4.5, padAngle: 0.5 * deg, cornerRadius: 6 },
+  { name: 'chartTiny', innerRadius: 100, outerRadius: 150, startAngle: 0, endAngle: 0.05, padAngle: 0.5 * deg, cornerRadius: 6 },
+  { name: 'chartReverse', innerRadius: 100, outerRadius: 150, startAngle: 2.5, endAngle: 1, padAngle: 0.5 * deg, cornerRadius: 6 },
 ];
-const arcGen = H.arc ().digits (null).cornerRadius (d => d.cornerRadius);   // cornerRadius is not read from the datum by default
-const arcs = arcSpecs.map (a => ({ ...a, svg: arcGen (a) }));
 
 // ---- pie (default: sorted descending, start at 12 o'clock, data order out)
 const pieInputs = [
@@ -99,6 +110,19 @@ const pieInputs = [
 const pies = pieInputs.map (p => ({ ...p,
   arcs: H.pie ().startAngle (p.startAngle).endAngle (p.endAngle).padAngle (p.padAngle) (p.values)
          .map (a => ({ startAngle: a.startAngle, endAngle: a.endAngle, padAngle: a.padAngle })) }));
+
+// Slices of two pies drawn as chart-radius arcs: the pie to arc pipeline a donut chart really uses.
+for (const pname of ['padded', 'withZero'])
+  pies.find (p => p.name === pname).arcs.forEach ((a, i) =>
+    arcSpecs.push ({ name: `pie:${pname}#${i}`, innerRadius: 100, outerRadius: 150, cornerRadius: 6, ...a }));
+
+// Records d3's drawing calls so the test can rebuild the exact geometry itself (see ScaleShapeTests.cpp).
+const recorder = () => { const ops = [];
+  return { ops, moveTo: (x, y) => ops.push (['M', x, y]), lineTo: (x, y) => ops.push (['L', x, y]),
+           arc: (x, y, r, a0, a1, ccw) => ops.push (['A', x, y, r, a0, a1, ccw ? 1 : 0]), closePath: () => ops.push (['Z']) }; };
+const arcGen = H.arc ().digits (null).cornerRadius (d => d.cornerRadius);   // cornerRadius is not read from the datum by default
+const arcs = arcSpecs.map (a => { const r = recorder (); H.arc ().context (r).cornerRadius (d => d.cornerRadius) (a);
+  return { ...a, svg: arcGen (a), ops: r.ops }; });
 
 const json = JSON.stringify ({ versions: { 'd3-scale': '4.0.3', 'd3-shape': '3.2.1', 'd3-array': '3.2.5' },
   linear, rawTicks, band, point, lines, arcs, pies },

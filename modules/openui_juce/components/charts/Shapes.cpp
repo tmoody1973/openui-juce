@@ -12,8 +12,11 @@ namespace openui::render::charts
         constexpr double shapeNaN = std::numeric_limits<double>::quiet_NaN();
         constexpr double epsilon = 1e-12;                                  // d3-shape.mjs:18
         constexpr double pi = 3.14159265358979323846, halfPi = pi / 2, tau = 2 * pi;
+        bool shapeIsZero (double v) { return std::fpclassify (v) == FP_ZERO; }   // JS `v === 0` without -Wfloat-equal; NaN is not zero
+        bool shapeEq (double a, double b) { return ! std::islessgreater (a, b) && ! std::isnan (a) && ! std::isnan (b); }
+
         constexpr double pathEpsilon = 1e-6;                               // d3-path epsilon
-        constexpr double arcStep = 0.01;                                   // radians per polyline segment; 4e-4 px chord error at r = 30
+        constexpr double arcStep = 0.005;                                  // radians per polyline segment; 5e-4 px chord error and 1e-6 relative length error at r = 150
 
         double acosClamped (double x)  { return x > 1 ? 0 : x < -1 ? pi : std::acos (x); }
         double asinClamped (double x)  { return x >= 1 ? halfPi : x <= -1 ? -halfPi : std::asin (x); }
@@ -107,7 +110,7 @@ namespace openui::render::charts
 
             static double divisor (double h, double other)   // JS: h || other < 0 && -0
             {
-                return (h != 0 && ! std::isnan (h)) ? h : (other < 0 ? -0.0 : 0.0);
+                return (! shapeIsZero (h) && ! std::isnan (h)) ? h : (other < 0 ? -0.0 : 0.0);
             }
 
             double slope3 (double x2, double y2) const
@@ -116,13 +119,13 @@ namespace openui::render::charts
                 const double s0 = (y1 - y0) / divisor (h0, h1), s1 = (y2 - y1) / divisor (h1, h0);
                 const double p = (s0 * h1 + s1 * h0) / (h0 + h1);
                 const double v = (sgn (s0) + sgn (s1)) * jsMin3 (std::abs (s0), std::abs (s1), 0.5 * std::abs (p));
-                return (v == 0 || std::isnan (v)) ? 0.0 : v;   // JS `|| 0`
+                return (shapeIsZero (v) || std::isnan (v)) ? 0.0 : v;   // JS `|| 0`
             }
 
             double slope2 (double t) const
             {
                 const double h = x1 - x0;
-                return h != 0 && ! std::isnan (h) ? (3 * (y1 - y0) / h - t) / 2 : t;
+                return ! shapeIsZero (h) && ! std::isnan (h) ? (3 * (y1 - y0) / h - t) / 2 : t;
             }
 
             void bezier (double ta, double tb) const
@@ -134,7 +137,7 @@ namespace openui::render::charts
             void point (double x, double y)
             {
                 double t1 = shapeNaN;
-                if (x == x1 && y == y1)
+                if (shapeEq (x, x1) && shapeEq (y, y1))
                     return;   // ignore coincident points
                 switch (count)
                 {
@@ -371,7 +374,7 @@ namespace openui::render::charts
         if (o.sortDescending)   // JS Array.sort is stable; so is this
             std::stable_sort (index.begin(), index.end(), [&] (size_t a, size_t b) { return values[b] < values[a]; });
 
-        const double k = sum != 0 ? (da - (double) n * pa) / sum : 0.0;
+        const double k = ! shapeIsZero (sum) ? (da - (double) n * pa) / sum : 0.0;
         for (size_t i = 0; i < n; ++i)
         {
             const size_t j = index[i];

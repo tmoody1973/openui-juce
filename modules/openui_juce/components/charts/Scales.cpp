@@ -7,6 +7,9 @@
 
 namespace openui::render::charts
 {
+    /** IEEE equality without -Wfloat-equal: d3 compares with === and NaN is never equal. */
+    static bool scaleEq (double a, double b) { return ! std::islessgreater (a, b) && ! std::isnan (a) && ! std::isnan (b); }
+
     namespace
     {
         constexpr double qNaN = std::numeric_limits<double>::quiet_NaN();
@@ -88,7 +91,7 @@ namespace openui::render::charts
     {
         if (! (count > 0))
             return {};
-        if (start == stop)
+        if (scaleEq (start, stop))
             return { start };
 
         const bool reverse = stop < start;
@@ -131,7 +134,7 @@ namespace openui::render::charts
         {
             const double step = tickIncrement (start, stop, count);
 
-            if (prestep.has_value() && step == *prestep)
+            if (prestep.has_value() && scaleEq (step, *prestep))
             {
                 out.domain[i0] = start;
                 out.domain[i1] = stop;

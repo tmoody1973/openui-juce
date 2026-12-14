@@ -51,6 +51,11 @@ namespace openui::render::cards
         virtual void setScrollX (int) = 0;
         virtual int stripWidth() const = 0;
         virtual void scrollItemIntoView (int index) = 0;   // what tabbing to a card out of sight does
+
+        /** What the block does when keyboard focus moves to `focused` (null: it left): a card, or a part of one, that was reached by
+            the Tab key is scrolled into view. A mouse click or a programmatic grab never scrolls (a click on a half-visible card must
+            not move it out from under the pointer). */
+        virtual void focusMovedTo (juce::Component* focused, juce::Component::FocusChangeType cause) = 0;
         virtual bool fadeLeft() const = 0;
         virtual bool fadeRight() const = 0;
     };
@@ -156,6 +161,7 @@ namespace openui::render::cards
         void setScrollX (int) override;
         int stripWidth() const override;
         void scrollItemIntoView (int index) override;
+        void focusMovedTo (juce::Component*, FocusChangeType) override;
         bool fadeLeft() const override;
         bool fadeRight() const override;
 

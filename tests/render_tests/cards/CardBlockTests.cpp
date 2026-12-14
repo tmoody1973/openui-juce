@@ -71,12 +71,12 @@ namespace
     }
 
     /** The test's own mouse-up on `target` as if it came from `original` (a child) or the card itself. */
-    void cbMouseUp (juce::Component& target, juce::Component& original)
+    void cbMouseUp (juce::Component& target, juce::Component& original, bool dragged = false)
     {
         auto source = juce::Desktop::getInstance().getMainMouseSource();
         const juce::Point<float> at { 10.0f, 10.0f };
         target.mouseUp (juce::MouseEvent (source, at, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                          &target, &original, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false));
+                                          &target, &original, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, dragged));
     }
 
     juce::Image cbRender (juce::Component& c)
@@ -583,6 +583,58 @@ struct CardBlockTests : juce::UnitTest
             expect (block->scrollX() <= last.getX() && last.getRight() <= block->scrollX() + 400, "the last card is in view");
             block->scrollItemIntoView (0);
             expectEquals (block->scrollX(), 0, "and the first scrolls back");
+        }
+
+        // Task 3.5 review: JUCE reports a mouse-click focus change through the same callback as a Tab, and scrolling then moved a half-visible
+        // card out from under the pointer, so the click that caused it was dropped. Only Tab (the keyboard) scrolls.
+        beginTest ("scrollIntoViewOnlyForKeyboardFocus");
+        {
+            FmHarness h;
+            h.load (cbOverview (6, "\"carousel\""));
+            cbSetWidth (h, 400);
+            auto* block = cbBlock (h);
+            auto* last = h.at ("c5");
+            expect (block != nullptr && last != nullptr);
+
+            if (block != nullptr && last != nullptr)
+            {
+                block->setScrollX (0);
+                block->focusMovedTo (last, juce::Component::focusChangedByMouseClick);
+                expectEquals (block->scrollX(), 0, "a click on a card leaves the strip where it is");
+
+                block->focusMovedTo (last, juce::Component::focusChangedDirectly);
+                expectEquals (block->scrollX(), 0, "so does a programmatic grab");
+
+                block->focusMovedTo (last, juce::Component::focusChangedByTabKey);
+                const auto bounds = block->itemBounds()[5];
+                expect (block->scrollX() > 0 && bounds.getRight() <= block->scrollX() + 400, "Tab scrolls the card into view");
+
+                block->focusMovedTo (nullptr, juce::Component::focusChangedByTabKey);   // focus left the block: nothing to do, no crash
+                expect (block->scrollX() > 0);
+            }
+        }
+
+        // Task 3.5 review: a drag (the strip scrolls on drag) must not run the card's action; a click without one does.
+        beginTest ("dragOnAStripCardIsNotAClick");
+        {
+            FmHarness h;
+            h.load (cbOverview (6, "\"carousel\"", "true", "@ToAssistant(\"open\")"));
+            cbSetWidth (h, 400);
+
+            if (auto* card = h.at ("c1"))
+            {
+                cbMouseUp (*card, *card, true);
+                fmPump (50);
+                expectEquals ((int) h.events.size(), 0, "a drag does not run the action");
+
+                cbMouseUp (*card, *card, false);
+                fmPump (50);
+                expectEquals ((int) h.events.size(), 1, "a click without a drag does");
+            }
+            else
+            {
+                expect (false, "card c1 exists");
+            }
         }
 
         beginTest ("stripScrollSurvivesReparse");

@@ -567,9 +567,16 @@ namespace openui::render::cards
         else if (card.getRight() > scrollX() + shown)      setScrollX (card.getRight() - shown);
     }
 
-    void CardBlockLayout::focusOfChildComponentChanged (FocusChangeType)
+    void CardBlockLayout::focusOfChildComponentChanged (FocusChangeType cause)
     {
-        auto* focus = getCurrentlyFocusedComponent();
+        focusMovedTo (getCurrentlyFocusedComponent(), cause);
+    }
+
+    void CardBlockLayout::focusMovedTo (juce::Component* focus, FocusChangeType cause)
+    {
+        if (cause != focusChangedByTabKey)
+            return;   // a click or a programmatic grab must not move the card out from under the pointer
+
         const auto items = liveItems();
 
         for (auto* c = focus; c != nullptr && c != this; c = c->getParentComponent())

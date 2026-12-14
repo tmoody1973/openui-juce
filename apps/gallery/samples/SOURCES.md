@@ -30,3 +30,5 @@ Chips.oui: written for openui-juce (argument order from genui-lib/Chips: name, t
 OptionCards.oui: written for openui-juce (argument order from genui-lib/OptionCards: name, type, items, rules, defaultValue; OptionCard is value, title, subtitle, topContent, disabled)
 IconButton.oui: written for openui-juce (argument order from genui-lib/IconButton: name, icon, action, variant, size, shape)
 Separator.oui: written for openui-juce (argument order from genui-lib/Separator/index.tsx: orientation, decorative)
+BarChart.oui: written for openui-juce (argument order from genui-lib/BarChart: labels, series, variant, xLabel, yLabel, height; Series is category, values)
+HorizontalBarChart.oui: written for openui-juce (argument order from genui-lib/HorizontalBarChart: labels, series, variant, xLabel, yLabel; Series is category, values)

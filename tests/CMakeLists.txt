@@ -116,6 +116,7 @@ target_sources(render_tests PRIVATE
     render_tests/ThemeSwitchTests.cpp
     render_tests/IntegrationM5Tests.cpp
     render_tests/ContactSheetTests.cpp
+    render_tests/SnapshotTests.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryWindow.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/GalleryCatalog.cpp
     ${CMAKE_SOURCE_DIR}/apps/gallery/SwatchSheet.cpp
@@ -128,7 +129,21 @@ target_include_directories(render_tests PRIVATE ${CMAKE_SOURCE_DIR}/apps/gallery
 target_link_libraries(render_tests PRIVATE GallerySamples GalleryFixtures)
 # Only the test app: lets PanelTests pump the message loop (MessageManager::runDispatchLoopUntil).
 target_compile_definitions(render_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
+# Snapshot baselines (Task 4.3): where they live, and where a mismatch leaves its render (the build folder, never tests/snapshots).
+target_compile_definitions(render_tests PRIVATE
+    OPENUI_SNAPSHOTS_DIR="${CMAKE_SOURCE_DIR}/tests/snapshots"
+    OPENUI_SNAPSHOT_FAILURES_DIR="${CMAKE_BINARY_DIR}/snapshot-failures")
 add_test(NAME render_tests COMMAND render_tests)
+
+# The baselines are pictures drawn by macOS's text and image code, so only macOS compares them. The label keeps the test out of the
+# dev, asan and release presets; `ctest --preset snapshots` runs it.
+if(APPLE)
+    add_test(NAME snapshots COMMAND render_tests --test "Snapshots")
+    set_tests_properties(snapshots PROPERTIES LABELS snapshots)
+endif()
 
 # A JUCE assertion only logs in a test build; make any of them fail the test that logged it.
 set_tests_properties(lang_tests render_tests fixtures prefix_stream PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+if(APPLE)
+    set_tests_properties(snapshots PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+endif()

@@ -1,11 +1,8 @@
-#include "GalleryCatalog.h"
 #include "SwatchSheet.h"
-#include "FormTestHarness.h"
-#include "SnapshotCompare.h"
+#include "SnapshotSupport.h"
 #include "DefaultRun.h"
 
 using namespace openui;
-using namespace openui::formtest;
 
 // Milestone 5, Task 4.2 (MOO-952): the contact sheet. Every gallery sample drawn in each of the three themes, as PNG files a
 // person looks at to approve the theme tokens (design 8.4). It writes only when OPENUI_CONTACT_SHEET_DIR names a folder, and
@@ -20,15 +17,10 @@ using namespace openui::formtest;
 
 namespace
 {
-    constexpr std::array<theme::Theme, 3> csThemes { theme::Theme::light, theme::Theme::dark, theme::Theme::highContrast };
-    constexpr int csSampleWidth = 600, csMargin = 12, csLabelHeight = 20, csGridColumns = 4, csGridCellWidth = csSampleWidth / 2;
+    constexpr auto& csThemes = tests::snapshotThemes;
+    constexpr int csSampleWidth = tests::snapshotWidth, csMargin = 12, csLabelHeight = 20, csGridColumns = 4, csGridCellWidth = csSampleWidth / 2;
 
-    struct CsShot
-    {
-        juce::String title;
-        juce::Image image;   // opaque: the sample painted over its theme's ground
-        bool imagesSettled = false;
-    };
+    using CsShot = tests::SampleShot;
 
     bool csBlank (const juce::Image& image)
     {
@@ -44,32 +36,6 @@ namespace
                     return false;
 
         return true;
-    }
-
-    /** One sample loaded into a fresh Panel in `th`, images settled, snapshotted 600 wide over the theme's ground. */
-    CsShot csRender (const gallery::GalleryEntry& sample, theme::Theme th)
-    {
-        FmHarness h;
-        h.panel.setTheme (th);
-        h.panel.setImageFetcher (fmCannedImages());   // no network: a small PNG for every image URL
-        h.panel.setSize (csSampleWidth, 1200);
-        h.panel.setVisible (true);
-        h.panel.push (sample.chunks.front());
-        h.panel.end();
-        h.panel.flushForTesting();
-
-        CsShot shot;
-        shot.title = sample.title;
-        shot.imagesSettled = fmWaitFor ([&h] { return h.panel.pendingImagesForTesting() == 0; });
-        fmPump (60);   // the decoded images' posted callbacks, which re-measure
-        h.panel.flushForTesting();
-
-        const auto raw = tests::renderAt (h.panel, csSampleWidth);
-        shot.image = juce::Image (juce::Image::RGB, raw.getWidth(), raw.getHeight(), true);
-        juce::Graphics g (shot.image);
-        g.fillAll (theme::tokensFor (th).ground);
-        g.drawImageAt (raw, 0, 0);
-        return shot;
     }
 
     void csLabel (juce::Graphics& g, theme::Theme th, juce::Rectangle<int> strip, const juce::String& text)
@@ -177,21 +143,6 @@ namespace
 
         return sheet;
     }
-
-    bool csWritePng (const juce::Image& image, const juce::File& file)
-    {
-        file.getParentDirectory().createDirectory();
-        file.deleteFile();   // a FileOutputStream appends to an existing file
-        auto stream = file.createOutputStream();
-
-        if (stream == nullptr || ! stream->openedOk())
-            return false;
-
-        juce::PNGImageFormat png;
-        const bool ok = png.writeImageToStream (image, *stream);
-        stream->flush();
-        return ok;
-    }
 }
 
 struct ContactSheetTests : juce::UnitTest
@@ -225,7 +176,7 @@ struct ContactSheetTests : juce::UnitTest
 
         const auto write = [&] (const juce::Image& image, const juce::File& file)
         {
-            if (! csWritePng (image, file))
+            if (! tests::writePng (image, file))
                 problems.add ("could not write " + file.getFullPathName());
             else if (csBlank (image))
                 problems.add ("blank picture: " + file.getFullPathName());
@@ -239,7 +190,7 @@ struct ContactSheetTests : juce::UnitTest
 
             for (const auto& sample : samples)
             {
-                auto shot = csRender (sample, csThemes[t]);
+                auto shot = tests::renderSample (sample, csThemes[t]);
                 expect (shot.imagesSettled, folder + "/" + sample.title + ": every image settled");
                 write (shot.image, root.getChildFile (folder).getChildFile (juce::File::createLegalFileName (sample.title) + ".png"));
                 perTheme[t].push_back (std::move (shot));

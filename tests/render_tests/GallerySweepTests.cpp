@@ -1,5 +1,4 @@
-#include "GalleryCatalog.h"
-#include "FormTestHarness.h"
+#include "SnapshotSupport.h"
 #include "../fixture_runner/FixtureCase.h"
 #include <map>
 
@@ -20,32 +19,6 @@ namespace
     constexpr int gsMarkdownFactories = 1;
     constexpr int gsCardsFactories = 13;
     constexpr int gsFactoriesExpected = gsBaseFactories + gsChartsFactories + gsMarkdownFactories + gsCardsFactories;
-
-    juce::var gsLibrary()
-    {
-        return juce::JSON::parse (juce::String::fromUTF8 (embedded::standardLibraryJson, embedded::standardLibraryJsonSize));
-    }
-
-    void gsCollectNames (const juce::var& v, juce::StringArray& out)
-    {
-        if (const auto* c = lang::asComponent (v))
-        {
-            out.addIfNotAlreadyThere (c->type);
-
-            for (const auto& p : c->getProperties())
-                gsCollectNames (p.value, out);
-        }
-        else if (const auto* items = v.getArray())
-        {
-            for (const auto& item : *items)
-                gsCollectNames (item, out);
-        }
-        else if (const auto* object = v.getDynamicObject())
-        {
-            for (const auto& p : object->getProperties())
-                gsCollectNames (p.value, out);
-        }
-    }
 
     /** What streaming one sample character by character into a 600 wide Panel left behind. */
     struct GsResult
@@ -73,8 +46,8 @@ namespace
 
         GsResult result;
         const auto& evaluated = panel.runtime().current();
-        gsCollectNames (evaluated.root, result.names);
-        const auto spec = gsLibrary();
+        tests::collectComponentNames (evaluated.root, result.names);
+        const auto spec = tests::standardLibrary();
 
         for (const auto& name : result.names)
             if (registry.find (name, spec) == nullptr)
@@ -97,7 +70,7 @@ struct GallerySweepTests : juce::UnitTest
     {
         beginTest ("everyBuiltComponentStreamsClean");
         {
-            const auto spec = gsLibrary();
+            const auto spec = tests::standardLibrary();
             const auto registry = fmRegistry();
             juce::StringArray built;
 
@@ -188,7 +161,7 @@ struct GallerySweepTests : juce::UnitTest
         beginTest ("factoryCount");
         {
             const auto registry = fmRegistry();
-            const auto spec = gsLibrary();
+            const auto spec = tests::standardLibrary();
             int count = 0;
 
             if (const auto* components = spec.getProperty ("components", {}).getDynamicObject())

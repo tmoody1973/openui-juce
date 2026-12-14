@@ -443,6 +443,79 @@ private:
             wheel (*tall, 0.0f, -1.0f, false);
             expectWithinAbsoluteError (tall->scrollOffset(), tr.maxScroll, 0.001f, "and a step down clamps back to the end");
         }
+
+        beginTest ("horizontalBar wheel: only events the chart does not use reach the parent; the partial count is cleared by new data and by a resize");
+        {
+            struct WheelParent final : juce::Component
+            {
+                void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override  { ++received; }
+                int received = 0;
+            };
+
+            const auto source = juce::Desktop::getInstance().getMainMouseSource();
+            auto wheel = [&] (juce::Component& c, float dy, bool smooth, float dx = 0.0f)
+            {
+                const juce::MouseEvent e (source, { 10.0f, 10.0f }, juce::ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c,
+                                          juce::Time::getCurrentTime(), { 10.0f, 10.0f }, juce::Time::getCurrentTime(), 1, false);
+                c.mouseWheelMove (e, { dx, dy, false, smooth, false });
+            };
+
+            const auto chart = barBuild<HorizontalBarChart> (barProps (barLabels (12), ccList ({ ccSeries ("A", barValues (12)) })), 600);
+            WheelParent parent;
+            parent.setSize (700, 700);
+            parent.addAndMakeVisible (chart.get());
+            const auto gh = chart->rows().groupHeight;
+
+            for (int i = 0; i < 8; ++i)
+                wheel (*chart, -0.06f, true);   // 0.48 in all: under the threshold, but the chart is using them
+
+            expectEquals (parent.received, 0, "sub-threshold smooth deltas are not forwarded while the chart can scroll that way");
+            wheel (*chart, -0.06f, true);
+            expectWithinAbsoluteError (chart->scrollOffset(), gh, 0.001f);
+            expectEquals (parent.received, 0, "nor is the event that crosses the threshold");
+
+            chart->scrollBy (-1.0e6f);
+            wheel (*chart, 1.0f, false);
+            expectEquals (parent.received, 1, "a step up blocked at the top goes to the parent");
+            wheel (*chart, 0.04f, true);
+            expectEquals (parent.received, 2, "so does a smooth one");
+            chart->scrollBy (1.0e6f);
+            wheel (*chart, -1.0f, false);
+            expectEquals (parent.received, 3, "a step down blocked at the bottom goes to the parent");
+
+            chart->scrollBy (-1.0e6f);
+            wheel (*chart, 0.0f, true);
+            wheel (*chart, 0.0f, false, 2.0f);
+            expectEquals (parent.received, 5, "a zero delta goes to the parent");
+
+            const auto still = barBuild<HorizontalBarChart> (barProps (barLabels (2), ccList ({ ccSeries ("A", barValues (2)) })), 600);
+            parent.addAndMakeVisible (still.get());
+            wheel (*still, -0.06f, true);
+            wheel (*still, -1.0f, false);
+            expectEquals (parent.received, 7, "a chart with nothing to scroll forwards everything");
+
+            // the partial sum belongs to the content and the size it was gathered on
+            chart->scrollBy (-1.0e6f);
+            for (int i = 0; i < 6; ++i)
+                wheel (*chart, -0.06f, true);   // 0.36
+
+            chart->update ({ barProps (barLabels (12), ccList ({ ccSeries ("A", barValues (12, 2.0)) })), {} }, RenderContext {});
+            for (int i = 0; i < 3; ++i)
+                wheel (*chart, -0.06f, true);   // 0.18 more: 0.54 if the old sum had survived
+
+            expectEquals (chart->scrollOffset(), 0.0f, "new data clears the partial sum");
+
+            for (int i = 0; i < 5; ++i)
+                wheel (*chart, -0.06f, true);   // 0.18 + 0.30 = 0.48: still under the threshold
+
+            chart->setSize (500, chart->getHeight());
+            for (int i = 0; i < 3; ++i)
+                wheel (*chart, -0.06f, true);
+
+            expectEquals (chart->scrollOffset(), 0.0f, "a resize clears it too");
+
+            parent.removeAllChildren();
+        }
     }
 
     //==================================================================================================================

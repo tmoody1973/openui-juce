@@ -91,6 +91,7 @@ namespace openui::render::charts
         HorizontalBarChart();
 
         void update (const ComponentProps&, const RenderContext&) override;
+        void resized() override;
 
         /** The body, the axis band and the rows' geometry for `plot` as paintPlot receives it. */
         struct Rows

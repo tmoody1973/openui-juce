@@ -16,6 +16,7 @@ namespace openui::render::charts
     void HorizontalBarChart::update (const ComponentProps& p, const RenderContext& ctx)
     {
         BarFrame::update (p, ctx);
+        wheelAccum = 0.0f;   // a partial swipe belongs to the content it was gathered on
         // ChartFrame draws no axis titles for a chart that is not cartesian, so this one keeps its own to draw (R-C15)
         xTitleText = p.props["xLabel"].isString() ? p.props["xLabel"].toString() : juce::String();
         yTitleText = p.props["yLabel"].isString() ? p.props["yLabel"].toString() : juce::String();
@@ -63,6 +64,12 @@ namespace openui::render::charts
         repaint();
     }
 
+    void HorizontalBarChart::resized()
+    {
+        BarFrame::resized();
+        wheelAccum = 0.0f;   // and to the size
+    }
+
     void HorizontalBarChart::scrollRows (int count)
     {
         const auto r = rows();
@@ -78,10 +85,17 @@ namespace openui::render::charts
     void HorizontalBarChart::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
     {
         const auto before = scrollOffset();
+        const auto maxScroll = rows().maxScroll;
         // JUCE: with isReversed false a negative deltaY is the wheel pushed down, which shows later rows
         const auto down = wheel.isReversed ? wheel.deltaY : -wheel.deltaY;
+        // the chart uses the event when it can still scroll that way: a sideways swipe (no deltaY), a chart that fits
+        // and an end already reached are the parent's
+        const bool atEnd = down > 0.0f ? before >= maxScroll - 0.001f : before <= 0.001f;
+        const bool used = maxScroll > 0.0f && down != 0.0f && ! atEnd;
 
-        if (rows().maxScroll > 0.0f && down != 0.0f)   // a horizontal-only swipe has no deltaY: it is not ours
+        if (! used)
+            wheelAccum = 0.0f;
+        else
         {
             if (! wheel.isSmooth)
             {
@@ -102,8 +116,8 @@ namespace openui::render::charts
             }
         }
 
-        if (std::abs (scrollOffset() - before) < 0.001f)
-            BarFrame::mouseWheelMove (e, wheel);   // nothing moved (or at an end, or a sideways swipe): the panel gets it
+        if (! used)
+            BarFrame::mouseWheelMove (e, wheel);   // the panel gets what the chart cannot use
     }
 
     float HorizontalBarChart::rowTop (int row, const Rows& r) const

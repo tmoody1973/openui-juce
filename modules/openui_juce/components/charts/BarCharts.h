@@ -102,7 +102,9 @@ namespace openui::render::charts
         Rows rows() const  { return rowsFor (plotBounds()); }
 
         float scrollOffset() const;                 ///< the offset in force: clamped to what the data allows now
-        void scrollBy (float pixels);
+        void scrollBy (float pixels);               ///< snaps to the nearest whole row
+        void scrollRows (int rows);                 ///< steps whole rows from the boundary the offset is on or between; clamped
+        static constexpr float wheelThreshold = 0.5f;   ///< smooth wheel units that make one row step (R-C16)
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     protected:
@@ -115,7 +117,7 @@ namespace openui::render::charts
         float rowTop (int row, const Rows&) const;
         LinearScale valueScale (juce::Rectangle<float> plot) const;
 
-        float scroll = 0.0f;
+        float scroll = 0.0f, wheelAccum = 0.0f;
         juce::String xTitleText, yTitleText;
     };
 

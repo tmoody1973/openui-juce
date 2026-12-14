@@ -394,6 +394,55 @@ private:
             chart->update ({ barProps (barLabels (2), ccList ({ ccSeries ("A", barValues (2)) })), {} }, RenderContext {});
             expectEquals (chart->scrollOffset(), 0.0f, "new, shorter data clamps the offset");
         }
+
+        beginTest ("horizontalBar wheel: a zero delta never scrolls; smooth deltas accumulate to a threshold; one notch is one row; a step from the clamped end lands on a row boundary");
+        {
+            const auto source = juce::Desktop::getInstance().getMainMouseSource();
+            auto wheel = [&] (HorizontalBarChart& c, float dx, float dy, bool smooth)
+            {
+                const juce::MouseEvent e (source, { 10.0f, 10.0f }, juce::ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c,
+                                          juce::Time::getCurrentTime(), { 10.0f, 10.0f }, juce::Time::getCurrentTime(), 1, false);
+                c.mouseWheelMove (e, { dx, dy, false, smooth, false });
+            };
+
+            const auto chart = barBuild<HorizontalBarChart> (barProps (barLabels (12), ccList ({ ccSeries ("A", barValues (12)) })), 600);
+            const auto gh = chart->rows().groupHeight;
+
+            wheel (*chart, 0.0f, 0.0f, true);
+            wheel (*chart, 3.0f, 0.0f, false);
+            expectEquals (chart->scrollOffset(), 0.0f, "a horizontal-only swipe does not scroll");
+            chart->scrollBy (2.0f * gh);
+            wheel (*chart, 0.0f, 0.0f, false);
+            expectWithinAbsoluteError (chart->scrollOffset(), 2.0f * gh, 0.001f, "and does not scroll back either");
+            chart->scrollBy (-1.0e6f);
+
+            for (int i = 0; i < 8; ++i)
+                wheel (*chart, 0.0f, -0.06f, true);   // 0.48 in all: under the 0.5 threshold
+
+            expectEquals (chart->scrollOffset(), 0.0f, "small smooth deltas under the threshold do not move");
+            wheel (*chart, 0.0f, -0.06f, true);       // 0.54: crosses it
+            expectWithinAbsoluteError (chart->scrollOffset(), gh, 0.001f, "crossing the threshold moves one row");
+            wheel (*chart, 0.0f, -0.06f, true);
+            expectWithinAbsoluteError (chart->scrollOffset(), gh, 0.001f, "and the count starts again");
+
+            chart->scrollBy (-1.0e6f);
+            wheel (*chart, 0.0f, -1.0f, false);
+            expectWithinAbsoluteError (chart->scrollOffset(), gh, 0.001f, "a discrete notch is one row");
+            wheel (*chart, 0.0f, 1.0f, false);
+            expectEquals (chart->scrollOffset(), 0.0f, "and the other way");
+
+            // four series: a row is 125 px and maxScroll is 10 rows plus 14 px, so the clamped end is not on a boundary
+            const auto tall = barBuild<HorizontalBarChart> (barProps (barLabels (12), ccList ({ ccSeries ("A", barValues (12)), ccSeries ("B", barValues (12)),
+                                                                                                 ccSeries ("C", barValues (12)), ccSeries ("D", barValues (12)) })), 600);
+            const auto tr = tall->rows();
+            tall->scrollBy (1.0e6f);
+            expectWithinAbsoluteError (tall->scrollOffset(), tr.maxScroll, 0.001f);
+            expect (std::fmod (tr.maxScroll, tr.groupHeight) > 1.0f, "the clamped end is between two rows");
+            wheel (*tall, 0.0f, 1.0f, false);
+            expectWithinAbsoluteError (tall->scrollOffset(), std::floor (tr.maxScroll / tr.groupHeight) * tr.groupHeight, 0.001f, "a step up from the clamped end lands on the previous boundary");
+            wheel (*tall, 0.0f, -1.0f, false);
+            expectWithinAbsoluteError (tall->scrollOffset(), tr.maxScroll, 0.001f, "and a step down clamps back to the end");
+        }
     }
 
     //==================================================================================================================

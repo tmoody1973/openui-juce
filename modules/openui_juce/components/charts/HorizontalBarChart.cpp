@@ -63,16 +63,47 @@ namespace openui::render::charts
         repaint();
     }
 
-    void HorizontalBarChart::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+    void HorizontalBarChart::scrollRows (int count)
     {
         const auto r = rows();
-        const auto before = scrollOffset();
+        const auto now = scrollOffset() / r.groupHeight;
+        constexpr float eps = 1.0e-3f;   // an offset within a thousandth of a row is on that row
+        // down: the next boundary below; up: the next boundary above, so the clamped end (between two rows) steps to its row above
+        const auto from = count > 0 ? std::floor (now + eps) : std::ceil (now - eps);
+        scroll = std::clamp ((from + (float) count) * r.groupHeight, 0.0f, r.maxScroll);
+        clearHover();
+        repaint();
+    }
 
-        if (r.maxScroll > 0.0f)
-            scrollBy ((wheel.deltaY < 0.0f ? 1.0f : -1.0f) * r.groupHeight);   // one row per wheel step, whatever its size
+    void HorizontalBarChart::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+    {
+        const auto before = scrollOffset();
+        // JUCE: with isReversed false a negative deltaY is the wheel pushed down, which shows later rows
+        const auto down = wheel.isReversed ? wheel.deltaY : -wheel.deltaY;
+
+        if (rows().maxScroll > 0.0f && down != 0.0f)   // a horizontal-only swipe has no deltaY: it is not ours
+        {
+            if (! wheel.isSmooth)
+            {
+                scrollRows (down > 0.0f ? 1 : -1);   // a notch is one row
+            }
+            else
+            {
+                if ((wheelAccum > 0.0f) != (down > 0.0f))
+                    wheelAccum = 0.0f;   // the other way: start again
+
+                wheelAccum += down;
+
+                if (std::abs (wheelAccum) >= wheelThreshold)   // a swipe steps a row each time it adds up to the threshold
+                {
+                    scrollRows (wheelAccum > 0.0f ? 1 : -1);
+                    wheelAccum = 0.0f;
+                }
+            }
+        }
 
         if (std::abs (scrollOffset() - before) < 0.001f)
-            BarFrame::mouseWheelMove (e, wheel);   // nothing to scroll (or at an end): the panel scrolls instead
+            BarFrame::mouseWheelMove (e, wheel);   // nothing moved (or at an end, or a sideways swipe): the panel gets it
     }
 
     float HorizontalBarChart::rowTop (int row, const Rows& r) const

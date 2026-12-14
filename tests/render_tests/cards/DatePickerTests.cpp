@@ -22,11 +22,11 @@ namespace
         "dp = DatePicker(\"span\", \"range\")\n";
 
     /** A real mouse-down on `c` at `p` (local), as the OS would deliver it. */
-    void dpPress (juce::Component& c, juce::Point<int> p)
+    void dpPress (juce::Component& c, juce::Point<int> p, int buttons = juce::ModifierKeys::leftButtonModifier)
     {
         const auto at = p.toFloat();
         const auto now = juce::Time::getCurrentTime();
-        c.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 1.0f,
+        c.mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys (buttons), 1.0f,
                                        0.0f, 0.0f, 0.0f, 0.0f, &c, &c, now, at, now, 1, false));
     }
 
@@ -48,20 +48,42 @@ namespace
 
     juce::var dpStored (FmHarness& h, const char* field = "when")  { return h.formState ({})[field]["value"]; }
 
-    juce::var dpRange (const juce::String& from, const juce::String& to)
-    {
-        auto* o = new juce::DynamicObject();
-        if (from.isNotEmpty()) o->setProperty ("from", from);
-        if (to.isNotEmpty()) o->setProperty ("to", to);
-        return juce::var (o);
-    }
-
-    int dpPaintedPixels (juce::Component& c)
+    juce::Image dpRender (juce::Component& c)
     {
         juce::Image img (juce::Image::ARGB, std::max (1, c.getWidth()), std::max (1, c.getHeight()), true);
         juce::Graphics g (img);
         c.paintEntireComponent (g, false);
-        return img.getWidth() * img.getHeight();
+        return img;
+    }
+
+    /** How many pixels the component actually painted (alpha above zero). */
+    int dpPaintedPixels (juce::Component& c)
+    {
+        const auto img = dpRender (c);
+        int n = 0;
+
+        for (int y = 0; y < img.getHeight(); ++y)
+            for (int x = 0; x < img.getWidth(); ++x)
+                n += img.getPixelAt (x, y).getAlpha() > 0 ? 1 : 0;
+
+        return n;
+    }
+
+    /** How many painted pixels are clearly coloured (channels more than 50 apart): the live-accent orange shows, greys do not. */
+    int dpColouredPixels (juce::Component& c)
+    {
+        const auto img = dpRender (c);
+        int n = 0;
+
+        for (int y = 0; y < img.getHeight(); ++y)
+            for (int x = 0; x < img.getWidth(); ++x)
+            {
+                const auto p = img.getPixelAt (x, y);
+                const auto hi = std::max ({ p.getRed(), p.getGreen(), p.getBlue() }), lo = std::min ({ p.getRed(), p.getGreen(), p.getBlue() });
+                n += p.getAlpha() > 200 && hi - lo > 50 ? 1 : 0;
+            }
+
+        return n;
     }
 }
 
@@ -134,12 +156,14 @@ struct DatePickerTests : juce::UnitTest
             FmHarness h;
             h.load (dpProgram);
             auto* v = dpView (h);
+            expect (v != nullptr, "the DatePicker exists");
 
             if (v != nullptr)
             {
                 dpPress (*h.at ("dp"), { 10, 10 });
                 auto* cal = v->calendar();
                 juce::Component::SafePointer<Calendar> keep (cal);
+                expect (cal != nullptr, "a click opens the calendar");
 
                 if (cal != nullptr)
                 {
@@ -187,7 +211,7 @@ struct DatePickerTests : juce::UnitTest
             }
         }
 
-        beginTest ("clickingTheFieldWhileOpenClosesIt (Ruling 1: the anchor click toggles)");
+        beginTest ("clickingTheFieldWhileOpenClosesIt (Ruling 5: the anchor click toggles)");
         {
             FmHarness h;
             h.load (dpProgram);
@@ -213,10 +237,13 @@ struct DatePickerTests : juce::UnitTest
             h.load (dpProgram);
             auto* v = dpView (h);
 
+            expect (v != nullptr, "the DatePicker exists");
+
             if (v != nullptr)
             {
                 dpPress (*h.at ("dp"), { 10, 10 });
                 auto* cal = v->calendar();
+                expect (cal != nullptr, "a click opens the calendar");
 
                 if (cal != nullptr)
                 {
@@ -294,11 +321,14 @@ struct DatePickerTests : juce::UnitTest
             h.load (dpProgram);
             auto* v = dpView (h);
 
+            expect (v != nullptr, "the DatePicker exists");
+
             if (v != nullptr)
             {
                 auto* field = h.at ("dp");
                 dpPress (*field, { 10, 10 });
                 auto* cal = v->calendar();
+                expect (cal != nullptr, "a click opens the calendar");
 
                 if (cal != nullptr)
                 {
@@ -378,6 +408,197 @@ struct DatePickerTests : juce::UnitTest
                 h.panel.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
                 expect (! host.isPopoverShowing() && ! table->isEditing(), "Escape closes the popover and cancels the edit");
                 expectEquals (table->cellText (1, 2), juce::String ("2024-03-02"), "the cell is unchanged");
+            }
+        }
+
+        beginTest ("noRuntimeValueSurvivesReparse");   // R10: a pick stands until the program's own value changes
+        {
+            FmHarness h;
+            auto registry = fmRegistry();
+            const auto* def = registry.find ("DatePicker", registry.librarySpec());
+            expect (def != nullptr, "registered");
+
+            if (def != nullptr)
+            {
+                auto field = def->create();
+                render::PanelServices services;
+                services.overlay = &h.panel.overlay();
+                render::RenderContext ctx;
+                ctx.services = &services;
+                const auto props = [] (const char* value)
+                {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty ("name", "when");
+                    o->setProperty ("value", value);
+                    return render::ComponentProps { juce::var (o), {} };
+                };
+
+                field->update (props ("2026-03-07"), ctx);
+                field->setSize (300, 36);
+                auto* view = dynamic_cast<DatePickerView*> (field.get());
+                view->openCalendar();
+                expect (view->calendar() != nullptr, "opens");
+
+                if (auto* cal = view->calendar())
+                {
+                    dpClickDay (*cal, { 2026, 3, 15 });
+                    field->update (props ("2026-03-07"), ctx);
+                    expectEquals (view->shownText(), juce::String ("Mar 15, 2026"), "a re-parse with the same literal keeps the pick");
+                    field->update (props ("2026-04-01"), ctx);
+                    expectEquals (view->shownText(), juce::String ("Apr 1, 2026"), "a changed literal is the program's new value");
+                }
+
+                view->closeCalendar();
+            }
+        }
+
+        beginTest ("rightClickOnADayDoesNotPick");
+        {
+            Calendar cal (false);
+            int picks = 0;
+            cal.onPick = [&] (Ymd) { ++picks; };
+            cal.setFocusDay ({ 2026, 3, 1 });
+            dpPress (cal, cal.cellBounds ({ 2026, 3, 9 }).getCentre(), juce::ModifierKeys::rightButtonModifier);
+            expectEquals (picks, 0, "a popup-menu click is not a pick");
+            dpClickDay (cal, { 2026, 3, 9 });
+            expectEquals (picks, 1, "a left click is");
+        }
+
+        beginTest ("todayRingIsNeutralNotTheLiveAccent");
+        {
+            Calendar cal (false);
+            const auto now = juce::Time::getCurrentTime();
+            cal.setFocusDay ({ now.getYear(), now.getMonth() + 1, now.getDayOfMonth() });
+            cal.setSelection (std::nullopt, std::nullopt);
+            expect (dpPaintedPixels (cal) > 0, "paints");
+            expectEquals (dpColouredPixels (cal), 0, "the accent is for what is live or just changed (decision 008), so today's ring is grey");
+        }
+
+        beginTest ("monthAndYearDropDownsMoveTheView");
+        {
+            Calendar cal (false);
+            cal.setFocusDay ({ 2026, 3, 31 });
+            cal.monthBox().setSelectedId (5, juce::sendNotificationSync);
+            expect (dpSame (cal.focusDay(), 2026, 5, 31), "month menu: May keeps the 31st");
+            cal.monthBox().setSelectedId (2, juce::sendNotificationSync);
+            expect (dpSame (cal.focusDay(), 2026, 2, 28), "February takes its last day");
+            cal.yearBox().setSelectedId (2028 - 1899, juce::sendNotificationSync);
+            expect (dpSame (cal.focusDay(), 2028, 2, 28), "year menu: 2028");
+            cal.yearBox().setSelectedId (1, juce::sendNotificationSync);
+            expect (dpSame (cal.focusDay(), 1900, 2, 28), "year menu: 1900, the window's start");
+            cal.monthBox().setSelectedId (0, juce::sendNotificationSync);   // no selection: month id 0 must never reach DateModel
+            cal.yearBox().setSelectedId (0, juce::sendNotificationSync);
+            expect (dpSame (cal.focusDay(), 1900, 2, 28), "an empty menu moves nothing");
+            expectEquals (cal.cellBounds ({ 1900, 2, 28 }).isEmpty() ? 1 : 0, 0, "and the grid still draws that month");
+        }
+
+        beginTest ("rangeHeldWhileStatementOpen");
+        {
+            FmHarness h;
+            h.panel.push ("root = Stack([dp])\ndp = DatePicker(\"span\", \"range\"");
+            h.panel.flushForTesting();
+            auto* v = dpView (h);
+            expect (v != nullptr, "the half-written range statement has a component");
+
+            if (v != nullptr)
+            {
+                dpPress (*h.at ("dp"), { 10, 10 });
+                auto* cal = v->calendar();
+                expect (cal != nullptr, "opens");
+
+                if (cal != nullptr)
+                {
+                    cal->setFocusDay ({ 2026, 5, 1 });
+                    dpClickDay (*cal, { 2026, 5, 6 });
+                    expectEquals (v->shownText(), juce::String ("May 6, 2026"), "the first click shows at once");
+                    dpClickDay (*cal, { 2026, 5, 9 });
+                    expectEquals (v->shownText(), juce::String ("May 6, 2026 - May 9, 2026"), "and so does the second");
+                    expect (h.formState ({})["span"].isVoid(), "nothing is written while the statement is open");
+                    h.panel.push (")\n");
+                    h.panel.end();
+                    h.panel.flushForTesting();
+                    expectEquals (dpStored (h, "span")["from"].toString(), juce::String ("2026-05-06"), "from is written when it closes");
+                    expectEquals (dpStored (h, "span")["to"].toString(), juce::String ("2026-05-09"), "and to");
+                }
+            }
+        }
+
+        beginTest ("editableTableDateCellKeysClicksAndTeardown");
+        {
+            using namespace openui::ettest;
+            FmHarness h;
+            h.load (etRoster);
+            auto* table = etView (h.at ("tbl"));
+            auto& host = h.panel.overlay();
+            expect (table != nullptr, "EditableTable exists");
+
+            if (table != nullptr)
+            {
+                table->clickCell (0, 2);
+                expect (table->pressKey (juce::KeyPress (juce::KeyPress::F2Key)) && dynamic_cast<Calendar*> (host.popoverContent()) != nullptr, "F2 opens the calendar");
+                dpClickHost (host, { 2, 2 });   // the scrim: an outside click
+                expect (! host.isPopoverShowing() && ! table->isEditing(), "a click outside closes it and cancels the edit");
+                expectEquals (table->cellText (0, 2), juce::String ("2024-01-15"), "the cell is unchanged");
+
+                table->clickCell (0, 2);
+                table->pressKey (juce::KeyPress ('x', juce::ModifierKeys(), 'x'));
+                expect (table->isEditing() && ! host.isPopoverShowing(), "typing starts a plain text edit with no calendar");
+                h.panel.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+
+                if (auto* box = etBox (*h.at ("tbl")); box != nullptr && box->getComponentForRowNumber (1) != nullptr)
+                {
+                    etClick (*box, 1, 2, 10);   // select
+                    etClick (*box, 1, 2, 10);   // a second real click edits, and opens the calendar
+                    expect (dynamic_cast<Calendar*> (host.popoverContent()) != nullptr, "a real click on a selected date cell opens the calendar");
+                }
+                else
+                {
+                    expect (false, "the table's row components exist for a real click");
+                }
+
+                table->clickCell (0, 2);
+                table->pressKey (juce::KeyPress (juce::KeyPress::returnKey));
+                expect (host.isPopoverShowing(), "open for the teardown check");
+            }
+
+            h.load ("root = Stack([other])\nother = Input(\"other\")\n");
+            fmPump();
+            expect (! host.isPopoverShowing(), "the table went, so did its calendar");
+        }
+
+        beginTest ("editableTableDateCellWithoutAnOverlayHost");
+        {
+            auto registry = fmRegistry();
+            const auto* def = registry.find ("EditableTable", registry.librarySpec());
+            expect (def != nullptr, "registered");
+
+            if (def != nullptr)
+            {
+                for (const bool withServices : { false, true })
+                {
+                    auto table = def->create();
+                    render::PanelServices none;   // an overlay that is already gone
+                    render::RenderContext ctx;
+                    ctx.services = withServices ? &none : nullptr;
+                    auto* props = new juce::DynamicObject();
+                    props->setProperty ("name", "roster");
+                    props->setProperty ("columns", juce::JSON::parse ("[{\"type\":\"date-single\",\"key\":\"start\",\"header\":\"Start\"}]"));
+                    props->setProperty ("data", juce::JSON::parse ("[{\"id\":\"1\",\"values\":[\"2024-01-15\"]}]"));
+                    table->update ({ juce::var (props), {} }, ctx);
+                    table->setSize (400, 200);
+
+                    if (auto* view = openui::ettest::etView (table.get()))
+                    {
+                        view->clickCell (0, 0);
+                        view->pressKey (juce::KeyPress (juce::KeyPress::returnKey));
+                        expect (view->isEditing(), "the cell is still a text edit");
+                        expect (view->cellEditor() != nullptr && view->cellEditor()->getText() == "2024-01-15", "with its text");
+                    }
+                    else
+                    {
+                        expect (false, "the table has a view");
+                    }
+                }
             }
         }
 

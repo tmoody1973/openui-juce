@@ -51,3 +51,9 @@ text editor, with the cell's text as the selection. A pick sets the cell to that
 a click outside closes the popover and cancels the edit (the cell keeps its text). Typing a character starts a plain text edit with no
 popover. With no overlay host the cell stays a text cell. While the popover is open, the table's own blur and outside-click handling stand
 down, because the calendar takes the keyboard focus and its clicks belong to the host.
+
+## Ruling 7: today's ring is neutral, not the accent (Task 3.3 fix round 1)
+
+**Decided.** The calendar marks today with a 1.5 px outline in `secondaryInk`, not `accent`. Decision 008 keeps the accent for whatever is
+live or just changed; today is neither. The heavier line (not colour alone) is the cue that survives the high-contrast theme. The selected
+day keeps its filled `primary` look, so the two never read alike.

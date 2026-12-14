@@ -93,7 +93,8 @@ namespace openui::render
             //==================================================================
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
-                runtime = ctx.runtime;   services = ctx.services;
+                runtime = ctx.runtime;
+                services = ctx.services;
                 name = lang::toJsString (p.props["name"]);
                 const auto wasOpen = std::exchange (statementOpen, ctx.statementOpen);
                 columns = etParseColumns (p.props["columns"]);
@@ -293,7 +294,7 @@ namespace openui::render
                 const auto inner = std::max (0, getWidth() - 2);
                 const auto scrolls = etTotalWidth (columns) > inner;
                 box.setBounds (1, 1, inner, tableHeight());
-                layoutColumns (inner, scrolls);
+                etLayoutColumns (box.getHeader(), columns, inner, scrolls);
                 auto y = tableOuterHeight();
 
                 scrollLeft.setVisible (scrolls);
@@ -455,7 +456,19 @@ namespace openui::render
                     etFocus (editor);
 
                     if (openPopup && col.type == "date-single")
-                        datePopover.open (services, *this, editor, editor.getText(), [this] (const juce::String& iso) { if (validCell (editRow, editColumn)) setCell (editRow, editColumn, juce::var (iso)); finishEdit (false); }, [this] { finishEdit (false); etFocus (*this); });
+                        datePopover.open (services, *this, editor, editor.getText(),
+                                          [this] (const juce::String& iso)
+                                          {
+                                              if (validCell (editRow, editColumn))
+                                                  setCell (editRow, editColumn, juce::var (iso));
+
+                                              finishEdit (false);
+                                          },
+                                          [this]
+                                          {
+                                              finishEdit (false);
+                                              etFocus (*this);
+                                          });
                 }
             }
 
@@ -474,7 +487,8 @@ namespace openui::render
                     etFocus (*this);   // before hiding: a hidden component with focus would hand it to nobody
 
                 editor.setVisible (false);
-                combo.setVisible (false);   datePopover.close (services);
+                combo.setVisible (false);
+                datePopover.close (services);
                 box.repaint();
                 refreshBar();
                 syncMarks();
@@ -617,22 +631,6 @@ namespace openui::render
             int tableHeight() const  { return tblHeaderHeight + (int) rows.size() * tblRowHeight; }
             int tableOuterHeight() const  { return box.getBottom() + 1; }
 
-            /** The widths as written; a table narrower than its container shares the spare room out. */
-            void layoutColumns (int inner, bool scrolls)
-            {
-                auto& header = box.getHeader();
-                const auto n = (int) columns.size();
-                const auto spare = scrolls ? 0 : (inner - etTotalWidth (columns)) / std::max (1, n);
-                int used = 0;
-
-                for (int i = 0; i < n; ++i)
-                {
-                    const auto w = i + 1 == n && ! scrolls ? std::max (etMinWidth, inner - used) : columns[(size_t) i].width + spare;
-                    header.setColumnWidth (i + 1, w);
-                    used += w;
-                }
-            }
-
             void positionOverlay()
             {
                 if (! editing || ! validCell (editRow, editColumn))
@@ -701,10 +699,7 @@ namespace openui::render
 
             void refreshAll()
             {
-                juce::String signature;
-
-                for (const auto& c : columns)
-                    signature << c.type << "|" << c.header << "|" << c.width << ";";
+                const auto signature = etSignature (columns);
 
                 if (signature != shownSignature)
                 {
@@ -783,7 +778,8 @@ namespace openui::render
 
             std::vector<EtColumn> columns;
             std::vector<EtRow> rows;
-            lang::Runtime* runtime = nullptr;   PanelServices* services = nullptr;
+            lang::Runtime* runtime = nullptr;
+            PanelServices* services = nullptr;
             EtDatePopover datePopover;
             juce::String name, lastIncoming { "\x01" }, shownSignature, lastSignature;
             int selRow = -1, selColumn = -1, editRow = -1, editColumn = -1, shownRows = -1;

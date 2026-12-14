@@ -276,6 +276,33 @@ namespace openui::render
         /** The calendar of a `date-single` cell: the DatePicker's Calendar (cards/Calendar.h) in the overlay host's popover layer, anchored on the
             cell's editor. A pick hands back the ISO date; Escape or a click outside calls `dismissed`. A member of the table: the callbacks check the
             table is alive, and the table closes this in its destructor (the host is read from `services` at each use, R11 rule 5). */
+
+        /** What the header row is built from: a change in it rebuilds the columns. */
+        juce::String etSignature (const std::vector<EtColumn>& columns)
+        {
+            juce::String signature;
+
+            for (const auto& c : columns)
+                signature << c.type << "|" << c.header << "|" << c.width << ";";
+
+            return signature;
+        }
+
+        /** The widths as written; a table narrower than its container shares the spare room out. */
+        void etLayoutColumns (juce::TableHeaderComponent& header, const std::vector<EtColumn>& columns, int inner, bool scrolls)
+        {
+            const auto n = (int) columns.size();
+            const auto spare = scrolls ? 0 : (inner - etTotalWidth (columns)) / std::max (1, n);
+            int used = 0;
+
+            for (int i = 0; i < n; ++i)
+            {
+                const auto w = i + 1 == n && ! scrolls ? std::max (etMinWidth, inner - used) : columns[(size_t) i].width + spare;
+                header.setColumnWidth (i + 1, w);
+                used += w;
+            }
+        }
+
         struct EtDatePopover
         {
             bool isOpen() const  { return content != nullptr; }

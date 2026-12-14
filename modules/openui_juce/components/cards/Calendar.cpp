@@ -111,6 +111,9 @@ namespace openui::render::cards
 
     void Calendar::mouseDown (const juce::MouseEvent& e)
     {
+        if (e.mods.isPopupMenu())
+            return;   // a right or ctrl click is not a pick
+
         const auto day = dayAt (e.getPosition());
 
         if (! day)
@@ -205,8 +208,8 @@ namespace openui::render::cards
             }
             else if (key == today)
             {
-                g.setColour (t.accent);
-                g.drawRoundedRectangle (cell, t.radiusMedium, 1.0f);
+                g.setColour (t.secondaryInk);   // neutral: the accent is for what is live or just changed (Ruling 7)
+                g.drawRoundedRectangle (cell, t.radiusMedium, 1.5f);
             }
 
             if (hasFocus && key == calDayKey (focus))

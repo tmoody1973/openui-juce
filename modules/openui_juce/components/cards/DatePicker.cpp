@@ -88,8 +88,14 @@ namespace openui::render::cards
             services = ctx.services;
             FieldBase::update (p, ctx);
 
-            if (ctx.runtime == nullptr)   // FieldBase reads no store without a runtime: the written value is all there is
-                applyIncoming (p.props["value"]);
+            // FieldBase reads no store without a runtime: the written literal is all there is. A pick stands until the
+            // program's own literal changes (R10), so re-apply only on news.
+            if (ctx.runtime == nullptr && (! seenLiteral || p.props["value"] != lastLiteral))
+            {
+                seenLiteral = true;
+                lastLiteral = p.props["value"];
+                applyIncoming (lastLiteral);
+            }
         }
 
         int getPreferredHeight (int) override          { return dpFieldHeight; }
@@ -318,7 +324,7 @@ namespace openui::render::cards
 
         PanelServices* services = nullptr;
         juce::Component::SafePointer<Calendar> calendarPtr;
-        juce::var synced;
-        bool range = false, listening = false;
+        juce::var synced, lastLiteral;
+        bool range = false, listening = false, seenLiteral = false;
     };
 }

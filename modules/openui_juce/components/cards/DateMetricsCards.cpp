@@ -1,5 +1,7 @@
 #include "../Standard.h"
 #include "DateModel.cpp"
+#include "Calendar.cpp"
+#include "DatePicker.cpp"
 
 // Date, metrics and card-family umbrella (Milestone 5). The unity file (openui_juce.cpp) includes only this file for the family; each component file
 // the family adds goes under components/cards/ and is #included here, above registerDateMetricsCards, so the track registers through one function and
@@ -7,7 +9,8 @@
 
 namespace openui::render
 {
-    void registerDateMetricsCards (ComponentRegistry&)
+    void registerDateMetricsCards (ComponentRegistry& registry)
     {
+        registry.add (standardComponent ("DatePicker", {}, [] { return std::make_unique<cards::DatePickerComponent>(); }));
     }
 }

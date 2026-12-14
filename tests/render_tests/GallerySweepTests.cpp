@@ -18,7 +18,7 @@ namespace
     constexpr int gsBaseFactories = 55;   // Milestones 3 and 4
     constexpr int gsChartsFactories = 0;
     constexpr int gsMarkdownFactories = 0;
-    constexpr int gsCardsFactories = 0;
+    constexpr int gsCardsFactories = 1;
     constexpr int gsFactoriesExpected = gsBaseFactories + gsChartsFactories + gsMarkdownFactories + gsCardsFactories;
 
     juce::var gsLibrary()

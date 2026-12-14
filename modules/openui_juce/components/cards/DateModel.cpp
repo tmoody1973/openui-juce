@@ -15,6 +15,7 @@ namespace openui::render::cards
         int dmDaysIn (int y, int m)
         {
             static constexpr int days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+            m = juce::jlimit (1, 12, m);   // a month outside 1..12 must never index days[]
             return m == 2 && dmIsLeap (y) ? 29 : days[m - 1];
         }
 
@@ -101,6 +102,7 @@ namespace openui::render::cards
 
     std::array<std::optional<Ymd>, 42> monthGrid (int year, int month)
     {
+        month = juce::jlimit (1, 12, month);
         std::array<std::optional<Ymd>, 42> cells;
         const int first = dmToDays ({ year, month, 1 });
         const int lead = ((first + 4) % 7 + 7) % 7;   // 1970-01-01 was a Thursday; Sunday = 0
@@ -119,7 +121,7 @@ namespace openui::render::cards
 
     Ymd moveMonth (Ymd v, int months)
     {
-        const auto index = juce::int64 (v.y) * 12 + (v.m - 1) + months;
+        const auto index = juce::int64 (v.y) * 12 + (juce::jlimit (1, 12, v.m) - 1) + months;
         const auto clamped = juce::jlimit<juce::int64> (juce::int64 (dateYearMin) * 12, juce::int64 (dateYearMax) * 12 + 11, index);
         const int y = int (clamped / 12), m = int (clamped % 12) + 1;
         return { y, m, juce::jmin (v.d, dmDaysIn (y, m)) };

@@ -1,6 +1,7 @@
 #include "FieldBase.h"
 #include "Shared.h"
 #include "IconSet.h"
+#include "cards/Calendar.h"
 
 // EditableTable's cells (Milestone 4, task 6, fix round 1): the data types, how a cell is read, shown, parsed and painted, and the
 // small widgets the table is made of (the editor, the header look with its icons, the URL warning mark). The table itself, with
@@ -270,6 +271,52 @@ namespace openui::render
 
             void mouseDown (const juce::MouseEvent& e) override  { if (onDown) onDown (e.eventComponent); }
             std::function<void (juce::Component*)> onDown;
+        };
+        //======================================================================
+        /** The calendar of a `date-single` cell: the DatePicker's Calendar (cards/Calendar.h) in the overlay host's popover layer, anchored on the
+            cell's editor. A pick hands back the ISO date; Escape or a click outside calls `dismissed`. A member of the table: the callbacks check the
+            table is alive, and the table closes this in its destructor (the host is read from `services` at each use, R11 rule 5). */
+        struct EtDatePopover
+        {
+            bool isOpen() const  { return content != nullptr; }
+
+            void open (PanelServices* services, juce::Component& owner, juce::Component& anchor, const juce::String& current,
+                       std::function<void (const juce::String&)> pick, std::function<void()> dismissed)
+            {
+                auto* host = services != nullptr ? services->overlay : nullptr;
+
+                if (host == nullptr || isOpen())
+                    return;   // no overlay host: the cell stays a text cell
+
+                const auto now = juce::Time::getCurrentTime();
+                const auto day = cards::parseIsoDate (current);
+                auto calendar = std::make_unique<cards::Calendar> (false);
+                calendar->setSelection (day, std::nullopt);
+                calendar->setFocusDay (day ? *day : cards::Ymd { now.getYear(), now.getMonth() + 1, now.getDayOfMonth() });
+                const juce::Component::SafePointer<juce::Component> safe (&owner);
+                calendar->onPick = [safe, onChosen = std::move (pick)] (cards::Ymd d)  { if (safe != nullptr) onChosen (cards::formatIsoDate (d)); };
+                content = calendar.get();
+                host->showPopover (std::move (calendar), anchor, [this, safe, onDismissed = std::move (dismissed)]
+                                   {
+                                       if (safe == nullptr)
+                                           return;
+
+                                       content = nullptr;
+                                       onDismissed();
+                                   });
+            }
+
+            /** Closes it without a `dismissed` call. */
+            void close (PanelServices* services)
+            {
+                if (auto* host = services != nullptr ? services->overlay : nullptr;
+                    host != nullptr && content != nullptr && host->popoverContent() == content.getComponent())
+                    host->hidePopover();
+
+                content = nullptr;
+            }
+
+            juce::Component::SafePointer<juce::Component> content;
         };
     }
 }

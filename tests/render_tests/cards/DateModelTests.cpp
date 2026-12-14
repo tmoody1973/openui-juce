@@ -126,6 +126,38 @@ struct DateModelTests : public juce::UnitTest
             expect (same (moveMonth ({ 2100, 12, 31 }, 1), 2100, 12, 31), "month clamps at the end");
             expect (same (moveMonth ({ 2100, 11, 30 }, 5), 2100, 12, 30), "partly past the end");
         }
+
+        beginTest ("monthOutsideOneToTwelveIsClamped (3.2 carry-over: no out-of-bounds read)");
+        {
+            const auto cellsEqual = [] (const auto& a, const auto& b)
+            {
+                for (size_t i = 0; i < a.size(); ++i)
+                    if (a[i].has_value() != b[i].has_value() || (a[i] && formatIsoDate (*a[i]) != formatIsoDate (*b[i])))
+                        return false;
+
+                return true;
+            };
+
+            expect (cellsEqual (monthGrid (2026, 0), monthGrid (2026, 1)), "month 0 reads as January");
+            expect (cellsEqual (monthGrid (2026, 13), monthGrid (2026, 12)), "month 13 reads as December");
+            expect (cellsEqual (monthGrid (2026, -5), monthGrid (2026, 1)), "a negative month reads as January");
+            expect (same (moveMonth ({ 2026, 0, 31 }, 0), 2026, 1, 31), "a day in month 0 moves as January");
+            expect (same (moveMonth ({ 2026, 14, 31 }, 0), 2026, 12, 31), "and month 14 as December");
+            expectEquals (formatDisplay ({ 2026, 13, 1 }), juce::String ("Dec 1, 2026"), "the display clamps too");
+        }
+
+        beginTest ("fieldTextAgreesWithRuling2");
+        {
+            expectEquals (fieldText (rangeVar ("2026-03-20", "2026-03-05"), true), juce::String ("Mar 20, 2026 - Mar 5, 2026"), "from after to is shown as written");
+            expectEquals (fieldText (rangeVar ("2026-03-20", "not a date"), true), juce::String ("Mar 20, 2026"), "a valid from with an invalid to shows one date");
+            expectEquals (fieldText (rangeVar ("2026-03-20", "2101-01-01"), true), juce::String ("Mar 20, 2026"), "or an out-of-range to");
+            expectEquals (fieldText (rangeVar ("", "2026-03-05"), true), juce::String ("Select a range"), "a valid to alone is unset");
+            expectEquals (fieldText (rangeVar ("2026-03-20", "2026-03-20"), true), juce::String ("Mar 20, 2026"), "from equal to shows one date");
+            expectEquals (fieldText (juce::var ("2026-03-20"), true), juce::String ("Select a range"), "a string in range mode is unset");
+            expectEquals (fieldText (rangeVar ("2026-03-20", "2026-03-22"), false), juce::String ("Select a date"), "an object in single mode is unset");
+            expectEquals (fieldText (juce::var(), false), juce::String ("Select a date"), "void is unset");
+            expectEquals (fieldText (juce::var(), true), juce::String ("Select a range"), "void range is unset");
+        }
     }
 };
 

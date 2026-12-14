@@ -27,3 +27,27 @@ is valid.
 **Decided.** `moveDay` and `moveMonth` clamp to 1900-01-01..2100-12-31. `moveMonth` keeps the day of month where the target month has
 it, else uses that month's last day (Jan 31 + 1 month = Feb 28, or Feb 29 in a leap year). At the window's ends a move that would
 leave it lands on the nearest in-window month with the day kept (1900-01-15 minus one month stays 1900-01-15).
+
+## Ruling 4: range clicks in the DatePicker (Task 3.3, MOO-951)
+
+**Decided.** In range mode the first click writes `{from}` only (Ruling 2 shows it as one date). A second click on or after `from` writes
+`{from, to}`; a second click before `from` swaps them, so `from` is always the earlier day. A click on a complete range starts a new one
+(`{from: clicked}`). A click on the same day twice writes `{from, to}` with equal days, shown as one date. In single mode every click
+writes the ISO string. The popover stays open after a pick in both modes (the reference does not close it).
+
+## Ruling 5: the anchor click toggles, and focus returns on Escape (Task 3.3, carried from 3.1)
+
+**Decided.** A click on the DatePicker field while its calendar is open closes it and does not reopen it. The overlay host's scrim covers
+the anchor, so the click reaches the scrim, which dismisses; a direct `mouseDown` on the field (no scrim) also toggles. Escape or a click
+outside closes the popover and returns keyboard focus to the field; a focus move to any component outside the field and its calendar
+closes it without taking focus back. The calendar's own month and year menus do not count as outside while open.
+
+**Why.** Toggle is what a person expects from a drop-down, and the scrim makes it the only behaviour that needs no special case.
+
+## Ruling 6: the EditableTable `date-single` cell (Task 3.3)
+
+**Decided.** Return, F2 or a real mouse click on a `date-single` cell that is being edited opens the same Calendar, anchored on the cell's
+text editor, with the cell's text as the selection. A pick sets the cell to that ISO date, ends the edit and closes the popover. Escape or
+a click outside closes the popover and cancels the edit (the cell keeps its text). Typing a character starts a plain text edit with no
+popover. With no overlay host the cell stays a text cell. While the popover is open, the table's own blur and outside-click handling stand
+down, because the calendar takes the keyboard focus and its clicks belong to the host.

@@ -88,10 +88,19 @@ namespace openui::render::charts
                         continue;
                     }
 
-                    int n = word.length();
+                    int lo = 1, hi = word.length();   // the longest prefix that fits, at least one character; width only grows with length
 
-                    while (n > 1 && frameTextWidth (font, word.substring (0, n)) > room)
-                        --n;
+                    while (lo < hi)
+                    {
+                        const int mid = (lo + hi + 1) / 2;
+
+                        if (frameTextWidth (font, word.substring (0, mid)) > room)
+                            hi = mid - 1;
+                        else
+                            lo = mid;
+                    }
+
+                    const int n = lo;
 
                     lines.push_back (word.substring (0, n));
                     word = word.substring (n);

@@ -69,7 +69,7 @@ namespace openui::render::charts
 
         if (stacked)
         {
-            // utils/yDomain.ts: per row, positives sum upward and negatives downward, over every series (hidden ones too)
+            // utils/yDomain.ts: per row, positives sum upward and negatives downward, over the visible series (BarChart.tsx:106)
             const auto& d = chartData();
             double lo = 0.0, hi = 0.0;
 
@@ -77,8 +77,9 @@ namespace openui::render::charts
             {
                 double up = 0.0, down = 0.0;
 
-                for (const auto& column : d.values)
+                for (auto s : visibleSeries())
                 {
+                    const auto& column = d.values[(size_t) s];
                     const auto v = r < (int) column.size() ? column[(size_t) r].value_or (0.0) : 0.0;
                     (v < 0.0 ? down : up) += v;
                 }

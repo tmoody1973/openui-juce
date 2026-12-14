@@ -60,6 +60,63 @@ namespace
         return LinearScale { s.domain, { plot.getBottom(), plot.getY() } } (value);
     }
 
+    /** A d3 path string ("M10,80C26,55,...Z") flattened to command codes and numbers, to compare with a juce::Path. */
+    std::vector<double> lnFlattenD3 (const juce::String& d)
+    {
+        std::vector<double> out;
+        juce::String number;
+
+        const auto flush = [&]
+        {
+            if (number.isNotEmpty())
+                out.push_back (number.getDoubleValue());
+
+            number.clear();
+        };
+
+        for (auto c : d)
+        {
+            if (juce::CharacterFunctions::isLetter (c))
+            {
+                flush();
+                out.push_back ((double) c);
+            }
+            else if (c == ',')
+                flush();
+            else
+                number += juce::String::charToString (c);
+        }
+
+        flush();
+        return out;
+    }
+
+    /** runs[i], or an impossible range when the chart has fewer: a missing run fails the comparison instead of reading past the end. */
+    std::pair<float, float> lnRun (const std::vector<std::pair<float, float>>& runs, size_t i)
+    {
+        return i < runs.size() ? runs[i] : std::pair { -1.0e9f, -1.0e9f };
+    }
+
+    std::vector<double> lnFlatten (const juce::Path& path)
+    {
+        std::vector<double> out;
+        juce::Path::Iterator it (path);
+
+        while (it.next())
+        {
+            switch (it.elementType)
+            {
+                case juce::Path::Iterator::startNewSubPath:  out.insert (out.end(), { (double) 'M', it.x1, it.y1 }); break;
+                case juce::Path::Iterator::lineTo:           out.insert (out.end(), { (double) 'L', it.x1, it.y1 }); break;
+                case juce::Path::Iterator::quadraticTo:      out.insert (out.end(), { (double) 'Q', it.x1, it.y1, it.x2, it.y2 }); break;
+                case juce::Path::Iterator::cubicTo:          out.insert (out.end(), { (double) 'C', it.x1, it.y1, it.x2, it.y2, it.x3, it.y3 }); break;
+                case juce::Path::Iterator::closePath:        out.push_back ((double) 'Z'); break;
+            }
+        }
+
+        return out;
+    }
+
     /** Mean distance of a small box from the ground colour: how strongly a translucent fill shows there. */
     double lnStrength (const juce::Image& img, juce::Rectangle<int> box, juce::Colour ground)
     {
@@ -156,15 +213,16 @@ private:
             expect (lnSubpaths (step->edgePath (0)) == 1 && step->edgePath (0).getBounds().getHeight() > 0.0f, "step is one subpath");
         }
 
-        beginTest ("lineHidden: a hidden series has no points and the scale does not move");
+        beginTest ("lineHidden: a hidden series has no points and the scale follows the visible series (LineChart.tsx:102)");
         {
             const auto chart = lnBuild<LineChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ 1, 2, 3 })), ccSeries ("B", ccList ({ 40, 50, 60 })) })), 500);
             const auto ticks = chart->yTicks();
-            const auto before = chart->pointsFor (0);
             chart->toggleSeries (1);
             expect (chart->pointsFor (1).empty(), "nothing to draw for a hidden series");
-            expect (chart->yTicks() == ticks, "toggling does not rescale");
-            expectWithinAbsoluteError (chart->pointsFor (0)[1].y, before[1].y, 0.001, "and the others stay put");
+            expect (chart->yTicks().back() < ticks.back() && chart->yTicks().back() >= 3.0, "hiding B rescales to A alone");
+            expectWithinAbsoluteError (chart->pointsFor (0)[1].y, lnY (2.0, 3.0, chart->plotBounds()), 0.01, "A now sits on its own scale");
+            chart->toggleSeries (1);
+            expect (chart->yTicks() == ticks, "showing B again restores the scale");
         }
     }
 
@@ -240,22 +298,81 @@ private:
 
             chart->toggleSeries (0);
             const auto onlyB = chart->pointsFor (1);
-            expectWithinAbsoluteError (onlyB[1].y, lnY (5.0, 9.0, plot), 0.01, "hidden series are left out of the running total");
-            expect (chart->yTicks() == ticks, "and hiding does not rescale");
-            expectWithinAbsoluteError ((double) chart->areaFills (1)[0].getBounds().getBottom(), lnY (0.0, 9.0, plot), 0.01, "B now rests on the zero line");
+            const auto after = chart->plotBounds();
+            expectWithinAbsoluteError (onlyB[1].y, lnY (5.0, 6.0, after), 0.01, "hidden series are left out of the running total and the scale (AreaChart.tsx:128-134)");
+            expect (chart->yTicks().back() < ticks.back() && chart->yTicks().back() >= 6.0, "hiding rescales to the visible totals");
+            expectWithinAbsoluteError ((double) chart->areaFills (1)[0].getBounds().getBottom(), lnY (0.0, 6.0, after), 0.01, "B now rests on the zero line");
         }
 
         beginTest ("areaStacked: a missing value splits the run and the series below keeps its fill");
         {
             const auto chart = lnBuild<AreaChart> (lnProps (lnLabels (5), ccList ({ ccSeries ("A", ccList ({ 1, 1, 1, 1, 1 })), ccSeries ("B", ccList ({ 2, 2, lnNull(), 2, 2 })) }), "linear"), 500);
             expectEquals ((int) chart->areaFills (0).size(), 1);
-            expectEquals ((int) chart->areaFills (1).size(), 2, "two runs of B");
+            expectEquals ((int) chart->areaFills (1).size(), 1, "one unbroken path, clipped to its runs at paint (AreaSeries.tsx:86-105, 227-233)");
             expect (isNullPoint (chart->pointsFor (1)[2]) && ! isNullPoint (chart->pointsFor (0)[2]));
-            expectEquals (lnSubpaths (chart->edgePath (1)), 2);
+            expectEquals (lnSubpaths (chart->edgePath (1)), 1);
+            const auto a = chart->pointsFor (0);
+            const auto runs = chart->clipRuns (1);
+            expectEquals ((int) runs.size(), 2, "two runs of B");
+            expectWithinAbsoluteError (lnRun (runs, 0).first, (float) a[0].x, 0.01f);
+            expectWithinAbsoluteError (lnRun (runs, 0).second, (float) a[1].x, 0.01f);
+            expectWithinAbsoluteError (lnRun (runs, 1).first, (float) a[3].x, 0.01f);
+            expectWithinAbsoluteError (lnRun (runs, 1).second, (float) a[4].x, 0.01f);
+        }
 
-            const auto lone = lnBuild<AreaChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ lnNull(), 4, lnNull() })) })), 500);
-            expect (lone->areaFills (0).empty(), "a lone point has no area");
+        beginTest ("areaGap: natural draws one curve through every row (a missing value adds 0), clipped to the runs");
+        {
+            const auto chart = lnBuild<AreaChart> (lnProps (lnLabels (5), ccList ({ ccSeries ("A", ccList ({ 1, 1, 1, 1, 1 })), ccSeries ("B", ccList ({ 2, 2, lnNull(), 2, 2 })) }), "natural"), 500);
+            const auto plot = chart->plotBounds();
+            const auto a = chart->pointsFor (0);
+            std::vector<juce::Point<double>> want;
+            const double tops[] = { 3, 3, 1, 3, 3 };
+
+            for (int r = 0; r < 5; ++r)
+                want.push_back ({ a[(size_t) r].x, lnY (tops[r], 3.0, plot) });
+
+            expectEquals (chart->edgePath (1).toString(), linePath (want, Curve::monotoneX).toString(), "the edge dips to the running total below at the gap and is clipped there");
+        }
+
+        beginTest ("areaGap: a lone natural point is a dot with no band; a lone step point is a half-slot band each side with no dot (AreaSeries.tsx:47-56)");
+        {
+            const auto lone = lnBuild<AreaChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ lnNull(), 4, lnNull() })) }), "natural"), 500);
+            expect (lone->areaFills (0).empty() || lone->clipRuns (0).empty(), "a lone point has no area");
+            expect (lone->clipRuns (0).empty());
             expect (lone->lonePointRows (0) == std::vector<int> { 1 });
+
+            const auto step = lnBuild<AreaChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ lnNull(), 4, lnNull() })) }), "step"), 500);
+            const auto x = lnBuild<AreaChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ 1, 1, 1 })) }), "step"), 500)->pointsFor (0);
+            const auto runs = step->clipRuns (0);
+            expectEquals ((int) runs.size(), 1);
+            expectWithinAbsoluteError (lnRun (runs, 0).first, (float) ((x[0].x + x[1].x) / 2.0), 0.01f, "half a slot to the left");
+            expectWithinAbsoluteError (lnRun (runs, 0).second, (float) ((x[1].x + x[2].x) / 2.0), 0.01f, "and to the right");
+            expect (step->lonePointRows (0).empty(), "and no dot");
+
+            const auto first = lnBuild<AreaChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ 4, lnNull(), lnNull() })) }), "step"), 500);
+            const auto edge = first->clipRuns (0);
+            expectEquals ((int) edge.size(), 1);
+            expectWithinAbsoluteError (lnRun (edge, 0).first, (float) x[0].x, 0.01f, "the first row has nothing to its left");
+            expectWithinAbsoluteError (lnRun (edge, 0).second, (float) ((x[0].x + x[1].x) / 2.0), 0.01f);
+        }
+
+        beginTest ("areaGolden: the stacked fill (top edge, then the base reversed through the same curve) matches d3.area() for monotoneX and step");
+        {
+            // d3-shape 3.x: d3.area().x(i => x[i]).y0(i => base[i]).y1(i => top[i]).curve(curveMonotoneX / curveStep), run in node on these inputs
+            const std::vector<juce::Point<double>> top { { 10, 80 }, { 60, 30 }, { 110, 55 }, { 160, 20 } };
+            const std::vector<juce::Point<double>> base { { 10, 100 }, { 60, 70 }, { 110, 90 }, { 160, 60 } };
+            const juce::String monotone = "M10,80C26.667,55,43.333,30,60,30C76.667,30,93.333,55,110,55C126.667,55,143.333,37.5,160,20L160,60C143.333,75,126.667,90,110,90C93.333,90,76.667,70,60,70C43.333,70,26.667,85,10,100Z";
+            const juce::String step = "M10,80L35,80L35,30L85,30L85,55L135,55L135,20L160,20L160,60L135,60L135,90L85,90L85,70L35,70L35,100L10,100Z";
+
+            for (const auto& [curveKind, d] : { std::pair { Curve::monotoneX, monotone }, std::pair { Curve::step, step } })
+            {
+                const auto got = lnFlatten (areaFillPath (top, base, curveKind));
+                const auto want = lnFlattenD3 (d);
+                expectEquals ((int) got.size(), (int) want.size(), "same commands and arguments");
+
+                for (size_t i = 0; i < std::min (got.size(), want.size()); ++i)
+                    expectWithinAbsoluteError (got[i], want[i], 0.0006, "element " + juce::String ((int) i));
+            }
         }
 
         beginTest ("areaCurve: the edge is the Task 1.1 curve and the fill follows it down the base, for every variant");
@@ -297,6 +414,12 @@ private:
             expect (at (0.15) > at (0.85) + 8.0, "the fill is stronger near the top than near the bottom");
             expect (at (0.15) > at (0.50) && at (0.50) > at (0.85), "and fades steadily");
             expect (at (0.98) < at (0.15) / 3.0, "to almost nothing at the foot");
+
+            // the peak: just under the stroke, at 5% of the box, the fill is series colour at 0.6 over the panel
+            const auto want = ground.overlaidWith (chart->seriesColour (0).withAlpha (0.6f));
+            const auto sample = img.getPixelAt (x + 20, (int) (fill.getY() + 0.05 * fill.getHeight()) + 3);
+            const auto distance = std::abs (sample.getRed() - want.getRed()) + std::abs (sample.getGreen() - want.getGreen()) + std::abs (sample.getBlue() - want.getBlue());
+            expect (distance <= 24, "0.6 at the top stop: got " + sample.toDisplayString (false) + ", want " + want.toDisplayString (false));
             chart->setLookAndFeel (nullptr);
         }
     }
@@ -398,24 +521,53 @@ private:
             chart->setLookAndFeel (nullptr);
         }
 
-        beginTest ("lineMarks: high contrast draws a marker on every point; the plain theme only on lone points");
+        beginTest ("lineMarks: high contrast draws a marker on every point, off the stroke; the plain theme only on lone points");
         {
             theme::OpenUILookAndFeel contrast (theme::Theme::highContrast), light (theme::Theme::light);
             const auto chart = lnBuild<LineChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ 10, 10, 10 })), ccSeries ("B", ccList ({ 20, 20, 20 })) }), "linear"), 500);
-            const auto probe = [&] (int series)
+
+            // Probes two pixels above and below a point, inside the radius-3 marker but outside the 2 px stroke (half-width 1). The
+            // control is the same two offsets halfway between two points, where only the line passes.
+            const auto strength = [&] (int series, bool atPoint)
             {
                 const auto img = ccPaint (*chart);
-                const auto p = chart->pointsFor (series)[1];
-                return lnStrength (img, { (int) p.x - 1, (int) p.y - 1, 3, 3 }, theme::themeOf (*chart).panel);
+                const auto pts = chart->pointsFor (series);
+                const auto x = (int) std::lround (atPoint ? pts[1].x : (pts[0].x + pts[1].x) / 2.0);
+                const auto y = (int) std::lround (pts[1].y);
+                const auto ground = theme::themeOf (*chart).panel;
+                return std::max (lnStrength (img, { x, y - 3, 1, 1 }, ground), lnStrength (img, { x, y + 2, 1, 1 }, ground));
             };
 
             chart->setLookAndFeel (&light);
-            const auto plain = probe (1);
+            expect (strength (1, true) < 8.0, "the plain theme draws only the line on a point that has neighbours");
             chart->setLookAndFeel (&contrast);
-
             expect (! chart->markIsPlain (1), "high contrast gives the second series a distinct mark");
-            expect (probe (1) > plain, "and draws it on the point, where the plain theme draws only the line");
+            const auto control = strength (1, false);
+            expect (control < 8.0, "beside the point the probes are bare ground");
+            expect (strength (1, true) > control + 40.0, "and on the point the marker shows above or below the stroke");
 
+            chart->setLookAndFeel (nullptr);
+        }
+
+        beginTest ("lineActiveDot: the hovered point is an outer disc of radius 4 (the foreground token, bordered) with an inner dot of radius 2 in the series colour");
+        {
+            theme::OpenUILookAndFeel light (theme::Theme::light);
+            const auto chart = lnBuild<LineChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ 10, 10, 10 })) }), "linear"), 500);
+            chart->setLookAndFeel (&light);
+            const auto p = chart->pointsFor (0)[1];
+            const auto ground = theme::themeOf (*chart).panel;
+            const auto before = ccPaint (*chart);
+            chart->hoverAt ({ (float) p.x, chart->plotBounds().getBottom() - 2.0f });   // the tooltip follows the pointer, far from the dot at the top
+            expectEquals (chart->hoverTarget().index, 1);
+            const auto img = ccPaint (*chart);
+            const int cx = (int) std::lround (p.x), cy = (int) std::lround (p.y);
+            const auto colour = chart->seriesColour (0);
+            const auto distance = [] (juce::Colour a, juce::Colour b) { return std::abs (a.getRed() - b.getRed()) + std::abs (a.getGreen() - b.getGreen()) + std::abs (a.getBlue() - b.getBlue()); };
+
+            expect (distance (img.getPixelAt (cx, cy), colour) <= 30, "the middle is the series colour");
+            expect (distance (img.getPixelAt (cx, cy - 3), ground) <= 30 && distance (img.getPixelAt (cx, cy - 3), colour) > 60, "between radius 2 and 4 it is the foreground token, not the series colour");
+            expect (distance (img.getPixelAt (cx, cy - 4), before.getPixelAt (cx, cy - 4)) > 30, "a border rings the disc");
+            expect (distance (img.getPixelAt (cx, cy - 7), ground) <= 10, "and nothing beyond it");
             chart->setLookAndFeel (nullptr);
         }
     }

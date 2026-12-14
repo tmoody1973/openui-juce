@@ -228,13 +228,19 @@ namespace openui::render::charts
     {
         double lo = includeZero ? 0.0 : HUGE_VAL, hi = includeZero ? 0.0 : -HUGE_VAL;
 
-        for (const auto& column : data.values)
-            for (const auto& v : column)
+        // useChartData.ts:30-33 filters hidden series out of `dataKeys`, which is all the y scale is built from (R-C13)
+        for (size_t s = 0; s < data.values.size(); ++s)
+        {
+            if (isHidden ((int) s))
+                continue;
+
+            for (const auto& v : data.values[s])
             {
                 const auto n = v.value_or (0.0);   // Number(v) || 0 (utils/yDomain.ts)
                 lo = std::min (lo, n);
                 hi = std::max (hi, n);
             }
+        }
 
         return lo <= hi ? std::pair { lo, hi } : std::pair { 0.0, 0.0 };
     }

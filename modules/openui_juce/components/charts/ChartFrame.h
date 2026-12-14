@@ -104,7 +104,7 @@ namespace openui::render::charts
         virtual juce::String tooltipTitle (HoverTarget target) const;
         /** The legend rows: by default one per series, by name. */
         virtual std::vector<LegendEntry> legendEntries() const;
-        /** The y domain before nice(): by default every series' values (hidden ones too, so toggling does not rescale),
+        /** The y domain before nice(): by default the visible series' values (a hidden series rescales the axis, useChartData.ts:30-33),
             missing as 0, with 0 included when `includeZero` (research 0.3, utils/yDomain.ts). */
         virtual std::pair<double, double> valueExtent() const;
         /** Drop every path, gradient, font or colour the subclass built from the theme (JIVE lesson 1). */

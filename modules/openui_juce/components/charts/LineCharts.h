@@ -16,9 +16,10 @@ namespace openui::render::charts
     public:
         static constexpr float strokeWidth = 2.0f;   // LineSeries.tsx, the area's edge line too
         static constexpr float dotRadius = 3.0f;     // dotRadius default, and a lone point's dot
-        static constexpr float activeDotRadius = 4.0f;
+        static constexpr float activeDotRadius = 4.0f;        // the outer disc
+        static constexpr float activeDotInnerRadius = 2.0f;   // and the series-coloured dot in it
 
-        bool isStackedArea() const noexcept  { return stackedArea; }
+        bool isStackedArea() const noexcept  { return area; }   // AreaChart.tsx:57, always stacked
         Curve curve() const noexcept         { return curveKind; }
 
         /** The points of series `series` as the next paint draws them, in component coordinates: one per category, x on the
@@ -31,6 +32,10 @@ namespace openui::render::charts
         std::vector<int> lonePointRows (int series) const;
         /** The filled regions of an area series, one per run of two or more present values; empty for a line. */
         std::vector<juce::Path> areaFills (int series) const;
+        /** An area series' clip: the x ranges where it is drawn (AreaSeries.tsx:35-61). Natural and linear clip to each run of
+            two or more present values; step extends each run to the midpoints between neighbours, so a lone point is a
+            half-slot band either side. Empty for a line. */
+        std::vector<std::pair<float, float>> clipRuns (int series) const;
 
         void update (const ComponentProps&, const RenderContext&) override;
         void setSlotChildren (const juce::String&, const std::vector<juce::Component*>&) override;
@@ -52,14 +57,16 @@ namespace openui::render::charts
         };
 
         std::vector<int> visibleSeries() const;
+        std::vector<int> loneRowsOf (int series, const std::vector<juce::Point<double>>& points) const;
+        std::vector<std::pair<float, float>> runsIn (int series, juce::Rectangle<float> plot) const;
+        juce::Path unbrokenEdge (int series, juce::Rectangle<float> plot) const;
+        void drawActiveDot (juce::Graphics&, juce::Point<float> centre, int series) const;
         std::vector<Level> levelsFor (int series) const;
         std::vector<juce::Point<double>> pointsIn (int series, juce::Rectangle<float> plot) const;
-        juce::Path fillPath (const std::vector<juce::Point<double>>& top, const std::vector<juce::Point<double>>& base) const;
         std::vector<juce::Path> fillsIn (int series, juce::Rectangle<float> plot) const;
         PointScale xScale (juce::Rectangle<float> plot) const;
 
         const bool area;
-        bool stackedArea = false;
         Curve curveKind = Curve::monotoneX;
         std::vector<juce::Component::SafePointer<juce::Component>> seriesParts;
     };
@@ -75,6 +82,9 @@ namespace openui::render::charts
     public:
         AreaChart() : LineAreaFrame (true) {}
     };
+
+    /** d3.area(): the top edge left to right, then the base edge right to left, both through `curve`, closed. */
+    juce::Path areaFillPath (const std::vector<juce::Point<double>>& top, const std::vector<juce::Point<double>>& base, Curve curve);
 
     /** Registers LineChart and AreaChart (Series is registered with the bar charts). */
     void registerLineCharts (ComponentRegistry&);

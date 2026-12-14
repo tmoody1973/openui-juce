@@ -33,7 +33,7 @@ namespace openui::render::charts
         r.body = { plot.getX(), top, plot.getWidth(), std::max (1.0f, plot.getBottom() - axisBandHeight - top) };   // chartHeight - 40
         r.axis = { plot.getX(), r.body.getBottom(), plot.getWidth(), axisBandHeight };
 
-        const auto bars = (float) std::max (1, chartData().seriesCount());   // every series, so hiding one does not re-lay the rows (R-C13)
+        const auto bars = (float) std::max (1, (int) visibleSeries().size());   // the visible series (useHorizontalBarChartOrchestrator.ts:249, R-C13)
         // horizontalBarGeometry.ts :53-61: grouped n * (16 + 10) - 10 + label + 16, stacked 16 + label + 16
         r.groupHeight = isStacked() ? barHeight + frameLine + groupPadding : bars * (barHeight + barGap) - barGap + frameLine + groupPadding;
 

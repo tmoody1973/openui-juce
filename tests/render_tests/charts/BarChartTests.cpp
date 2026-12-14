@@ -147,7 +147,7 @@ private:
 
     void stackedAndNegative()
     {
-        beginTest ("barStacked: totals add up, only the outermost segment rounds, hiding does not rescale");
+        beginTest ("barStacked: totals add up, only the outermost segment rounds, hiding rescales to the visible totals");
         {
             const auto chart = barBuild<BarChart> (barProps (barLabels (2), ccList ({ ccSeries ("A", ccList ({ 3, 4 })), ccSeries ("B", ccList ({ 1, 2 })) }), "stacked"), 500);
             expect (chart->isStacked());
@@ -164,7 +164,8 @@ private:
             const auto ticks = chart->yTicks();
             expect (ticks.back() >= 6.0, "the scale covers the biggest total");
             chart->toggleSeries (1);
-            expect (chart->yTicks() == ticks, "toggling a series does not rescale");
+            // BarChart.tsx:106 hands useYScale the visible keys only, so the biggest total is now 4 and the ticks shrink
+            expect (chart->yTicks().back() < ticks.back() && chart->yTicks().back() >= 4.0, "toggling a series rescales to the visible totals");
             expectEquals ((int) chart->barMarks().size(), 2);
             expect (chart->barMarks()[0].rounded, "the lone segment rounds");
         }
@@ -312,19 +313,29 @@ private:
             expect (! sm[0].rounded && sm[1].rounded, "the outer end rounds");
         }
 
-        beginTest ("horizontalBar: hiding a series keeps every row where it was (the scale covers all series)");
+        beginTest ("horizontalBar: hiding a series shrinks the group and rescales (visible series only, R-C13)");
         {
             const auto chart = barBuild<HorizontalBarChart> (barProps (barLabels (3), ccList ({ ccSeries ("A", barValues (3)), ccSeries ("B", barValues (3, 2.0)) })), 600);
             const auto before = chart->rows();
             const auto first = chart->barMarks();
             chart->toggleSeries (1);
             const auto after = chart->rows();
-            expectEquals (after.groupHeight, before.groupHeight, "the group height counts every series");
-            expectEquals (after.topPad, before.topPad);
+            expect (after.groupHeight < before.groupHeight, "the group height counts the visible series only");
+            expectEquals (after.groupHeight, 16.0f + 15.0f + 16.0f, "one series: bar 16, label 15, padding 16");
             const auto kept = chart->barMarks();
             expectEquals ((int) kept.size(), 3);
-            expectWithinAbsoluteError (kept[1].rect.getY(), first[2].rect.getY(), 0.001f, "row 1 stays put");
-            expectWithinAbsoluteError (kept[1].rect.getWidth(), first[2].rect.getWidth(), 0.001f, "and keeps its length");
+            expect (kept[0].rect.getWidth() > first[0].rect.getWidth(), "the value scale now ends at A's own maximum");
+        }
+
+        beginTest ("horizontalBar: hiding a series pulls a scrolled-to-the-end offset back inside the shorter content");
+        {
+            const auto chart = barBuild<HorizontalBarChart> (barProps (barLabels (12), ccList ({ ccSeries ("A", barValues (12)), ccSeries ("B", barValues (12, 2.0)) })), 320);
+            chart->scrollRows (100);
+            expectEquals (chart->scrollOffset(), chart->rows().maxScroll);
+            const auto tall = chart->rows().maxScroll;
+            chart->toggleSeries (1);
+            expect (chart->rows().maxScroll < tall, "less content to scroll");
+            expectEquals (chart->scrollOffset(), chart->rows().maxScroll, "the offset follows the new limit");
         }
 
         beginTest ("horizontalBar: negatives run left of the zero line, label above, every geometry finite at 12 rows");

@@ -46,6 +46,7 @@ namespace openui::render::cards
                 addAndMakeVisible (run->label);
 
             previous.present = trend.present = subtext.present = false;
+            previous.label.setVisible (struck);   // the inline variant never lays it out (rowRuns), so it is never shown
         }
 
         void update (const ComponentProps& p, const RenderContext&) override

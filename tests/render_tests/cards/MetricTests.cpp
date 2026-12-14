@@ -461,6 +461,23 @@ struct MetricTests : juce::UnitTest
                 expectEquals (v->subtextText(), juce::String(), "and the old subtext");
             }
         }
+
+        // M5 integration (MOO-952): the inline variant has no previous value, but its label was shown with no area for good.
+        beginTest ("everyShownLabelHasABox");
+        {
+            for (const auto& program : { mtInline, mtStruck, juce::String ("root = MetricIndicatorInline(\"42\")\n") })
+            {
+                FmHarness h;
+                h.load (program);
+                auto* c = h.at ("root");
+                expect (c != nullptr, "mounted");
+
+                if (c != nullptr)
+                    for (auto* child : c->getChildren())
+                        expect (! child->isVisible() || ! child->getBounds().isEmpty(),
+                                program.trim() + ": a shown label at " + child->getBounds().toString());
+            }
+        }
     }
 };
 

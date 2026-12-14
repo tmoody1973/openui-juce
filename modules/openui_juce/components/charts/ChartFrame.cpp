@@ -23,6 +23,7 @@ namespace openui::render::charts
         const auto before = getPreferredHeight (getWidth());
         change();
         invalidateLayout();   // the data, the hidden set, a title or the height rules may have moved the layout
+        stateChanged();
 
         if (before != getPreferredHeight (getWidth()))
             invalidatePreferredSize();
@@ -177,8 +178,9 @@ namespace openui::render::charts
 
     int ChartFrame::chartHeight() const
     {
-        if (compactInCompositeBody && cardSlot == CardSlot::compositeBody)
-            return compositeBodyHeight;   // the slot's injected size wins over the chart's own (m5-rulings.md Ruling 10)
+        // CompositeCardBlock/index.tsx:59-62 sets the height on the chart with no body-only check, so the footer gets it too
+        if (compactInCompositeBody && (cardSlot == CardSlot::compositeBody || cardSlot == CardSlot::compositeFooter))
+            return compositeHeight;   // the slot's injected size wins over the chart's own (m5-rulings.md Ruling 10)
 
         return requestedHeight.value_or (defaultHeight);
     }

@@ -155,6 +155,7 @@ namespace openui::render::charts
 
     SliceFrame::Totals SliceFrame::totals() const
     {
+        ++totalsCount;
         Totals t;
 
         for (const auto& row : rows)
@@ -394,12 +395,10 @@ namespace openui::render::charts
         const auto geo = geometryIn (chartRectOf (plot));
         const auto& k = theme::themeOf (*this);
 
-        for (const auto& w : wedgesFor (geo))
-        {
-            // getSliceStyle's opacity goes into the colours: the track and the band of one slice sit side by side and no two slices
-            // overlap, so the result is what a transparency layer gave, without an offscreen image per dimmed slice (R-C32)
-            const auto opacity = opacityOf (w.entry);
+        const auto wedges = wedgesFor (geo);
 
+        const auto drawWedge = [&] (const auto& w, float opacity)
+        {
             // PieSlices.tsx:198-212: the track and the band share one translated <g>, and getSliceStyle brightens both
             const bool hovered = hoverTarget().index == w.entry;
             const auto lift = hovered ? rndLift (w.band) : juce::Point<float>();
@@ -412,7 +411,29 @@ namespace openui::render::charts
             }
 
             fillSeries (g, rndTranslated (pathAt (w.band, geo), lift), w.entry, brightness, opacity);
+        };
+
+        // getSliceStyle's opacity goes into the colours: the track and the band of one slice sit side by side and no two slices
+        // overlap, so the result is what a transparency layer gave, without an offscreen image per dimmed slice (R-C32). In high
+        // contrast a dimmed slice with a pattern shares one layer instead: the pattern drawn at alpha over a fill already at alpha
+        // keeps alpha squared of its contrast, a layer keeps alpha (N-1).
+        const auto layered = [&] (const auto& w) { return k.highContrast && opacityOf (w.entry) < 1.0f && ! markIsPlain (w.entry); };
+        const bool anyLayered = std::any_of (wedges.begin(), wedges.end(), layered);
+
+        if (anyLayered)
+        {
+            g.beginTransparencyLayer (dimmedOpacity);
+
+            for (const auto& w : wedges)
+                if (layered (w))
+                    drawWedge (w, 1.0f);
+
+            g.endTransparencyLayer();
         }
+
+        for (const auto& w : wedges)
+            if (! (anyLayered && layered (w)))
+                drawWedge (w, opacityOf (w.entry));
     }
 
     HoverTarget PieChart::targetAt (juce::Point<float> p, juce::Rectangle<float> plot) const
@@ -487,8 +508,31 @@ namespace openui::render::charts
         const auto geo = geometryIn (chartRectOf (plot));
         const auto bars = barsNow();   // once: each bar reads the visible list and its largest value
 
-        for (auto i : bars.shown)   // the bars never overlap, so a dimmed one is drawn at its alpha, not through a layer (R-C32)
-            fillSeries (g, barIn (i, geo, bars), i, hoverTarget().index == i ? frameHoverBrightness : 1.0f, opacityOf (i));   // getSliceStyle: brightness(1.08)
+        const auto& k = theme::themeOf (*this);
+
+        // The bars never overlap, so a dimmed one is drawn at its alpha, not through a layer (R-C32); in high contrast the dimmed
+        // patterned ones share one layer so the pattern keeps alpha, not alpha squared, of its contrast (N-1).
+        const auto layered = [&] (int i) { return k.highContrast && opacityOf (i) < 1.0f && ! markIsPlain (i); };
+        const auto draw = [&] (int i, float alpha)
+        {
+            fillSeries (g, barIn (i, geo, bars), i, hoverTarget().index == i ? frameHoverBrightness : 1.0f, alpha);   // getSliceStyle: brightness(1.08)
+        };
+        const bool anyLayered = std::any_of (bars.shown.begin(), bars.shown.end(), layered);
+
+        if (anyLayered)
+        {
+            g.beginTransparencyLayer (dimmedOpacity);
+
+            for (auto i : bars.shown)
+                if (layered (i))
+                    draw (i, 1.0f);
+
+            g.endTransparencyLayer();
+        }
+
+        for (auto i : bars.shown)
+            if (! (anyLayered && layered (i)))
+                draw (i, opacityOf (i));
     }
 
     HoverTarget RadialChart::targetAt (juce::Point<float> p, juce::Rectangle<float> plot) const

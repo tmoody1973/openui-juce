@@ -110,14 +110,20 @@ namespace openui::render::charts
         {
             HoverTarget restored;
 
-            for (int s = 0; s < (int) sets.size(); ++s)
-                if (sets[(size_t) s].name == hoveredName)
-                {
-                    if (hoveredPoint < (int) sets[(size_t) s].points.size())
-                        restored = { flatIndex (s, hoveredPoint), s };
+            // The same dataset (same index, same name) first: names can repeat or be empty, and the first of them is another dataset.
+            // Only when that index no longer holds it does the name lookup run, and then the first of that name wins.
+            const auto sameIndex = before.first < (int) sets.size() && sets[(size_t) before.first].name == hoveredName;
+            const auto owner = sameIndex ? before.first : [&]
+            {
+                for (int s = 0; s < (int) sets.size(); ++s)
+                    if (sets[(size_t) s].name == hoveredName)
+                        return s;
 
-                    break;   // the first dataset of that name, as a name lookup finds it
-                }
+                return -1;
+            }();
+
+            if (owner >= 0 && hoveredPoint < (int) sets[(size_t) owner].points.size())
+                restored = { flatIndex (owner, hoveredPoint), owner };
 
             setHoverTarget (restored);
         }

@@ -37,6 +37,9 @@ namespace openui::render::charts
         /** The legend's right-hand text for `entry`: "No data", or its share of visibleTotal to one decimal ("0.0%" when the
             total is 0), as shared/core/StackedLegend formatStackedValue does. */
         juce::String legendValue (int entry) const;
+        /** How many times the visible totals were summed since construction: the legend finds them once, a paint or hit test a few
+            times, never once per slice (an O(n) sum per slice is O(n squared) at 50 slices). */
+        int totalsBuilds() const noexcept  { return totalsCount; }
 
         void update (const ComponentProps&, const RenderContext&) override;
 
@@ -62,6 +65,7 @@ namespace openui::render::charts
 
         const bool sorted;
         std::vector<SliceRow> rows;
+        mutable int totalsCount = 0;
     };
 
     //==================================================================================================================
@@ -200,11 +204,14 @@ namespace openui::render::charts
         {
             bool valid = false;
             float width = 0.0f;
-            double total = 0.0;
             std::vector<juce::Rectangle<float>> boxes;
+            std::vector<juce::Path> fills;     ///< each segment's outline, rounded on the outer corners of the first and last only
+            std::vector<juce::Path> shadows;   ///< the same outlines shrunk by the resting shadow's spread, what the shadow is cast from
+            int first = -1, last = -1;         ///< the first and last segment with data
         };
 
         const SegmentLayout& segmentLayout() const;
+        void stateChanged() override  { layout.valid = false; }
 
         mutable SegmentLayout layout;
         mutable int layoutCount = 0;

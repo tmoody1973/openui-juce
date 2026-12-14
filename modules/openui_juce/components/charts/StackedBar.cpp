@@ -1,5 +1,6 @@
 #include "RoundCharts.h"
 #include "ChartFrameParts.h"
+#include "../RestingShadow.h"
 
 // SingleStackedBarChart (task 1.5, MOO-949). Part of the round charts unity unit: RoundCharts.cpp is included first and
 // supplies the helpers (rnd*) and the frameparts using-directive. Rulings R-C19 to R-C24, docs/plans/m5-rulings-charts.md.
@@ -72,12 +73,15 @@ namespace openui::render::charts
     const SingleStackedBarChart::SegmentLayout& SingleStackedBarChart::segmentLayout() const
     {
         const auto track = trackBounds();
-        const auto total = visibleTotal();
 
-        if (layout.valid && juce::exactlyEqual (layout.width, track.getWidth()) && juce::exactlyEqual (layout.total, total) && layout.boxes.size() == slices().size())
+        // valid until the width, the data, the hidden set or the theme change (stateChanged, update, resized, dropThemeCaches): checking
+        // the total here would sum every row on every call
+        if (layout.valid && juce::exactlyEqual (layout.width, track.getWidth()) && layout.boxes.size() == slices().size())
             return layout;
 
         ++layoutCount;
+        const auto total = visibleTotal();
+        const auto& k = theme::themeOf (*this);
         std::vector<float> basis;
         std::vector<int> owner;   // the slice each basis belongs to; a segment with no data is not rendered (SegmentedBar.tsx:183), so it has no gap either
         const auto content = std::max (0.0f, track.getWidth() - 2.0f * padding);
@@ -100,9 +104,36 @@ namespace openui::render::charts
             x += widths[i] + gap;
         }
 
+        layout.first = layout.last = -1;
+
+        for (int i = 0; i < (int) layout.boxes.size(); ++i)
+            if (! layout.boxes[(size_t) i].isEmpty())
+            {
+                layout.first = layout.first < 0 ? i : layout.first;
+                layout.last = i;
+            }
+
+        // radius-xs on the outer corners of the first and last segment only (:first-child, :last-child)
+        layout.fills.assign (layout.boxes.size(), {});
+        layout.shadows.assign (layout.boxes.size(), {});
+
+        for (int i = layout.first; i >= 0 && i <= layout.last; ++i)
+        {
+            const auto box = layout.boxes[(size_t) i];
+
+            if (box.isEmpty())
+                continue;
+
+            const bool tl = i == layout.first, tr = i == layout.last;
+            layout.fills[(size_t) i].addRoundedRectangle (box.getX(), box.getY(), box.getWidth(), box.getHeight(), k.radiusSmall, k.radiusSmall, tl, tr, tl, tr);
+            const auto cast = box.expanded ((float) restingShadowSpread);   // the shadow's -2 px spread
+
+            if (! cast.isEmpty())
+                layout.shadows[(size_t) i].addRoundedRectangle (cast.getX(), cast.getY(), cast.getWidth(), cast.getHeight(), k.radiusSmall, k.radiusSmall, tl, tr, tl, tr);
+        }
+
         layout.valid = true;
         layout.width = track.getWidth();
-        layout.total = total;
         return layout;
     }
 
@@ -126,7 +157,7 @@ namespace openui::render::charts
 
     void SingleStackedBarChart::dropThemeCaches()
     {
-        layout.valid = false;   // nothing in the layout reads the theme today, but a cache that outlives a theme change is the next bug
+        layout.valid = false;   // the outlines carry the theme's corner radii
     }
 
     juce::Rectangle<float> SingleStackedBarChart::segmentLineBounds (int entry) const
@@ -155,46 +186,67 @@ namespace openui::render::charts
     void SingleStackedBarChart::paintPlot (juce::Graphics& g, juce::Rectangle<float>)
     {
         const auto& k = theme::themeOf (*this);
+        const auto& cached = segmentLayout();   // the boxes and outlines, found once per layout, not per paint
         juce::Path shape;
         shape.addRoundedRectangle (trackBounds(), k.radiusMedium);   // radius-s, R-C25
+
+        // segmentedBar.css: the track and every segment carry --openui-shadow-s. High contrast draws none (Tokens::shadowScale 0).
+        paintRestingShadow (g, trackBounds(), k.radiusMedium, ShadowSize::small, k);
         g.setColour (k.ground);                                      // --openui-background, R-C25
         g.fillPath (shape);
 
         juce::Graphics::ScopedSaveState clipped (g);
-        g.reduceClipRegion (shape);   // .openui-segmented-bar { overflow: hidden }
+        g.reduceClipRegion (shape);   // .openui-segmented-bar { overflow: hidden }, which clips the segment shadows too
 
-        int first = -1, last = -1;
+        // One combined path for the segments at full strength and one for the dimmed: two blurs each, not two per segment. A dimmed
+        // segment's shadow is scaled by its opacity, as a layer would have faded it.
+        juce::Path solid, faded;
 
-        for (int i = 0; i < (int) slices().size(); ++i)
-            if (! segmentBounds (i).isEmpty())
-            {
-                first = first < 0 ? i : first;
-                last = i;
-            }
+        for (int i = cached.first; i >= 0 && i <= cached.last; ++i)
+            if (! cached.shadows[(size_t) i].isEmpty())
+                (opacityOf (i) < 1.0f ? faded : solid).addPath (cached.shadows[(size_t) i]);
 
-        for (int i = first; i >= 0 && i <= last; ++i)
+        paintRestingShadow (g, solid, ShadowSize::small, k);
+
+        if (! faded.isEmpty())
         {
-            const auto box = segmentBounds (i);
-
-            if (box.isEmpty())
-                continue;
-
-            const auto opacity = opacityOf (i);   // in the colours, not a layer: the segments do not overlap (R-C32)
-
-            // radius-xs on the outer corners of the first and last segment only (:first-child, :last-child)
-            juce::Path segment;
-            segment.addRoundedRectangle (box.getX(), box.getY(), box.getWidth(), box.getHeight(), k.radiusSmall, k.radiusSmall,
-                                         i == first, i == last, i == first, i == last);
-            fillSeries (g, segment, i, 1.0f, opacity);
-
-            {
-                juce::Graphics::ScopedSaveState state (g);   // the segment is overflow: hidden
-                g.reduceClipRegion (segment);
-                const auto dark = k.ink.getBrightness() > k.panel.getBrightness();
-                g.setColour (k.link.withAlpha ((dark ? lineAlphaDark : lineAlphaLight) * opacity));   // --openui-border-accent-emphasis, R-C25
-                g.fillRect (segmentLineBounds (i));
-            }
+            auto dimmedTokens = k;
+            dimmedTokens.shadowScale *= dimmedOpacity;
+            paintRestingShadow (g, faded, ShadowSize::small, dimmedTokens);
         }
+
+        const auto drawSegment = [&] (int i, float alpha)
+        {
+            const auto& segment = cached.fills[(size_t) i];
+            fillSeries (g, segment, i, 1.0f, alpha);
+            juce::Graphics::ScopedSaveState state (g);   // the segment is overflow: hidden
+            g.reduceClipRegion (segment);
+            g.setColour (k.link.withAlpha ((k.dark ? lineAlphaDark : lineAlphaLight) * alpha));   // --openui-border-accent-emphasis, R-C25
+            g.fillRect (segmentLineBounds (i));
+        };
+
+        // A dimmed segment is drawn through its colour alpha (the segments do not overlap, R-C32) except where it carries a pattern
+        // (high contrast only): a pattern drawn over its own fill at alpha squares its contrast, so those share one layer (N-1).
+        const auto patternedDimmed = [&] (int i) { return k.highContrast && opacityOf (i) < 1.0f && ! markIsPlain (i); };
+        bool anyLayered = false;
+
+        for (int i = cached.first; i >= 0 && i <= cached.last; ++i)
+            anyLayered = anyLayered || (! cached.fills[(size_t) i].isEmpty() && patternedDimmed (i));
+
+        if (anyLayered)
+        {
+            g.beginTransparencyLayer (dimmedOpacity);
+
+            for (int i = cached.first; i <= cached.last; ++i)
+                if (! cached.fills[(size_t) i].isEmpty() && patternedDimmed (i))
+                    drawSegment (i, 1.0f);
+
+            g.endTransparencyLayer();
+        }
+
+        for (int i = cached.first; i >= 0 && i <= cached.last; ++i)
+            if (! cached.fills[(size_t) i].isEmpty() && ! patternedDimmed (i))
+                drawSegment (i, opacityOf (i));
     }
 
     HoverTarget SingleStackedBarChart::targetAt (juce::Point<float> p, juce::Rectangle<float>) const

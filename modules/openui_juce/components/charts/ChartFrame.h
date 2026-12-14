@@ -41,7 +41,9 @@ namespace openui::render::charts
         enum class LegendStyle { none, row, stacked };
 
         static constexpr int defaultHeight = 296;       // Charts/utils/constants.ts DEFAULT_CHART_HEIGHT
-        static constexpr int compositeBodyHeight = 180; // a chart in a composite card body (m5-rulings.md Ruling 10)
+        /** A chart in a composite card's body or footer: COMPOSITE_CARD_CHART_HEIGHT = 180 (react-ui CompositeCardBlock/index.tsx:33),
+            applied to Area, Bar and Line with no location check (:59-62). m5-rulings.md Ruling 10. */
+        static constexpr int compositeHeight = 180;
 
         ChartFrame();
         ~ChartFrame() override;
@@ -131,6 +133,8 @@ namespace openui::render::charts
         bool isHiddenName (const juce::String& name) const  { return hidden.count (name) > 0; }
         /** Drop every path, gradient, font or colour the subclass built from the theme (JIVE lesson 1). */
         virtual void dropThemeCaches() {}
+        /** The data, the hidden set, a title or the card slot changed: drop what a subclass kept about them (not about the theme). */
+        virtual void stateChanged() {}
 
         /** The cartesian wrappers' shared props: labels, series, xLabel, yLabel, height, and the card slot's height. */
         void applyCartesianProps (const ComponentProps&, const RenderContext&);
@@ -158,7 +162,7 @@ namespace openui::render::charts
         LegendStyle legendStyle = LegendStyle::row;
         bool cartesian = true;                 ///< false for Radar, Pie and Radial: no y axis, grid or x labels
         bool includeZero = true;               ///< the y domain includes 0 (Scatter opts out)
-        bool compactInCompositeBody = false;   ///< Area, Bar and Line take compositeBodyHeight in a composite body
+        bool compactInCompositeBody = false;   ///< Area, Bar and Line take compositeHeight in a composite body or footer
         bool legendToggles = true;             ///< a legend click hides the entry; the single stacked bar only highlights (SegmentedBar.tsx:28-29)
         bool legendSeparator = false;          ///< a 1 px rule, 12 px clear each side, between the chart and its row legend (SegmentedBar.tsx:228-240)
         bool paletteInOrder = false;           ///< colour i is chart[i % 11], not the distributed palette (SegmentedBar.tsx:65-68)

@@ -101,8 +101,20 @@ namespace openui::render::charts
         juce::Path line;
         line.startNewSubPath (area.getX(), c.y);
         line.lineTo (area.getX() + frameMarkedSwatch, c.y);
-        strokeSeries (g, line, series, 2.0f, alpha);
-        drawMarker (g, { area.getX() + frameMarkedSwatch / 2.0f, c.y }, series, 3.5f, 1.0f, alpha);
+
+        // The marker is drawn over its own line: both at alpha squares the marker's contrast. A faded marked swatch (high contrast
+        // only draws one) is a hidden entry, so a layer here is rare and keeps the contrast at alpha (N-1).
+        const bool layered = alpha < 1.0f;
+
+        if (layered)
+            g.beginTransparencyLayer (alpha);
+
+        const auto drawAlpha = layered ? 1.0f : alpha;
+        strokeSeries (g, line, series, 2.0f, drawAlpha);
+        drawMarker (g, { area.getX() + frameMarkedSwatch / 2.0f, c.y }, series, 3.5f, 1.0f, drawAlpha);
+
+        if (layered)
+            g.endTransparencyLayer();
     }
 
     void ChartFrame::paintLegend (juce::Graphics& g, const Layout& l)

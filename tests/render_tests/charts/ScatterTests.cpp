@@ -23,6 +23,7 @@ public:
         badElements();
         hoveredPaintOpensNoLayers();
         hoverKeyedByName();
+        hoverKeepsIndexForDuplicateNames();
     }
 
 private:
@@ -472,6 +473,27 @@ private:
         twin->hoverAt (twin->dotCentre (0, 0));
         expect (twin->hoverTarget().valid(), "a dot of the first A is hovered");
         expectWithinAbsoluteError (twin->opacityOf (1), 1.0f, 0.001f, "a dataset with the hovered one's name is not dimmed");
+    }
+
+    void hoverKeepsIndexForDuplicateNames()
+    {
+        beginTest ("scatter hover stays on its own dataset when names repeat or are empty (a re-parse must not jump to the first match)");
+
+        for (const juce::String name : { "A", "" })
+        {
+            const auto first = scSet (name, { { 10, 10 }, { 20, 40 } });
+            const auto second = scSet (name, { { 50, 5 }, { 60, 30 } });
+            const auto chart = scBuild (scProps ({ first, second }));
+            chart->hoverAt (chart->dotCentre (1, 1));
+            expect (chart->pointOf (chart->hoverTarget()) == std::make_pair (1, 1), "\"" + name + "\": the second dataset's second dot is hovered");
+
+            chart->update ({ scProps ({ first, second }), {} }, RenderContext {});   // a streamed chunk: the same data again
+            expect (chart->pointOf (chart->hoverTarget()) == std::make_pair (1, 1), "\"" + name + "\": still on the second dataset after an update");
+
+            const auto shorter = scSet (name, { { 50, 5 } });
+            chart->update ({ scProps ({ first, shorter }), {} }, RenderContext {});   // its dot is gone: the hover goes with it, not to the first dataset
+            expect (! chart->hoverTarget().valid(), "\"" + name + "\": a dot that is gone drops the hover");
+        }
     }
 
     void hoveredPaintOpensNoLayers()

@@ -60,9 +60,152 @@ public:
         legendBuilds();
         noLayersForDimming();
         layoutRunsOncePerChange();
+        compositeCardChartUses180();
+        totalsBuiltOncePerPaint();
+        singleBarRestingShadows();
+        highContrastDimmedPatternKeepsContrast();
     }
 
 private:
+    //==================================================================================================================
+    // Pre-merge round B (MOO-949): I-3, RestingShadow adoption, N-1, N-3
+
+    void compositeCardChartUses180()
+    {
+        beginTest ("compositeCardChartUses180: Area, Bar and Line take 180 in a composite card body and footer (CompositeCardBlock/index.tsx:33, :59-62), 296 outside a card");
+
+        const auto heightIn = [] (ChartFrame& c, CardSlot slot)
+        {
+            RenderContext ctx;
+            ctx.cardSlot = slot;
+            c.update ({ pcCartesian (3, 4), {} }, ctx);
+            return c.chartHeight();
+        };
+
+        BarChart bar;
+        LineChart line;
+        AreaChart area;
+        HorizontalBarChart horizontal;
+
+        for (auto* c : std::initializer_list<ChartFrame*> { &bar, &line, &area })
+        {
+            expectEquals (heightIn (*c, CardSlot::compositeBody), ChartFrame::compositeHeight, "body");
+            expectEquals (heightIn (*c, CardSlot::compositeFooter), ChartFrame::compositeHeight, "footer");
+            expectEquals (heightIn (*c, CardSlot::none), ChartFrame::defaultHeight, "outside a card");
+        }
+
+        expectEquals (ChartFrame::compositeHeight, 180);
+        expectEquals (ChartFrame::defaultHeight, 296);
+        expectEquals (heightIn (horizontal, CardSlot::compositeFooter), ChartFrame::defaultHeight, "the horizontal bar chart keeps its own height in both slots");
+        expectEquals (heightIn (horizontal, CardSlot::compositeBody), ChartFrame::defaultHeight);
+    }
+
+    void totalsBuiltOncePerPaint()
+    {
+        beginTest ("totalsBuiltOncePerPaint: the visible totals are found a few times per paint or hit test, never once per slice (50 slices)");
+        constexpr int bound = 6;
+
+        const auto check = [&] (SliceFrame& c, const juce::String& name, juce::Point<float> where)
+        {
+            ccPaint (c);
+            const auto before = c.totalsBuilds();
+            ccPaint (c);
+            c.hoverAt (where);
+            ccPaint (c);
+            const auto n = c.totalsBuilds() - before;
+            expect (n <= 2 * bound, name + ": " + juce::String (n) + " totals for two paints and a hover");
+        };
+
+        auto pie = rcBuild<PieChart> (rcProps (pcLabels (50), pcEqual (50)), 600);
+        check (*pie, "Pie", pie->geometry().centre);
+        auto radial = rcBuild<RadialChart> (rcProps (pcLabels (50), pcEqual (50)), 600);
+        check (*radial, "Radial", radial->geometry().centre);
+        auto single = rcBuild<SingleStackedBarChart> (rcProps (pcLabels (50), pcEqual (50)), 600);
+        check (*single, "Single bar", single->segmentBounds (10).getCentre());
+    }
+
+    void singleBarRestingShadows()
+    {
+        beginTest ("singleBarRestingShadows: the track and the segments carry the shadow-s resting shadow in light and dark, none in high contrast, and no transparency layer");
+
+        for (auto which : { theme::Theme::light, theme::Theme::dark, theme::Theme::highContrast })
+        {
+            theme::OpenUILookAndFeel look (which);
+            auto chart = rcBuild<SingleStackedBarChart> (rcProps (pcLabels (3), pcEqual (3)), 600);
+            chart->setLookAndFeel (&look);
+            chart->setSize (600, chart->getPreferredHeight (600));
+            const auto img = ccPaint (*chart);
+            const auto k = theme::tokensFor (which);
+            const auto name = juce::String (which == theme::Theme::light ? "light" : which == theme::Theme::dark ? "dark" : "high contrast");
+            const auto track = chart->trackBounds();
+            const auto segment = chart->segmentBounds (1);
+
+            double below = 0.0, inside = 0.0;
+
+            for (int dy = 0; dy <= 4; ++dy)   // under the track, over the panel; under a segment, over the track's ground (inside its clip)
+            {
+                below = std::max (below, rcDistance (img.getPixelAt ((int) track.getCentreX(), (int) track.getBottom() + dy), k.panel));
+                inside = std::max (inside, rcDistance (img.getPixelAt ((int) segment.getCentreX(), (int) segment.getBottom() + std::max (dy, 1) - 1), k.ground));
+            }
+
+            if (which == theme::Theme::highContrast)
+            {
+                expect (below <= 1.0, name + ": no track shadow: " + juce::String (below));
+                expect (inside <= 1.0, name + ": no segment shadow: " + juce::String (inside));
+            }
+            else
+            {
+                // the dark set is near black (display) at 0.06 to 0.10 over a near black panel: under one level, so only light is measurable
+                const auto want = which == theme::Theme::light ? 3.0 : 0.0;
+                expect (below >= want, name + ": a track shadow under the track: " + juce::String (below));
+                expect (inside >= want, name + ": a segment shadow in the padding under a segment: " + juce::String (inside));
+            }
+
+            expectEquals (ccLayers (*chart), 0, name + ": the shadows open no transparency layer");
+            chart->hoverAt (segment.getCentre());
+
+            if (which != theme::Theme::highContrast)   // high contrast layers its dimmed patterned marks (N-1)
+                expectEquals (ccLayers (*chart), 0, name + ": nor does a hovered paint");
+            chart->setLookAndFeel (nullptr);
+        }
+    }
+
+    void highContrastDimmedPatternKeepsContrast()
+    {
+        beginTest ("highContrastDimmedPatternKeepsContrast: in high contrast a dimmed slice keeps the layer's pattern contrast (alpha), not alpha squared");
+
+        theme::OpenUILookAndFeel contrast (theme::Theme::highContrast);
+        auto chart = rcBuild<PieChart> (rcProps (pcLabels (10), pcEqual (10)), 600);
+        chart->setLookAndFeel (&contrast);
+        chart->setSize (600, chart->getPreferredHeight (600));
+        const auto g = chart->geometry();
+        const auto panel = theme::tokensFor (theme::Theme::highContrast).panel;
+
+        // the spread of "how far from the panel" over a patch of slice 6: the pattern's tiles are panel coloured, the fill is not
+        const auto spread = [&] (const juce::Image& img)
+        {
+            double lo = 1.0e9, hi = 0.0;
+
+            for (int i = 0; i < 14; ++i)
+                for (int j = 0; j < 14; ++j)
+                {
+                    const auto p = rcAt (g.centre, g.outer * (0.45 + 0.04 * i), 36.0 * 6 + 8.0 + 1.5 * j);
+                    const auto d = rcDistance (img.getPixelAt ((int) p.x, (int) p.y), panel);
+                    lo = std::min (lo, d);
+                    hi = std::max (hi, d);
+                }
+
+            return hi - lo;
+        };
+
+        const auto plain = spread (ccPaint (*chart));
+        chart->hoverAt (rcAt (g.centre, g.outer * 0.7, 36.0 * 3 + 18.0));
+        const auto dimmed = spread (ccPaint (*chart));
+        expect (plain > 60.0, "the patch shows a pattern when plain: " + juce::String (plain));
+        expect (dimmed >= 0.3 * plain, "dimmed pattern contrast " + juce::String (dimmed) + " against " + juce::String (plain) + " plain: a layer gives 0.4, alpha squared 0.16");
+        chart->setLookAndFeel (nullptr);
+    }
+
     void layoutRunsOncePerChange()
     {
         beginTest ("layoutRunsOncePerChange: the base layout is worked out once per width and state, not once per mouse move, paint or hit test");

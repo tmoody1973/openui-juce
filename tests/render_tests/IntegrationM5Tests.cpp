@@ -4,6 +4,7 @@
 #include <openui_juce/components/charts/ChartFrame.h>
 #include <map>
 #include <typeinfo>
+#include <utility>
 
 using namespace openui;
 using namespace openui::formtest;
@@ -23,22 +24,32 @@ namespace
         std::map<juce::String, int> excused;
     };
 
-    /** Why a shown child with a zero-area box is by design, or "" when it is not (then it is a failure). One reason only: design 6.3,
-        a component whose preferred size is 0 renders nothing in the flow (a Modal, a Slice or Col placed directly in a Stack, a Stack
-        holding only those), and a Stack leaves it out at 0,0 with no size (Layout.cpp:189-190 for a row, :301-302 for a column,
-        :368-371). Measured now, at the parent's width, so a child left at 0 x 0 by a stale layout is not excused. */
+    /** Why a shown child with a zero-area box is by design, or "" when it is not (then it is a failure). Design 6.3: a component
+        whose own measuring says it renders nothing in the flow is left out by its Stack at 0,0 with no size (Layout.cpp:189-190
+        for a row, :301-302 for a column, :368-371). Only the classes below count, each by its own override, and only when it
+        measures 0 along both axes, now, at the parent's width. The default getPreferredWidth and getPreferredHeight return
+        getWidth() and getHeight(), which are 0 for anything at 0 x 0, so they are no evidence: a chart frame, or any other
+        component left at 0 x 0 by a stale layout, is not excused. */
     juce::String imZeroAreaReason (juce::Component& child)
     {
+        static const std::pair<const char*, const char*> byDesign[] = {
+            { "MoModal", "a Modal in the flow (Modal.cpp:222-223)" },
+            { "RoundSlicePart", "a Slice placed directly in a Stack (RoundCharts.cpp:24-25)" },
+            { "LayoutStackComponent", "a Stack with nothing to show (Layout.cpp:439-463)" },
+        };
+
         auto* rendered = dynamic_cast<render::RenderedComponent*> (&child);
         auto* parent = child.getParentComponent();
 
         if (rendered == nullptr || parent == nullptr)
             return {};
 
+        const juce::String type (typeid (child).name());
         const auto width = parent->getWidth();
 
-        if (rendered->getPreferredHeight (width) == 0 || rendered->getPreferredWidth (width) == 0)
-            return "renders nothing in the flow, preferred size 0 (design 6.3, Layout.cpp:368-371)";
+        for (const auto& [name, why] : byDesign)
+            if (type.contains (name) && rendered->getPreferredHeight (width) == 0 && rendered->getPreferredWidth (width) == 0)
+                return juce::String ("renders nothing in the flow (design 6.3): ") + why;
 
         return {};
     }

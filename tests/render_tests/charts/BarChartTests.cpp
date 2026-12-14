@@ -117,19 +117,31 @@ private:
                     expectWithinAbsoluteError (marks[2].rect.getHeight() / marks[0].rect.getHeight(), 3.0f, 0.01f, label + ": height is proportional");
             }
 
-        beginTest ("barGeometry: grouped series share a band with 0.05 inner padding");
+        beginTest ("barGeometry: grouped series sit on the inner band, padding 0.05 inner and outer (BarSeries.tsx:63)");
+        for (auto width : { 600, 320 })
         {
-            const auto chart = barBuild<BarChart> (barProps (barLabels (3), ccList ({ ccSeries ("A", barValues (3)), ccSeries ("B", barValues (3, 2.0)) })), 600);
+            const auto chart = barBuild<BarChart> (barProps (barLabels (3), ccList ({ ccSeries ("A", barValues (3)), ccSeries ("B", barValues (3, 2.0)) })), width);
+            const auto plot = chart->plotBounds();
+            const BandScale band { 3, { plot.getX(), plot.getRight() }, 0.2, 0.1 };
             const auto marks = chart->barMarks();
             expectEquals ((int) marks.size(), 6);
-            const auto& a = marks[0];
-            const auto& b = marks[1];
-            expect (a.row == b.row && a.series == 0 && b.series == 1, "row by row, series in order");
-            expect (b.rect.getX() > a.rect.getRight(), "side by side");
-            expectWithinAbsoluteError (a.rect.getWidth(), b.rect.getWidth(), 0.01f);
+            const BandScale inner { 2, { band (0), band (0) + band.bandwidth() }, 0.05, 0.05 };
+
+            for (const auto& m : marks)
+            {
+                const BandScale rowInner { 2, { band (m.row), band (m.row) + band.bandwidth() }, 0.05, 0.05 };
+                const auto centre = rowInner (m.series) + rowInner.bandwidth() / 2.0;
+                expectWithinAbsoluteError ((double) m.rect.getCentreX(), centre, 0.05, "each bar is centred in its inner slot");
+                expectWithinAbsoluteError ((double) m.rect.getWidth(), std::min (inner.bandwidth(), 16.0), 0.05, "and as wide as the slot, capped at 16");
+            }
+
+            expectWithinAbsoluteError ((double) (marks[1].rect.getCentreX() - marks[0].rect.getCentreX()), inner.step(), 0.05, "centres are one inner step apart");
+            expectWithinAbsoluteError (0.5 * (double) (marks[0].rect.getCentreX() + marks[1].rect.getCentreX()), band (0) + band.bandwidth() / 2.0, 0.05, "the pair is centred in the band");
 
             chart->toggleSeries (1);
             expectEquals ((int) chart->barMarks().size(), 3, "a hidden series draws nothing");
+            const BandScale one { 1, { band (0), band (0) + band.bandwidth() }, 0.05, 0.05 };
+            expectWithinAbsoluteError ((double) chart->barMarks()[0].rect.getCentreX(), one (0) + one.bandwidth() / 2.0, 0.05, "the survivor takes the whole band");
         }
     }
 
@@ -173,8 +185,11 @@ private:
             expectWithinAbsoluteError (s[0].rect.getBottom(), s[1].rect.getY(), 0.01f, "A up and B down meet at zero");
             expectWithinAbsoluteError (s[2].rect.getBottom(), s[0].rect.getY(), 0.01f, "C stacks on A");
             expect (! s[0].rounded && s[1].rounded && s[2].rounded, "the outermost of each sign rounds");
-            const auto sp = stack->plotBounds().expanded (0.01f);
-            expect (sp.contains (s[2].rect) && sp.contains (s[1].rect), "the domain holds the signed sums");
+            const auto ph = stack->plotBounds().getHeight();   // the niced domain is exactly [-3, 7]: 10 units over the plot
+            expectWithinAbsoluteError (s[0].rect.getHeight(), 0.5f * ph, 0.05f, "A is 5 of 10");
+            expectWithinAbsoluteError (s[1].rect.getHeight(), 0.3f * ph, 0.05f, "B is 3 of 10");
+            expectWithinAbsoluteError (s[2].rect.getHeight(), 0.2f * ph, 0.05f, "C is 2 of 10");
+            expectWithinAbsoluteError (s[2].rect.getY(), stack->plotBounds().getY(), 0.05f, "the top of the stack is the top of the domain");
         }
     }
 
@@ -272,6 +287,7 @@ private:
             expectWithinAbsoluteError (r1.groupHeight, 2 * (16.0f + 10.0f) - 10.0f + 15.0f + 16.0f, 0.001f, "grouped: n * (16 + 10) - 10 + label + 16");
             expectWithinAbsoluteError (r1.contentHeight, 80.0f, 0.001f, "one row is at least 80");
             expectWithinAbsoluteError (r1.axis.getHeight(), 40.0f, 0.001f, "the value axis band");
+            expectWithinAbsoluteError (one->barMarks()[0].rect.getY(), r1.body.getY() + r1.topPad + 15.0f, 0.001f, "the row top is topPad (no centring in the 80 floor, research 5.3)");
             expectWithinAbsoluteError (r1.body.getBottom(), r1.axis.getY(), 0.001f);
             expectWithinAbsoluteError (r1.body.getHeight() + r1.axis.getHeight(), (float) ChartFrame::defaultHeight, 0.001f, "body plus axis is the chart height");
 
@@ -294,6 +310,21 @@ private:
             expectWithinAbsoluteError (sm[0].rect.getRight(), sm[1].rect.getX(), 0.01f, "stacked segments meet");
             expectWithinAbsoluteError (sm[0].rect.getY(), sm[1].rect.getY(), 0.001f, "one bar, one row");
             expect (! sm[0].rounded && sm[1].rounded, "the outer end rounds");
+        }
+
+        beginTest ("horizontalBar: hiding a series keeps every row where it was (the scale covers all series)");
+        {
+            const auto chart = barBuild<HorizontalBarChart> (barProps (barLabels (3), ccList ({ ccSeries ("A", barValues (3)), ccSeries ("B", barValues (3, 2.0)) })), 600);
+            const auto before = chart->rows();
+            const auto first = chart->barMarks();
+            chart->toggleSeries (1);
+            const auto after = chart->rows();
+            expectEquals (after.groupHeight, before.groupHeight, "the group height counts every series");
+            expectEquals (after.topPad, before.topPad);
+            const auto kept = chart->barMarks();
+            expectEquals ((int) kept.size(), 3);
+            expectWithinAbsoluteError (kept[1].rect.getY(), first[2].rect.getY(), 0.001f, "row 1 stays put");
+            expectWithinAbsoluteError (kept[1].rect.getWidth(), first[2].rect.getWidth(), 0.001f, "and keeps its length");
         }
 
         beginTest ("horizontalBar: negatives run left of the zero line, label above, every geometry finite at 12 rows");
@@ -331,7 +362,7 @@ private:
 
     void horizontalStackedAndScroll()
     {
-        beginTest ("horizontalBar: twelve rows overflow the body and scroll by whole pixels, clamped");
+        beginTest ("horizontalBar: twelve rows overflow the body and scroll one row at a time, clamped");
         {
             const auto chart = barBuild<HorizontalBarChart> (barProps (barLabels (12), ccList ({ ccSeries ("A", barValues (12)) })), 600);
             const auto rows = chart->rows();
@@ -341,12 +372,23 @@ private:
             expect (rows.maxScroll > 0.0f);
 
             const auto first = chart->barMarks()[0].rect.getY();
-            chart->scrollBy (40.0f);
-            expectWithinAbsoluteError (chart->barMarks()[0].rect.getY(), first - 40.0f, 0.001f, "marks follow the scroll");
+            chart->scrollBy (rows.groupHeight * 0.4f);
+            expectEquals (chart->scrollOffset(), 0.0f, "less than half a row snaps back");
+            chart->scrollBy (rows.groupHeight * 0.6f);
+            expectWithinAbsoluteError (chart->scrollOffset(), rows.groupHeight, 0.001f, "more than half a row snaps to the next row");
+            expectWithinAbsoluteError (chart->barMarks()[0].rect.getY(), first - rows.groupHeight, 0.001f, "marks follow the scroll");
             chart->scrollBy (1.0e6f);
             expectWithinAbsoluteError (chart->scrollOffset(), rows.maxScroll, 0.001f, "clamped at the end");
             chart->scrollBy (-1.0e6f);
             expectEquals (chart->scrollOffset(), 0.0f);
+
+            const auto source = juce::Desktop::getInstance().getMainMouseSource();
+            const juce::MouseEvent e (source, { 10.0f, 10.0f }, juce::ModifierKeys(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, chart.get(), chart.get(),
+                                      juce::Time::getCurrentTime(), { 10.0f, 10.0f }, juce::Time::getCurrentTime(), 1, false);
+            chart->mouseWheelMove (e, { 0.0f, -0.05f, false, false, false });   // a small smooth-scroll step still moves one row
+            expectWithinAbsoluteError (chart->scrollOffset(), rows.groupHeight, 0.001f, "one wheel step is one row");
+            chart->mouseWheelMove (e, { 0.0f, 0.05f, false, false, false });
+            expectEquals (chart->scrollOffset(), 0.0f, "and back");
 
             chart->scrollBy (rows.maxScroll);
             chart->update ({ barProps (barLabels (2), ccList ({ ccSeries ("A", barValues (2)) })), {} }, RenderContext {});
@@ -372,20 +414,37 @@ private:
             expect (img.getPixelAt ((int) tiny.getCentreX(), (int) tiny.getCentreY()) == img.getPixelAt ((int) tiny.getCentreX() + 5, (int) tiny.getCentreY()), "no line in a short bar");
         }
 
-        beginTest ("barColours: a series is drawn in the theme's colour, never a cached one");
-        for (auto which : { theme::Theme::light, theme::Theme::dark, theme::Theme::highContrast })
+        beginTest ("barInternalLine: lighter than the bar in the light and dark themes (white at 0.3, not the panel colour)");
+        for (auto which : { theme::Theme::light, theme::Theme::dark })
         {
             theme::OpenUILookAndFeel look (which);
-            const auto chart = barBuild<BarChart> (barProps (barLabels (1), ccList ({ ccSeries ("A", ccList ({ 50 })) })), 400);
+            const auto chart = barBuild<BarChart> (barProps (barLabels (1), ccList ({ ccSeries ("A", ccList ({ 100 })) })), 400);
             chart->setLookAndFeel (&look);
             const auto img = ccPaint (*chart);
             const auto r = chart->barMarks()[0].rect;
-            const auto at = img.getPixelAt ((int) r.getCentreX() + 4, (int) (r.getBottom() - 3.0f));
-            const auto want = chart->seriesColour (0);
+            const auto y = (int) r.getCentreY();
+            expect (img.getPixelAt ((int) r.getCentreX(), y).getBrightness() > img.getPixelAt ((int) r.getCentreX() + 4, y).getBrightness(), "the line lightens the bar");
+            chart->setLookAndFeel (nullptr);
+        }
 
-            if (which != theme::Theme::highContrast)   // high contrast patterns the fill with the marker
-                expect (ccNear (at, want, 24), "the bar wears series colour 0");
+        beginTest ("barColours: one chart repaints in the colours of whichever theme is switched in, never a cached one");
+        {
+            theme::OpenUILookAndFeel light (theme::Theme::light), dark (theme::Theme::dark);
+            const auto chart = barBuild<BarChart> (barProps (barLabels (1), ccList ({ ccSeries ("A", ccList ({ 50 })) })), 400);
+            juce::Array<juce::Colour> seen;
 
+            for (auto* look : { &light, &dark, &light })
+            {
+                chart->setLookAndFeel (look);
+                const auto img = ccPaint (*chart);
+                const auto r = chart->barMarks()[0].rect;
+                const auto at = img.getPixelAt ((int) r.getCentreX() + 4, (int) (r.getBottom() - 3.0f));
+                expect (ccNear (at, chart->seriesColour (0), 24), "the bar wears series colour 0 of the theme now in force");
+                seen.add (at);
+            }
+
+            expect (! ccNear (seen[0], seen[1], 4), "light and dark differ");
+            expect (ccNear (seen[0], seen[2], 4), "switching back restores the first colours");
             chart->setLookAndFeel (nullptr);
         }
     }
@@ -411,14 +470,13 @@ private:
             expect (dynamic_cast<BarChart*> (bar->create().get()) != nullptr && dynamic_cast<HorizontalBarChart*> (hor->create().get()) != nullptr);
         }
 
-        beginTest ("barPanel: a streamed program mounts the chart with hidden Series parts and edits it in place");
+        beginTest ("barPanel: Series statements land after the chart and are re-read in place by the same chart");
         {
             auto registry = formtest::fmRegistry();
             formtest::FmTools tools;
             render::Panel panel (registry, {}, tools);
             panel.setSize (600, 600);
-            panel.push ("root = BarChart([\"A\", \"B\"], [Series(\"S1\", [1, 2]), Series(\"S2\", [3, 4])], \"stacked\")\n");
-            panel.end();
+            panel.push ("root = BarChart([\"A\", \"B\"], [s1, s2], \"stacked\")\n");
             panel.flushForTesting();
             auto* chart = dynamic_cast<BarChart*> (panel.reconciler().find ("root"));
             expect (chart != nullptr, "root is a BarChart");
@@ -426,17 +484,35 @@ private:
             if (chart == nullptr)
                 return;
 
+            panel.push ("s1 = Series(\"S1\", [1, 2])\ns2 = Series(\"S2\", [3, 4])\n");
+            panel.end();
+            panel.flushForTesting();
+            expect (dynamic_cast<BarChart*> (panel.reconciler().find ("root")) == chart, "the chart instance is kept as the series land");
             expectEquals (chart->chartData().rows(), 2);
-            expectEquals (chart->chartData().seriesCount(), 2);
+            expectEquals (chart->chartData().seriesCount(), 2, "both series are read once they land");
             expect (chart->isStacked());
             expectEquals ((int) chart->barMarks().size(), 4);
-
-            int visibleParts = 0;
+            expectEquals (chart->getNumChildComponents(), 2, "the two Series parts are mounted");
 
             for (auto* c : chart->getChildren())
-                visibleParts += c->isVisible() ? 1 : 0;
+                expect (! c->isVisible(), "a Series part draws nothing");
 
-            expectEquals (visibleParts, 0, "the Series parts draw nothing");
+            chart->toggleSeries (1);
+            const auto plot = chart->plotBounds();
+            chart->hoverAt ({ plot.getX() + plot.getWidth() * 0.75f, plot.getCentreY() });
+            expectEquals (chart->hoverTarget().index, 1);
+            expect (chart->chartData().values[0][1].value_or (-1.0) == 2.0);
+
+            panel.beginPatch();
+            panel.pushPatch ("s1 = Series(\"S1\", [5, 6])\n");
+            panel.endPatch();
+            panel.flushForTesting();
+            expect (dynamic_cast<BarChart*> (panel.reconciler().find ("root")) == chart, "an edit keeps the same chart");
+            expectEquals (chart->chartData().seriesCount(), 2);
+            expect (chart->chartData().values[0][0].value_or (-1.0) == 5.0 && chart->chartData().values[0][1].value_or (-1.0) == 6.0, "the edited values are read");
+            expect (chart->isHidden (1), "the hidden series stays hidden");
+            expectEquals (chart->hoverTarget().index, 1, "and so does the hover");
+            expectEquals (chart->getNumChildComponents(), 2);
             expectEquals ((int) panel.diagnostics().size(), 0);
         }
     }

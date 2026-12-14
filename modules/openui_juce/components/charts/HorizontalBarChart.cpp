@@ -32,7 +32,7 @@ namespace openui::render::charts
         r.body = { plot.getX(), top, plot.getWidth(), std::max (1.0f, plot.getBottom() - axisBandHeight - top) };   // chartHeight - 40
         r.axis = { plot.getX(), r.body.getBottom(), plot.getWidth(), axisBandHeight };
 
-        const auto bars = (float) std::max (1, (int) visibleSeries().size());
+        const auto bars = (float) std::max (1, chartData().seriesCount());   // every series, so hiding one does not re-lay the rows (R-C13)
         // horizontalBarGeometry.ts :53-61: grouped n * (16 + 10) - 10 + label + 16, stacked 16 + label + 16
         r.groupHeight = isStacked() ? barHeight + frameLine + groupPadding : bars * (barHeight + barGap) - barGap + frameLine + groupPadding;
 
@@ -55,7 +55,10 @@ namespace openui::render::charts
 
     void HorizontalBarChart::scrollBy (float pixels)
     {
-        scroll = std::clamp (scrollOffset() + pixels, 0.0f, rows().maxScroll);
+        // research 5.3: the offset snaps to whole rows (targets i * groupHeight), the last one clamped to what the data allows
+        const auto r = rows();
+        const auto target = std::round ((scrollOffset() + pixels) / r.groupHeight) * r.groupHeight;
+        scroll = std::clamp (target, 0.0f, r.maxScroll);
         clearHover();   // the row under a still pointer has changed
         repaint();
     }
@@ -66,7 +69,7 @@ namespace openui::render::charts
         const auto before = scrollOffset();
 
         if (r.maxScroll > 0.0f)
-            scrollBy (-wheel.deltaY * r.groupHeight);   // one row per wheel unit, as the reference's snap steps one row
+            scrollBy ((wheel.deltaY < 0.0f ? 1.0f : -1.0f) * r.groupHeight);   // one row per wheel step, whatever its size
 
         if (std::abs (scrollOffset() - before) < 0.001f)
             BarFrame::mouseWheelMove (e, wheel);   // nothing to scroll (or at an end): the panel scrolls instead
@@ -74,9 +77,7 @@ namespace openui::render::charts
 
     float HorizontalBarChart::rowTop (int row, const Rows& r) const
     {
-        // a single row is centred in the 80 px it is floored to
-        const auto centring = chartData().rows() == 1 ? (r.contentHeight - r.groupHeight) / 2.0f : 0.0f;
-        return r.body.getY() + r.topPad + centring + (float) row * r.groupHeight - scrollOffset();
+        return r.body.getY() + r.topPad + (float) row * r.groupHeight - scrollOffset();   // :84, no centring in the 80 floor
     }
 
     LinearScale HorizontalBarChart::valueScale (juce::Rectangle<float> plot) const

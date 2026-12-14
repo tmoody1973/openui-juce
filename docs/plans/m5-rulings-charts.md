@@ -96,24 +96,25 @@ preferred height tells the parent (`invalidatePreferredSize`) so the legend is n
 ## R-C12: a bar chart reads its data from the `series` prop; mounted Series parts are hidden placeholders (Task 1.3)
 
 Decided: BarChart and HorizontalBarChart register `series` as a slot with `slotValuesForUpdates`, so the raw Series values stay in the props and `buildChartData` reads them as before. The Series components the reconciler mounts are hidden (height 0, draw nothing), as Col is to Table. A flat value domain (no series, or every value 0) shows 0 to 1 so the scale never divides by zero.
+This departs from the brief's interface wording, which has the chart read the mounted Series parts. Reason: the props already carry the evaluated values, Series is data only, and reading the props keeps one source of truth for edits; a Series statement that lands later or is edited re-runs `update` on the same chart (tested). The next chart task should follow this, not the brief's wording.
 Cost if wrong: if a later task needs Series to carry its own state (a per-series colour), the chart must read the mounted parts instead; the hook is `setSlotChildren`.
 
 ## R-C13: grouped bars share the band over the visible series; stacked rounding is on the outermost segment (Task 1.3)
 
-Decided: the inner 0.05 band scale divides the category band by the number of visible series, so hiding a series widens the others; the value scale still covers every series so nothing rescales. A bar is at most 16 wide, centred in its slot. In a stack only the outermost non-zero segment of each sign rounds its far end; a grouped bar always rounds its far end.
+Decided: the inner band scale is `scaleBand().range([0, bandwidth]).padding(0.05)` (BarSeries.tsx:63), which in d3 sets both the inner and the outer padding to 0.05, over the visible series, so hiding a series widens the others; the value scale still covers every series so nothing rescales. A bar is at most 16 wide, centred in its slot. In a stack only the outermost non-zero segment of each sign rounds its far end; a grouped bar always rounds its far end. In HorizontalBar the group height counts every series (hidden or not), so hiding one does not re-lay the rows.
 Cost if wrong: hiding a series would instead leave a gap; one line in `marksIn`.
 
-## R-C14: the internal line runs along the bar's length (Task 1.3)
+## R-C14: the internal line runs along the bar's length, white at 0.3 (Task 1.3)
 
-Decided: a 1 px line at 30 percent of the panel colour, centred across the bar, inset 6 from both ends, drawn when the length is at least 8 and the thickness at least 3 (so a vertical bar needs 3 wide and 8 high). The reference does not say which axis the line follows for horizontal bars; ours follows the length.
+Decided: a 1 px line in the key ink (the theme token that is light in every theme, so it matches the reference's white at 0.3) at 0.3 alpha, centred across the bar, inset 6 from both ends, drawn when the length is at least 8 and the thickness at least 3 (so a vertical bar needs 3 wide and 8 high). The reference does not say which axis the line follows for horizontal bars; ours follows the length.
 Cost if wrong: the line is drawn across instead of along; swap two arguments in `paintBars`.
 
-## R-C15: HorizontalBar value axis, titles and single row (Task 1.3)
+## R-C15: HorizontalBar value axis and titles (Task 1.3)
 
-Decided: the value axis is the fixed 40 px band under the body with `tickCountFor(width)` ticks formatted by `formatTick`, a 16 px inset at both ends, and dashed vertical grid lines (solid zero line when the domain spans negatives). The yLabel sits above the chart and the xLabel below the axis. A single row is centred in the 80 px floor. The label row is 15 px (`frameLine`).
+Decided: the value axis is the fixed 40 px band under the body with `tickCountFor(width)` ticks formatted by `formatTick`, a 16 px inset at both ends, and dashed vertical grid lines (solid zero line when the domain spans negatives). The yLabel sits above the chart and the xLabel below the axis. The label row is 15 px (`frameLine`). Row geometry is the reference's (research 5.3): the row top is `topPad + i * groupHeight`, and a single row is not re-centred inside its 80 px floor (the floor only raises the content height, which centres the whole block).
 Cost if wrong: tick density or title placement differs from the reference; contained in `HorizontalBarChart.cpp`.
 
-## R-C16: HorizontalBar scrolls by the mouse wheel, continuously (Task 1.3)
+## R-C16: HorizontalBar scrolls by the mouse wheel, one row per step (Task 1.3)
 
-Decided: the body scrolls by one row per wheel unit, clamped to `maxScroll`, not snapped to rows; when there is nothing to scroll the wheel goes to the parent. No scrollbar is drawn. A new, shorter data set clamps the offset.
-Cost if wrong: a scrollbar or snap steps are added later without touching the geometry.
+Decided: following research 5.3, the offset snaps to whole rows (targets `i * groupHeight`, the last clamped to `maxScroll`); one wheel step, however small, moves one row. When there is nothing to scroll the wheel goes to the parent. No scrollbar is drawn. A new, shorter data set clamps the offset. The scrollbar is the only part the reference leaves open.
+Cost if wrong: a scrollbar is added later without touching the geometry.

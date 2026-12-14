@@ -478,9 +478,11 @@ namespace openui::render::charts
 
         // High contrast widens the row legend's swatches, which can wrap the legend: tell the parent so it lays out again.
         // Ask at the width the component has now (the parent may have probed at another one), else at the last probe.
-        if (const auto before = lastPreferredHeight; const auto askAt = getWidth() > 0 ? getWidth() : lastAskedWidth)
-            if (askAt >= 0 && getPreferredHeight (askAt) != before)
-                invalidatePreferredSize();
+        const auto before = lastPreferredHeight;
+        const auto askAt = getWidth() > 0 ? getWidth() : lastAskedWidth;
+
+        if (askAt >= 0 && getPreferredHeight (askAt) != before)
+            invalidatePreferredSize();
 
         repaint();
     }

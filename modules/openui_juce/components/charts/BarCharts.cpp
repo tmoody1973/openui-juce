@@ -195,14 +195,14 @@ namespace openui::render::charts
 
             fillSeries (g, shape, m.series);
 
-            // the internal line: 1 px, 30% of the panel colour, inset 6 from both ends, along the bar (R-C14)
+            // the internal line: 1 px, white at 0.3 (the key ink, light in every theme), inset 6 from both ends, along the bar (R-C14)
             const auto along = horizontal ? r.getWidth() : r.getHeight();
             const auto across = horizontal ? r.getHeight() : r.getWidth();
             const auto length = along - 2.0f * lineInset;
 
             if (along >= lineMinLength && across >= lineMinThickness && length > 0.0f)
             {
-                g.setColour (k.panel.withAlpha (0.3f));
+                g.setColour (k.keyInk.withAlpha (0.3f));
 
                 if (horizontal)
                     g.fillRect (r.getX() + lineInset, r.getCentreY() - 0.5f, length, 1.0f);
@@ -233,7 +233,7 @@ namespace openui::render::charts
         {
             const auto bandX = band (r), bandWidth = band.bandwidth();
             const auto segments = segmentsFor (r);
-            const BandScale inner { count, { bandX, bandX + bandWidth }, 0.05, 0.0 };   // BarSeries.tsx: padding 0.05 across series
+            const BandScale inner { count, { bandX, bandX + bandWidth }, 0.05, 0.05 };   // BarSeries.tsx:63 .padding(0.05) sets inner and outer
             const auto slot = isStacked() ? bandWidth : inner.bandwidth();
             const auto width = std::min ((float) slot, maxBarWidth);   // DEFAULT_MAX_BAR_WIDTH, centred in its slot
 

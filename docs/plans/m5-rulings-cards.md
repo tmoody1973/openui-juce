@@ -70,3 +70,7 @@ the children. Every update sets or clears every slot (value, previousValue, tren
 
 **Why.** The reference colours by direction only; the zero case is the brief's, and a green "+0%" would claim a gain that is not there. The 0.35 rise is a
 reading of JUCE's metrics, not a measurement of a browser; the test holds it between 0.2 and 0.6 of the ascent.
+
+Ruling 8 addendum (fix round 1): the strike is drawn per wrapped line (one line per baseline of the previousValue
+layout), each from the first to the last glyph of that line and clamped to the label's box. Wrapped rows of the metric
+row are separated by the same gap as items within a row (CSS gap applies on both axes).

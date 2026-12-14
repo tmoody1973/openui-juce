@@ -1,6 +1,8 @@
 #include "Metrics.h"
 #include "../Shared.h"
 
+#include <map>
+
 // MetricIndicatorInline and MetricIndicatorWithStrikethrough (Task 3.4; research sections 16 and 17).
 //
 // Inline: one wrapping row, items on a shared baseline, 4 px apart: value, trend, subtext.
@@ -84,11 +86,13 @@ namespace openui::render::cards
 
         void paintOverChildren (juce::Graphics& g) override
         {
-            if (const auto line = strikeLine())
-            {
-                g.setColour (theme::secondaryInkOf (*this));
-                g.drawLine (*line, 1.0f);
-            }
+            if (! strikeDrawn)
+                return;
+
+            g.setColour (theme::secondaryInkOf (*this));
+
+            for (const auto& line : strikeLines())
+                g.drawLine (line, 1.0f);
         }
 
         //==========================================================================
@@ -102,6 +106,10 @@ namespace openui::render::cards
         juce::String subtextText() const override   { return subtext.present ? subtext.text : juce::String(); }
         MetricTone trendTone() const override  { return trend.present ? tone : MetricTone::none; }
         juce::Colour trendInk() const override  { return trend.label.findColour (juce::Label::textColourId); }
+        juce::Colour subtextInk() const override  { return subtext.label.findColour (juce::Label::textColourId); }
+        juce::Rectangle<int> trendBounds() const override  { return trend.present ? trend.label.getBounds() : juce::Rectangle<int>(); }
+        juce::Rectangle<int> previousBounds() const override  { return previous.present ? previous.label.getBounds() : juce::Rectangle<int>(); }
+        void setStrikeDrawn (bool drawn) override  { strikeDrawn = drawn; repaint(); }
         juce::Rectangle<int> subtextBounds() const override  { return subtext.present ? subtext.label.getBounds() : juce::Rectangle<int>(); }
 
         float previousAscent() const override  { return previous.font.getAscent(); }
@@ -113,12 +121,52 @@ namespace openui::render::cards
 
         std::optional<juce::Line<float>> strikeLine() const override
         {
-            if (! previous.present)
-                return std::nullopt;
+            const auto lines = strikeLines();
+            return lines.empty() ? std::nullopt : std::optional<juce::Line<float>> (lines.front());
+        }
 
-            const auto y = previousBaselineY() - metricStrikeRise * previousAscent();
-            const auto x = (float) previous.label.getX();
-            return juce::Line<float> (x, y, x + juce::GlyphArrangement::getStringWidth (previous.font, previous.text), y);
+        /** One line per wrapped line of the text, laid out as Label draws it (the same addFittedText TextRun measures with), each from
+            its first glyph to its last, never past the label's box. */
+        std::vector<juce::Line<float>> strikeLines() const override
+        {
+            std::vector<juce::Line<float>> out;
+
+            if (! previous.present)
+                return out;
+
+            const auto box = previous.label.getBounds();
+            juce::GlyphArrangement glyphs;
+            glyphs.addFittedText (previous.font, previous.text, 0.0f, 0.0f, (float) std::max (1, box.getWidth()), 1.0e6f,
+                                  juce::Justification::topLeft, 1000000, 1.0f);
+
+            struct Extent { float baseline, left, right; };
+            std::map<int, Extent> byBaseline;   // keyed like TextRun::lineCount, so the lines agree with the height
+
+            for (int i = 0; i < glyphs.getNumGlyphs(); ++i)
+            {
+                const auto& g = glyphs.getGlyph (i);
+                const auto key = juce::roundToInt (g.getBaselineY() * 16.0f);
+                auto found = byBaseline.find (key);
+
+                if (found == byBaseline.end())
+                    byBaseline[key] = { g.getBaselineY(), g.getLeft(), g.getRight() };
+                else
+                {
+                    found->second.left = std::min (found->second.left, g.getLeft());
+                    found->second.right = std::max (found->second.right, g.getRight());
+                }
+            }
+
+            const auto top = (float) (box.getY() + previous.padding() / 2);
+
+            for (const auto& entry : byBaseline)
+            {
+                const auto& e = entry.second;
+                const auto y = top + e.baseline - metricStrikeRise * previousAscent();
+                out.emplace_back ((float) box.getX() + e.left, y, std::min ((float) box.getRight(), (float) box.getX() + e.right), y);
+            }
+
+            return out;
         }
 
     private:
@@ -170,7 +218,7 @@ namespace openui::render::cards
                 if (line.empty())
                     return;
 
-                y += (anyLine ? 0 : 0) + placeLine (line, y, width, apply);
+                y += (anyLine ? rowGap() : 0) + placeLine (line, y, width, apply);   // the gap runs on both axes
                 anyLine = true;
                 line.clear();
                 lineWidth = 0;
@@ -264,5 +312,6 @@ namespace openui::render::cards
         bool struck;
         TextRun value, previous, trend, subtext;
         MetricTone tone = MetricTone::none;
+        bool strikeDrawn = true;
     };
 }

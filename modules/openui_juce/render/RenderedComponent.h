@@ -109,19 +109,28 @@ namespace openui::render
             re-measures and re-sizes the root at once (or, mid-pass, leaves it to the post-pass layout). */
         std::function<void()> onPreferredSizeChanged;
 
+        /** A component inside asked to be measured again since this one was last laid out (invalidatePreferredSize).
+            Panel::layoutRoot clears it. */
+        bool layoutStale = false;
+
         /** Call after a change to what getPreferredWidth() or getPreferredHeight() would return
             (new text, a new gap). It finds the outermost RenderedComponent (this one, if it has no
             RenderedComponent parent) and, if that has `onPreferredSizeChanged`, calls it: the Panel
             then re-sizes the root, which lays the whole tree out once. Without a handler (a tree not
             in a Panel) the outermost ancestor's resized() lays the tree out; a lone component with
-            no handler does nothing (a freshly mounted child is laid out by its parent's setSlotChildren). */
+            no handler does nothing (a freshly mounted child is laid out by its parent's setSlotChildren).
+            Every RenderedComponent above this one is marked `layoutStale`: when their sizes come out the
+            same, JUCE sends them no resized() (juce_Component.cpp setBounds), so the Panel lays them out again. */
         void invalidatePreferredSize()
         {
             RenderedComponent* outermost = this;
 
             for (auto* p = getParentComponent(); p != nullptr; p = p->getParentComponent())
                 if (auto* r = dynamic_cast<RenderedComponent*> (p))
+                {
                     outermost = r;
+                    r->layoutStale = true;
+                }
 
             if (outermost->onPreferredSizeChanged)
                 outermost->onPreferredSizeChanged();

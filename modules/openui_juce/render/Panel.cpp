@@ -1,5 +1,8 @@
 #include "Panel.h"
 
+#include <utility>
+#include <vector>
+
 namespace openui::render
 {
     namespace
@@ -333,6 +336,33 @@ namespace openui::render
         runtime->settleCarries();
     }
 
+    namespace
+    {
+        /** Lays out again, top-down, the components invalidatePreferredSize marked stale whose resized() has not run since:
+            `laidOut` says it has (its size changed). Only the marked chain is visited: an unmarked RenderedComponent has
+            nothing marked below it. Components that are not RenderedComponents (a Viewport and its holder) are passed through. */
+        void panelRelayoutStale (juce::Component& c, bool laidOut)
+        {
+            auto* rendered = dynamic_cast<RenderedComponent*> (&c);
+
+            if (rendered != nullptr && ! std::exchange (rendered->layoutStale, false))
+                return;
+
+            std::vector<juce::Rectangle<int>> before;
+
+            for (auto* child : c.getChildren())
+                before.push_back (child->getBounds());
+
+            if (rendered != nullptr && ! laidOut)
+                rendered->resized();
+
+            const auto children = c.getChildren();
+
+            for (int i = 0; i < children.size(); ++i)
+                panelRelayoutStale (*children[i], i < (int) before.size() && children[i]->getBounds() != before[(size_t) i]);
+        }
+    }
+
     void Panel::layoutRoot()
     {
         auto* root = dynamic_cast<RenderedComponent*> (viewport.getViewedComponent());
@@ -342,6 +372,8 @@ namespace openui::render
 
         // The height depends on the width, and a vertical scrollbar appearing or going changes the
         // width: size, re-read, and size again (the third pass settles it; a bar that flips every time cannot).
+        const auto before = root->getBounds();
+
         for (int attempt = 0; attempt < 3; ++attempt)
         {
             const auto width = viewport.getMaximumVisibleWidth();
@@ -350,5 +382,8 @@ namespace openui::render
             if (viewport.getMaximumVisibleWidth() == width)
                 break;
         }
+
+        // A child asked to be measured again but its container's size came out the same: lay the marked chain out again.
+        panelRelayoutStale (*root, root->getBounds() != before);
     }
 }

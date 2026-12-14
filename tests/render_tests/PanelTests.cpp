@@ -1,3 +1,5 @@
+#include "FormTestHarness.h"
+#include "GalleryCatalog.h"
 #include <openui_juce/openui_juce.h>
 #include <atomic>
 
@@ -477,6 +479,63 @@ struct PanelTests : juce::UnitTest
             expect (panel.reconciler().typeOf ("root") == "Row", "root type changed");
             expect (panelProbe (panel, "p") == p, "the probe is the same object");
             expect (p->hasKeyboardFocus (false), "the same probe has focus again");
+        }
+
+        // M5 integration (MOO-952) found a Text in a row Stack left at 0 x 0 after streaming: when a child's preferred size changes but the
+        // root's does not, setSize on the root changes nothing, JUCE sends no resized() (juce_Component.cpp setBounds: `if (wasMoved ||
+        // wasResized)`), and the Stacks inside keep their stale layout.
+        beginTest ("aChildThatGrowsWithoutResizingTheRootIsLaidOutAgain");
+        {
+            const juce::String head = "root = Stack([a, b], \"row\")\na = TextContent(\"Left\")\nb = TextContent(\"Ri";
+            const auto boundsOfB = [] (formtest::FmHarness& h)
+            {
+                auto* b = h.at ("b");
+                return b != nullptr ? b->getBounds() : juce::Rectangle<int>();
+            };
+
+            formtest::FmHarness streamed;
+            streamed.panel.push (head);
+            streamed.panel.flushForTesting();
+            const auto early = boundsOfB (streamed);
+            streamed.panel.push ("ght\")\n");
+            streamed.panel.end();
+            streamed.panel.flushForTesting();
+
+            formtest::FmHarness whole;
+            whole.load (head + "ght\")\n");
+            const auto final = boundsOfB (whole);
+            expect (! early.isEmpty() && final.getWidth() > early.getWidth() && final.getHeight() == early.getHeight(),
+                    "the text grew wider at the same height: " + early.toString() + " then " + final.toString());
+            expectEquals (boundsOfB (streamed).toString(), final.toString(), "streamed in two chunks, b is laid out as in one");
+
+            // The two gallery samples it was found in, streamed one character at a time at 320: the Text sample's third metric
+            // ("412") and the Separator sample's "Right" end with a box, the one a single chunk gives them.
+            for (const auto& [title, id] : { std::pair<const char*, const char*> { "Text", "plain" }, { "Separator", "right" } })
+                for (const auto& sample : gallery::componentSamples())
+                    if (sample.title == title)
+                    {
+                        const auto& program = sample.chunks.front();
+                        formtest::FmHarness one, chars;
+                        one.panel.setSize (320, 600);
+                        chars.panel.setSize (320, 600);
+                        one.load (program);
+
+                        for (int i = 0; i < program.length(); ++i)
+                        {
+                            chars.panel.push (program.substring (i, i + 1));
+                            chars.panel.flushForTesting();
+                        }
+
+                        chars.panel.end();
+                        chars.panel.flushForTesting();
+                        auto* a = one.at (id);
+                        auto* b = chars.at (id);
+                        expect (a != nullptr && b != nullptr && ! a->getBounds().isEmpty(), juce::String (title) + ": " + id + " exists");
+
+                        if (a != nullptr && b != nullptr)
+                            expectEquals (b->getBounds().toString(), a->getBounds().toString(),
+                                          juce::String (title) + ": " + id + " streamed one character at a time");
+                    }
         }
     }
 };

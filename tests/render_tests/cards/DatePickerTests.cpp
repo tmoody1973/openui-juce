@@ -420,9 +420,9 @@ struct DatePickerTests : juce::UnitTest
 
             if (def != nullptr)
             {
-                auto field = def->create();
-                render::PanelServices services;
+                render::PanelServices services;   // before the field: services outlive the components that read them (R11 rule 5)
                 services.overlay = &h.panel.overlay();
+                auto field = def->create();
                 render::RenderContext ctx;
                 ctx.services = &services;
                 const auto props = [] (const char* value)
@@ -461,9 +461,9 @@ struct DatePickerTests : juce::UnitTest
 
             if (def != nullptr)
             {
-                auto field = def->create();
-                render::PanelServices services;
+                render::PanelServices services;   // before the field: services outlive the components that read them (R11 rule 5)
                 services.overlay = &h.panel.overlay();
+                auto field = def->create();
                 render::RenderContext ctx;
                 ctx.services = &services;
                 const auto props = [] (const juce::String& from, const juce::String& to)
@@ -631,8 +631,8 @@ struct DatePickerTests : juce::UnitTest
             {
                 for (const bool withServices : { false, true })
                 {
+                    render::PanelServices none;   // an overlay that is already gone; before the table, which outlives it otherwise
                     auto table = def->create();
-                    render::PanelServices none;   // an overlay that is already gone
                     render::RenderContext ctx;
                     ctx.services = withServices ? &none : nullptr;
                     auto* props = new juce::DynamicObject();
@@ -667,8 +667,8 @@ struct DatePickerTests : juce::UnitTest
             {
                 for (const bool withServices : { false, true })
                 {
+                    render::PanelServices none;   // a services struct whose overlay is already gone; before the field (R11 rule 5)
                     auto field = def->create();
-                    render::PanelServices none;   // a services struct whose overlay is already gone
                     render::RenderContext ctx;
                     ctx.services = withServices ? &none : nullptr;
                     auto* props = new juce::DynamicObject();

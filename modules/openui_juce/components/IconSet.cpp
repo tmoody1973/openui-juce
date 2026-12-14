@@ -95,7 +95,7 @@ namespace openui::render
         return copy;
     }
 
-    juce::Colour IconSet::currentColourStandIn()  { return juce::Colour (iconStandInArgb); }
+    juce::Colour IconSet::currentColourStandIn()  { return juce::Colour (iconStandInArgb); }   // literal-ok: the marker above, never painted
 
     void IconSet::tint (juce::Drawable& drawable, juce::Colour colour)
     {

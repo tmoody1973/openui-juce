@@ -208,6 +208,26 @@ struct GallerySmokeTests : juce::UnitTest
             expect (texts[2].containsIgnoreCase ("contrast"), "the third is High contrast");
         }
 
+        // Final review M-2: the window behind the gallery shows while it resizes, so it takes the theme's ground, not a fixed grey.
+        beginTest ("windowGroundFollowsTheTheme");
+        {
+            gallery::GalleryWindow window (1000);
+            galleryWait (window);
+            juce::DocumentWindow host ("host", theme::tokensFor (theme::Theme::highContrast).ink, 0);   // any colour that is no theme's ground
+            host.setContentNonOwned (&window, true);
+            expect (host.getBackgroundColour() == theme::tokensFor (theme::Theme::light).ground, "the host opens on the light ground");
+
+            for (const auto expected : { theme::Theme::dark, theme::Theme::highContrast, theme::Theme::light })
+            {
+                window.getThemeButton().triggerClick();
+                fmPump();
+                expect (host.getBackgroundColour() == theme::tokensFor (expected).ground,
+                        "after a press the host is on the " + theme::folderName (expected) + " ground");
+            }
+
+            host.clearContentComponent();
+        }
+
         // The theme belongs to the window, not to the Panel: a new entry builds a new Panel (Ruling 26) and it opens on the same theme.
         beginTest ("themeSurvivesEntryRestart");
         {

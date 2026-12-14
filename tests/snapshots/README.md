@@ -14,6 +14,11 @@ sample each borrowed name uses.
 Adding or reordering a sample can change which sample a component borrows, and so change its picture. If that happens the test goes red
 and the failure names the files. Check the new picture looks right, then re-record.
 
+## What no baseline shows
+
+`Modal.png` shows the Modal closed. The open Modal body is in no baseline: it is checked pixel by pixel in the "Theme switch" and "M5
+integration" groups of `render_tests` instead.
+
 ## What the pictures depend on
 
 They are drawn by macOS text and image code, so they depend on the macOS version and the installed fonts. A different macOS version or

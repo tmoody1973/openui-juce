@@ -53,7 +53,11 @@ namespace openui::render
         static bool isAllowedUrl (const juce::String&);
 
         /** The URLs asked for whose answer (an image or a failure) has not been delivered yet. Message thread. */
-        int pendingCount() const  { return (int) inFlight.size(); }
+        int pendingCount() const
+        {
+            JUCE_ASSERT_MESSAGE_THREAD
+            return (int) inFlight.size();
+        }
 
         /** Delivers the image at `url` to `onDone` on the message thread, only while `owner` is alive; an invalid image
             means it failed. A cached image, a disabled loader or a refused URL answers before this returns. */

@@ -26,7 +26,7 @@ What that gives a musician or producer:
 
 - **The panel appears while you watch.** Each line of OpenUI Lang is a complete statement, so a pad or knob appears the moment its line arrives, not after the whole reply.
 - **Asking again edits; it does not rebuild.** A follow-up request ("add swing") merges into the panel by statement name. Every control keeps its value, position and focus (measured: 1,000+ re-parses, see Status).
-- **A bad reply cannot break the sound.** The worst a model can do is a poor layout. It cannot produce a crash, a click or a filter that blows up, because no model-written code runs on the audio thread.
+- **A bad reply cannot break the panel.** The worst a model can do is a poor layout: a malformed reply renders what is valid and drops the rest (requirement R9, measured by the error fixtures and the prefix-stream test). The sound side follows the same rule (Sixteen, in progress): the model only arranges controls for parameters the plugin declared at load, and no model-written code runs on the audio thread.
 - **Your DAW sees ordinary parameters** (Sixteen, in progress). Every parameter is declared when the plugin loads. A control bound to `$pad3_cutoff` moves the real `pad3_cutoff` parameter, so automation, presets and saved projects always point at the right knob.
 - **Range comes from combination.** A fixed set of tested devices (drum pads, synths, effects) can be chained and patched into far more sounds than the slot count suggests, the way a modular rig makes thousands of patches from a few dozen circuits.
 
@@ -37,7 +37,8 @@ What that gives a musician or producer:
 | OpenUI Lang 1.0 conformance | **59 of 59** program fixtures, **12 of 12** replay fixtures | `ctest --preset dev -R fixtures -V` over the vendored fixtures in `spec/fixtures/1.0/` |
 | Streaming robustness | every fixture fed one character at a time: no crash, final result equals the one-shot parse | `ctest --preset dev -R prefix_stream` |
 | Stable identity | one live control per statement name; focus, caret and typed text survive 1,000+ re-parses | `render_tests`, groups "Forms" and "Container stillness" |
-| Standard components | **43 of 82** built and reviewed; Milestones 4 and 5 cover the rest | `render_tests --test "Gallery sweep"` |
+| Standard components | **82 of 82** built and reviewed | `render_tests --test "Gallery sweep"` |
+| Component snapshots | **82 components in 50 pictures per theme** (light, dark, high contrast); some components are checked inside another's picture | `ctest --preset snapshots` (macOS), see `tests/snapshots/README.md` |
 | Readability | every text in every built sample measured against what is painted behind it, WCAG 4.5:1 | `render_tests --test "Contrast"` |
 | Sixteen audio engine | not started (Milestone 6) | |
 | Windows and Linux builds | not yet built (Milestone 8) | |

@@ -27,10 +27,18 @@ namespace openui::render::markdown
         return false;
     }
 
+    /** The colours Markdown derives from a host look: the only token fields it changes. */
+    struct MdHostColours
+    {
+        juce::Colour ground, field, ink, secondaryInk, hairline, border, link, display, codePlain, primary, onPrimary;
+        bool operator== (const MdHostColours&) const = default;
+    };
+
     /** Kept by a view, because the layout holds a pointer to the tokens it was given. */
     struct MdHostTokens
     {
         theme::Tokens tokens {};
+        MdHostColours colours {};   // what `tokens` was built from, so an unchanged look costs a compare, not a token copy
         bool valid = false;
     };
 
@@ -50,30 +58,29 @@ namespace openui::render::markdown
 
         const auto& look = owner.getLookAndFeel();
         const auto background = look.findColour (juce::ResizableWindow::backgroundColourId);
-        auto next = theme::themeOf (owner);
-        next.ground = background;
-        next.field = fill.value_or (background);
-        next.ink = ink;
-        next.secondaryInk = theme::secondaryInkOf (owner);
-        next.hairline = ink.withAlpha (0.2f);
-        next.border = ink.withAlpha (0.35f);
-        next.link = look.findColour (juce::HyperlinkButton::textColourId);
+        const auto primary = look.findColour (juce::TextButton::buttonOnColourId);
         // The code ground and its text, and the checked task box (Track 2 review M-10): a sunk patch of the host's own ground with the
         // host's ink on it, and the host's "on" button colour with whichever of black or white reads on it.
-        next.display = background.interpolatedWith (ink, 0.08f);
-        next.codePlain = ink;
-        next.primary = look.findColour (juce::TextButton::buttonOnColourId);
-        next.onPrimary = next.primary.contrasting (1.0f);
+        const MdHostColours next { background, fill.value_or (background), ink, theme::secondaryInkOf (owner),
+                                   ink.withAlpha (0.2f), ink.withAlpha (0.35f), look.findColour (juce::HyperlinkButton::textColourId),
+                                   background.interpolatedWith (ink, 0.08f), ink, primary, primary.contrasting (1.0f) };
 
-        const auto& h = host.tokens;
-        const auto same = host.valid && h.ground == next.ground && h.field == next.field && h.ink == next.ink
-                          && h.secondaryInk == next.secondaryInk && h.link == next.link && h.hairline == next.hairline
-                          && h.border == next.border && h.display == next.display && h.codePlain == next.codePlain
-                          && h.primary == next.primary && h.onPrimary == next.onPrimary;
-
-        if (! same)
+        if (! host.valid || host.colours != next)   // the whole token set is copied only when a host colour moved (final review M-6)
         {
-            host.tokens = next;
+            auto tokens = theme::themeOf (owner);
+            tokens.ground = next.ground;
+            tokens.field = next.field;
+            tokens.ink = next.ink;
+            tokens.secondaryInk = next.secondaryInk;
+            tokens.hairline = next.hairline;
+            tokens.border = next.border;
+            tokens.link = next.link;
+            tokens.display = next.display;
+            tokens.codePlain = next.codePlain;
+            tokens.primary = next.primary;
+            tokens.onPrimary = next.onPrimary;
+            host.tokens = std::move (tokens);
+            host.colours = next;
             host.valid = true;
             layout.dropThemeCache();
         }

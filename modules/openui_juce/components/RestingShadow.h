@@ -11,7 +11,9 @@
 // Source: tools/export-library/node_modules/@openuidev/react-ui/dist/styles/openui-defaults.css, line 1 (the file is minified to one line).
 //   --openui-shadow-s: 0 1px 3px -2px (A1), 0 2px 5px -2px (A2)       A1/A2 = .02/.04 light, .06/.10 dark
 //   --openui-shadow-m: 0 4px 6px -2px (B1), 0 2px 2px -2px (B2)       B1/B2 = .025/.05 light, .08/.12 dark
-// Assumption, not confirmed against a rendered page: the first definition of each token (the :root block) is the light set and the later one the dark set.
+// Which set is which is read from the selectors: `:root` holds the light values above, and `@media (prefers-color-scheme: dark)` and
+// `:root[data-openui-theme=dark]` hold the dark ones. Not confirmed against a rendered page: how strong these layers look next to a browser is
+// unmeasured (charts re-review B-4: the gap may read up to 3x the reference), and whether they stay is Tarik's open shadow call (Task 4.2).
 // Each layer is `0 dy blur -2px`: the shape shrunk by 2 px, moved down by dy and blurred; the colour is black, here `Tokens::display`.
 
 namespace openui::render

@@ -56,9 +56,11 @@ namespace openui::gallery
         juce::String getLogText() const  { return log.getText(); }
 
         void resized() override;
+        void parentHierarchyChanged() override  { applyWindowGround(); }
 
     private:
         void cycleTheme();
+        void applyWindowGround();
         int getNumRows() override;
         void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
         void selectedRowsChanged (int lastRowSelected) override;

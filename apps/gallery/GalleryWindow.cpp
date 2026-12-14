@@ -175,7 +175,15 @@ namespace openui::gallery
                      : currentTheme == theme::Theme::dark  ? theme::Theme::highContrast : theme::Theme::light;
         themeButton.setButtonText (themeButtonText (currentTheme));
         panel->setTheme (currentTheme);   // no rebuild: the stream, the controls and their state carry on
+        applyWindowGround();
         addLog ("theme " + theme::folderName (currentTheme));
+    }
+
+    // The window behind the gallery shows while it resizes, so it takes the theme's ground (final review M-2).
+    void GalleryWindow::applyWindowGround()
+    {
+        if (auto* host = findParentComponentOfClass<juce::ResizableWindow>())
+            host->setBackgroundColour (theme::tokensFor (currentTheme).ground);
     }
 
     void GalleryWindow::showSwatches()

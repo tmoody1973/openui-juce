@@ -356,6 +356,11 @@ namespace openui::render
             if (rendered != nullptr && ! laidOut)
                 rendered->resized();
 
+            // Re-entry: the resized() above, or one further down, can call invalidatePreferredSize(), whose Panel handler can run
+            // layoutRoot() and so this function again before the loop below ends. That nested pass can add or remove children of
+            // `c` (setSlotChildren removes a child that is no longer listed; it never deletes one, RenderedComponent.h). The loop
+            // walks this copy, not the live list, so a change mid-loop cannot move it past the end or skip an entry, and every
+            // pointer in it stays valid because the reconciler, not the parent, owns the components.
             const auto children = c.getChildren();
 
             for (int i = 0; i < children.size(); ++i)

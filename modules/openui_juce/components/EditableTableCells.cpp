@@ -273,10 +273,6 @@ namespace openui::render
             std::function<void (juce::Component*)> onDown;
         };
         //======================================================================
-        /** The calendar of a `date-single` cell: the DatePicker's Calendar (cards/Calendar.h) in the overlay host's popover layer, anchored on the
-            cell's editor. A pick hands back the ISO date; Escape or a click outside calls `dismissed`. A member of the table: the callbacks check the
-            table is alive, and the table closes this in its destructor (the host is read from `services` at each use, R11 rule 5). */
-
         /** What the header row is built from: a change in it rebuilds the columns. */
         juce::String etSignature (const std::vector<EtColumn>& columns)
         {
@@ -303,6 +299,9 @@ namespace openui::render
             }
         }
 
+        /** The calendar of a `date-single` cell: the DatePicker's Calendar (cards/Calendar.h) in the overlay host's popover layer, anchored on the
+            cell's editor. A pick hands back the ISO date; Escape or a click outside calls `dismissed`. A member of the table: the callbacks check the
+            table is alive, and the table closes this in its destructor (the host is read from `services` at each use, R11 rule 5). */
         struct EtDatePopover
         {
             bool isOpen() const  { return content != nullptr; }

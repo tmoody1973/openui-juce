@@ -452,6 +452,61 @@ struct DatePickerTests : juce::UnitTest
             }
         }
 
+        beginTest ("noRuntimeRangeValueSurvivesReparse");   // an object literal is a fresh juce::var each re-parse: compare by content
+        {
+            FmHarness h;
+            auto registry = fmRegistry();
+            const auto* def = registry.find ("DatePicker", registry.librarySpec());
+            expect (def != nullptr, "registered");
+
+            if (def != nullptr)
+            {
+                auto field = def->create();
+                render::PanelServices services;
+                services.overlay = &h.panel.overlay();
+                render::RenderContext ctx;
+                ctx.services = &services;
+                const auto props = [] (const juce::String& from, const juce::String& to)
+                {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty ("name", "span");
+                    o->setProperty ("mode", "range");
+                    auto* v = new juce::DynamicObject();
+                    v->setProperty ("from", from);
+                    v->setProperty ("to", to);
+                    o->setProperty ("value", juce::var (v));
+                    return render::ComponentProps { juce::var (o), {} };
+                };
+
+                field->update (props ("2026-03-01", "2026-03-05"), ctx);
+                field->setSize (300, 36);
+                auto* view = dynamic_cast<DatePickerView*> (field.get());
+                view->openCalendar();
+                auto* cal = view->calendar();
+                expect (cal != nullptr, "opens");
+
+                if (cal != nullptr)
+                {
+                    cal->setFocusDay ({ 2026, 3, 1 });
+                    dpClickDay (*cal, { 2026, 3, 10 });   // the range was complete: a new one starts
+                    expectEquals (view->shownText(), juce::String ("Mar 10, 2026"));
+                    bool kept = true;
+
+                    for (int i = 0; i < 1000; ++i)
+                    {
+                        field->update (props ("2026-03-01", "2026-03-05"), ctx);   // a new object each time, same content
+                        kept = kept && view->shownText() == "Mar 10, 2026";
+                    }
+
+                    expect (kept, "an unchanged range literal never overwrites the pick");
+                    field->update (props ("2026-04-01", "2026-04-09"), ctx);
+                    expectEquals (view->shownText(), juce::String ("Apr 1, 2026 - Apr 9, 2026"), "a changed range literal is the program's new value");
+                }
+
+                view->closeCalendar();
+            }
+        }
+
         beginTest ("rightClickOnADayDoesNotPick");
         {
             Calendar cal (false);

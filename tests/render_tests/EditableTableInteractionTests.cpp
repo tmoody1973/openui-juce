@@ -385,6 +385,39 @@ struct EditableTableInteractionTests : juce::UnitTest
 
             juce::PopupMenu::dismissAllActiveMenus();
         }
+
+        // OPENS A DESKTOP WINDOW (real clicks through its peer). Guards the `datePopover.isOpen()` test in EtTable::clickedSomewhere:
+        // a click on the calendar's own blank space reaches the Desktop-wide mouse listener, which would otherwise leave the table.
+        beginTest ("dateCellCalendarClicks: a real click on the calendar's blank space keeps the edit and popover; one outside ends both");
+        {
+            juce::PopupMenu::dismissAllActiveMenus();
+            FmHarness h (true);
+            h.load (etRoster);
+            expect (etOnTop (h.window), "the window is the topmost one, so a click through its peer reaches its components");
+            auto* v = etView (h.at ("tbl"));
+            auto& host = h.panel.overlay();
+
+            if (v != nullptr)
+            {
+                v->clickCell (0, 2);
+                v->pressKey (juce::KeyPress (juce::KeyPress::returnKey));
+                auto* cal = host.popoverContent();
+                expect (cal != nullptr && v->isEditing(), "Enter opens the calendar on a date cell");
+
+                if (cal != nullptr)
+                {
+                    etPeerClick (h.window, h.window.getLocalPoint (cal, juce::Point<int> (3, 3)));
+                    expect (host.popoverContent() == cal && v->isEditing(), "a real click on the calendar's padding leaves the popover and the edit alone");
+                    etPeerClick (h.window, { 5, 5 });
+                    expect (! host.isPopoverShowing() && ! v->isEditing(), "a real click outside closes the popover and ends the edit");
+                    expectEquals (v->cellText (0, 2), juce::String ("2024-01-15"), "the cell keeps its date");
+                }
+            }
+            else
+            {
+                expect (false, "tbl is an EditableTable");
+            }
+        }
     }
 };
 

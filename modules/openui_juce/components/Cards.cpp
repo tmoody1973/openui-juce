@@ -279,7 +279,7 @@ namespace openui::render
         };
 
         //======================================================================
-        constexpr int cdSunkPad = 18, cdClearPad = 18, cdSunkRadius = 16;
+        constexpr int cdSunkPad = 18, cdClearPad = 18;
 
         class CdCard final : public LayoutStackComponent
         {
@@ -308,9 +308,9 @@ namespace openui::render
                 const auto area = getLocalBounds().toFloat().reduced (0.5f);
                 const auto& t = theme::themeOf (*this);
                 g.setColour (t.ground);   // the sunk fill
-                g.fillRoundedRectangle (area, (float) cdSunkRadius);
+                g.fillRoundedRectangle (area, t.radiusLarge);
                 g.setColour (t.border);
-                g.drawRoundedRectangle (area, (float) cdSunkRadius, 1.0f);
+                g.drawRoundedRectangle (area, t.radiusLarge, 1.0f);
             }
 
             void resized() override
@@ -344,7 +344,6 @@ namespace openui::render
         //======================================================================
         constexpr int cdTagHeights[]      = { 24, 32, 36 };
         constexpr int cdTagPadding[]      = { 6, 8, 12 };
-        constexpr float cdTagRadius[]     = { 6.0f, 6.0f, 8.0f };
         constexpr float cdTagTextPixels[] = { 12.0f, 14.0f, 14.0f };
         constexpr int cdTagIconPixels = 14, cdTagIconGap = 4, cdTagGap = 8;
         constexpr float cdOnImageFillAlpha = 0.4f;   // .openui-visual-card__tag .openui-tag { background-color: rgba(0, 0, 0, .4) }
@@ -398,7 +397,7 @@ namespace openui::render
             void paint (juce::Graphics& g) override
             {
                 g.setColour (fill());
-                g.fillRoundedRectangle (getLocalBounds().toFloat(), cdTagRadius[size]);
+                g.fillRoundedRectangle (getLocalBounds().toFloat(), (float) getHeight() * 0.5f);   // a pill: half the height is a shape, not a corner
                 auto area = getLocalBounds().reduced (cdTagPadding[size], 0);
 
                 if (icon != nullptr)
@@ -570,7 +569,6 @@ namespace openui::render
 
         //======================================================================
         constexpr int cdIconBox = 36, cdIconGlyph = 16, cdIconTextGap = 12, cdIconBoxDrop = 2;
-        constexpr float cdIconBoxRadius = 8.0f;
 
         CdKind cdIconKind (const juce::String& variant)
         {
@@ -607,7 +605,7 @@ namespace openui::render
             void paint (juce::Graphics& g) override
             {
                 g.setColour (cdTone (*this, kind).fill);
-                g.fillRoundedRectangle (getLocalBounds().toFloat(), cdIconBoxRadius);
+                g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::themeOf (*this).radiusSmall);   // an icon tile has a key's corner
 
                 if (icon != nullptr)
                     icon->drawWithin (g, getLocalBounds().withSizeKeepingCentre (cdIconGlyph, cdIconGlyph).toFloat(),

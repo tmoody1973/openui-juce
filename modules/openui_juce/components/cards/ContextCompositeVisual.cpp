@@ -17,7 +17,7 @@ namespace openui::render::cards
         constexpr int cvCtxInset = 12, cvCtxGap = 18, cvCtxTopMin = 24, cvCtxChevron = 16, cvCtxChevronGap = 8;
         constexpr int cvCompInset = 13, cvCompGap = 12, cvCompBodyGap = 12, cvCompFooterGap = 8;   // 12 px padding + 1 px border
         constexpr int cvVisMinHeight = 280, cvVisInset = 12, cvVisTopMin = 24, cvVisChevron = 16, cvVisPadX = 10, cvVisPadY = 8;
-        constexpr float cvBlurRadius = 2.0f, cvZoom = 1.04f, cvTagRadius = 6.0f;   // blur(2px); .openui-visual-card--clickable:hover::before; a size sm Tag's corner
+        constexpr float cvBlurRadius = 2.0f, cvZoom = 1.04f;   // blur(2px); .openui-visual-card--clickable:hover::before. radius-ok: a blur sigma
         constexpr int cvBlurMargin = 4;                                          // the blur reads this far past the area it is drawn in
         constexpr float cvCtxOverlayLight = 0.5f, cvCtxOverlayDark = 0.6f, cvCtxTitleOnImage = 0.6f, cvVisChipAlpha = 0.4f, cvVisGradTop = 0.12f, cvVisGradBottom = 0.56f;
 
@@ -257,7 +257,7 @@ namespace openui::render::cards
                 cvPaintCover (g, t, picture, shape, box, box, overlay, overlay);   // draws the picture only once it has decoded
 
                 if (auto* tag = firstTag(); tag != nullptr && imageShown())
-                    tagBlur.paint (g, tag->getBounds(), cvTagRadius, cvStamp (picture, t, 1.0f, overlay, overlay),
+                    tagBlur.paint (g, tag->getBounds(), (float) tag->getHeight() * 0.5f, cvStamp (picture, t, 1.0f, overlay, overlay),
                                    [&] (juce::Graphics& ig) { cvPaintCover (ig, t, picture, shape, box, box, overlay, overlay); });
             }
         }
@@ -308,7 +308,7 @@ namespace openui::render::cards
 
         CvBackdropBlur tagBlur;
         TextRun titleRun { textBodySm }, bodyRun { textBodyDefaultHeavy };
-        ImPicture picture { 0.0f, true, false };   // only its loading and its decoded image are used; the card paints it
+        ImPicture picture { nullptr, true, false };   // only its loading and its decoded image are used; the card paints it
         std::vector<juce::Component::SafePointer<juce::Component>> tagMounted;
         juce::var bodyVar, bgColor, bgSrc, bgAlt;
     };
@@ -536,7 +536,7 @@ namespace openui::render::cards
                 const auto stamp = cvStamp (picture, t, coverScale(), cvVisGradTop, cvVisGradBottom);
 
                 if (auto* tag = firstTag())
-                    tagBlur.paint (g, tag->getBounds(), cvTagRadius, stamp, cover);
+                    tagBlur.paint (g, tag->getBounds(), (float) tag->getHeight() * 0.5f, stamp, cover);
 
                 if (chevronShown())
                     chipBlur.paint (g, chipBox(), t.radiusLarge, stamp, cover);
@@ -581,7 +581,7 @@ namespace openui::render::cards
             return body == nullptr ? 0 : body->getPreferredHeight (std::max (0, width - 2 * cvVisInset - 2 * cvVisPadX)) + 2 * cvVisPadY;
         }
 
-        ImPicture picture { 0.0f, true, false };
+        ImPicture picture { nullptr, true, false };
         CvBackdropBlur tagBlur, chipBlur;
         std::vector<juce::Component::SafePointer<juce::Component>> tagMounted, bodyMounted;
         juce::var tagText, bodyValue, bodySubtext, bgSrc, bgAlt;

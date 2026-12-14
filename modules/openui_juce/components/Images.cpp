@@ -22,7 +22,7 @@ namespace openui::render
 {
     namespace
     {
-        constexpr int imRadius = 8, imBlockRadius = 16, imBlockInnerRadius = 12, imBlockHeight = 240, imBlockPadY = 16,
+        constexpr int imBlockHeight = 240, imBlockPadY = 16,
                       imBlockPadX = 20, imBlockBorder = 4, imGap = 8, imGalleryMax = 376, imMaxTiles = 5, imTextGap = 12,
                       imThumb = 40, imBanner = 180, imPreviewWidth = 720, imPreviewHeight = 640, imPad = 12, imPager = 28;
         constexpr float imBackdropAlpha = 0.2f;
@@ -33,7 +33,8 @@ namespace openui::render
         public:
             enum class State { none, loading, shown, failed };
 
-            ImPicture (float cornerRadius, bool cover, bool outlined)  : radius (cornerRadius), fill (cover), border (outlined)
+            /** `cornerToken`: the theme radius the corner reads in paint, or nullptr for a square picture. */
+            ImPicture (float theme::Tokens::* cornerToken, bool cover, bool outlined)  : corner (cornerToken), fill (cover), border (outlined)
             {
                 setInterceptsMouseClicks (false, false);
             }
@@ -81,7 +82,7 @@ namespace openui::render
             {
                 const auto box = getLocalBounds().toFloat();
                 juce::Path shape;
-                shape.addRoundedRectangle (box, radius);
+                shape.addRoundedRectangle (box, corner != nullptr ? theme::themeOf (*this).*corner : 0.0f);
 
                 if (now == State::shown)
                 {
@@ -123,7 +124,7 @@ namespace openui::render
                     onStateChanged();
             }
 
-            float radius;
+            float theme::Tokens::* corner;   // a member of the look's tokens, read in paint; nullptr: square
             bool fill, border;
             juce::String current;
             juce::Image image;
@@ -165,7 +166,7 @@ namespace openui::render
             std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override  { return imImageHandler (*this); }
 
         private:
-            ImPicture picture { (float) imRadius, true, true };
+            ImPicture picture { &theme::Tokens::radiusMedium, true, true };
         };
 
         //======================================================================
@@ -214,7 +215,7 @@ namespace openui::render
 
                 const auto box = getLocalBounds().toFloat();
                 juce::Path outer;
-                outer.addRoundedRectangle (box, (float) imBlockRadius);
+                outer.addRoundedRectangle (box, theme::themeOf (*this).radiusLarge);   // the block is a card
                 g.setColour (theme::themeOf (*this).ground);   // the sunk fill
                 g.fillPath (outer);
 
@@ -239,7 +240,7 @@ namespace openui::render
                 const auto w = std::min (area.getWidth(), area.getHeight() * aspect);
                 const auto frame = juce::Rectangle<float> (w, area.getHeight()).withCentre (area.getCentre());
                 juce::Path inner;
-                inner.addRoundedRectangle (frame, (float) imBlockInnerRadius);
+                inner.addRoundedRectangle (frame, theme::themeOf (*this).radiusMedium);   // the picture in it is a display
 
                 {
                     juce::Graphics::ScopedSaveState keep (g);
@@ -257,7 +258,7 @@ namespace openui::render
         private:
             bool failed() const  { return picture.state() == ImPicture::State::failed; }
 
-            ImPicture picture { 0.0f, true, false };
+            ImPicture picture { nullptr, true, false };
             bool hasSrc = false;
         };
 
@@ -328,7 +329,7 @@ namespace openui::render
                 return h;
             }
 
-            ImPicture picture { (float) imRadius, true, false };
+            ImPicture picture { &theme::Tokens::radiusMedium, true, false };
             int box = imThumb;
             bool vertical = false;
         };
@@ -369,7 +370,7 @@ namespace openui::render
             bool showsImage() const override               { return picture.state() == ImPicture::State::shown; }
 
         private:
-            ImPicture picture { (float) imRadius, true, false };
+            ImPicture picture { &theme::Tokens::radiusMedium, true, false };
         };
 
         //======================================================================
@@ -392,17 +393,17 @@ namespace openui::render
                 if (isOver())
                 {
                     g.setColour (theme::themeOf (*this).ink.withAlpha (0.08f));   // darkens on a light ground, lightens on a dark one
-                    g.fillRoundedRectangle (getLocalBounds().toFloat(), (float) imRadius);
+                    g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::themeOf (*this).radiusMedium);
                 }
 
                 if (hasKeyboardFocus (false))
                 {
                     g.setColour (findColour (juce::Label::textColourId));
-                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), (float) imRadius, 1.5f);
+                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), theme::themeOf (*this).radiusMedium, 1.5f);
                 }
             }
 
-            ImPicture picture { (float) imRadius, true, false };
+            ImPicture picture { &theme::Tokens::radiusMedium, true, false };
         };
 
         /** The gallery's preview: the card the overlay shows. */
@@ -456,9 +457,9 @@ namespace openui::render
             {
                 const auto box = getLocalBounds().toFloat();
                 g.setColour (findColour (juce::ResizableWindow::backgroundColourId));
-                g.fillRoundedRectangle (box, 12.0f);
+                g.fillRoundedRectangle (box, theme::themeOf (*this).radiusLarge);   // the preview is a card over the page
                 g.setColour (buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), findColour (juce::Label::textColourId)));
-                g.drawRoundedRectangle (box.reduced (0.5f), 12.0f, 1.0f);
+                g.drawRoundedRectangle (box.reduced (0.5f), theme::themeOf (*this).radiusLarge, 1.0f);
             }
 
             bool keyPressed (const juce::KeyPress& key) override
@@ -482,7 +483,7 @@ namespace openui::render
             TextRun heading { textBodyDefaultHeavy };
             TextRun counter { textBodySm };
             MoCloseButton close;
-            ImPicture picture { (float) imRadius, false, false };
+            ImPicture picture { &theme::Tokens::radiusMedium, false, false };
             TblPagerButton previous { "Previous image", false }, next { "Next image", true };
         };
 

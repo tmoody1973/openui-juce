@@ -94,7 +94,7 @@ namespace openui::render::charts
         if (markIsPlain (series))
         {
             g.setColour (seriesColour (series).withMultipliedAlpha (alpha));   // DefaultLegend: 10 x 10, radius 2
-            g.fillRoundedRectangle (juce::Rectangle<float> (frameSwatch, frameSwatch).withCentre (c), 2.0f);
+            g.fillRoundedRectangle (juce::Rectangle<float> (frameSwatch, frameSwatch).withCentre (c), theme::themeOf (*this).radiusSmall);
             return;
         }
 

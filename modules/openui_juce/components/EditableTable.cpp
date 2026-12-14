@@ -275,7 +275,7 @@ namespace openui::render
                     return;
 
                 g.setColour (findColour (juce::Label::textColourId).withAlpha (tblBorderAlpha));
-                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), tblRadius, 1.0f);
+                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), theme::themeOf (*this).radiusMedium, 1.0f);   // a display's corner, as Table
             }
 
             void resized() override

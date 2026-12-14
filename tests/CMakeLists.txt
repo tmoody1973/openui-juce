@@ -16,6 +16,10 @@ add_test(NAME lang_gui_free
 add_test(NAME theme_colour_literals
     COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/cmake/CheckNoColourLiterals.cmake")
 
+# ...and corners from the theme radius tokens, never from literals (Theme.h: 2, 3 and 4 px in every theme; MOO-952).
+add_test(NAME theme_corner_literals
+    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/cmake/CheckNoCornerLiterals.cmake")
+
 set(fixture_support_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/fixture_runner/Compare.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/fixture_runner/FixtureCase.cpp")

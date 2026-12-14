@@ -31,7 +31,7 @@ namespace openui::render
 {
     namespace
     {
-        constexpr int moPad = 12, moGap = 12, moClose = 28, moTitleGap = 8, moRadius = 12;
+        constexpr int moPad = 12, moGap = 12, moClose = 28, moTitleGap = 8;
         constexpr float moMaxWidth = 0.9f, moMaxHeight = 0.85f;
 
         int moWidthFor (const juce::String& size)
@@ -111,9 +111,9 @@ namespace openui::render
             {
                 const auto box = getLocalBounds().toFloat();
                 g.setColour (findColour (juce::ResizableWindow::backgroundColourId));   // the Panel's ground: its text colours suit it
-                g.fillRoundedRectangle (box, (float) moRadius);
+                g.fillRoundedRectangle (box, theme::themeOf (*this).radiusLarge);   // a card's corner
                 g.setColour (buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), findColour (juce::Label::textColourId)));
-                g.drawRoundedRectangle (box.reduced (0.5f), (float) moRadius, 1.0f);
+                g.drawRoundedRectangle (box.reduced (0.5f), theme::themeOf (*this).radiusLarge, 1.0f);
             }
 
             std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override

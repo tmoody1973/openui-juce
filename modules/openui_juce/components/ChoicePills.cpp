@@ -260,26 +260,28 @@ namespace openui::render
                 if (card)
                 {
                     g.setColour (on ? findColour (juce::TextEditor::backgroundColourId) : juce::Colours::transparentBlack);
-                    g.fillRoundedRectangle (r, 14.0f);
+                    g.fillRoundedRectangle (r, theme::themeOf (*this).radiusLarge);   // an option card has a card's corner
                     g.setColour ((on ? accent : over && isEnabled() ? line.brighter() : line));
 
                     if (on)   // a chosen card has a 2 px border, not only another colour: selection is a shape in every theme
-                        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 14.0f, 2.0f);
+                        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), theme::themeOf (*this).radiusLarge, 2.0f);
                     else
-                        g.drawRoundedRectangle (r, 14.0f, 1.0f);
+                        g.drawRoundedRectangle (r, theme::themeOf (*this).radiusLarge, 1.0f);
 
                     paintCard (g, ink);
                     return;
                 }
 
+                // A chip is a pill: half its height is a shape, not a corner (JUCE caps a corner at half the side).
+                const auto pill = (float) getHeight() * 0.5f;
                 g.setColour (on ? accent.withAlpha (0.25f) : juce::Colours::transparentBlack);
-                g.fillRoundedRectangle (r, 8.0f);
+                g.fillRoundedRectangle (r, pill);
                 g.setColour (on ? accent : line);
 
                 if (on)   // a chosen chip has a 2 px border, as a chosen card does: selection is a shape in every theme
-                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 8.0f, 2.0f);
+                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), pill, 2.0f);
                 else
-                    g.drawRoundedRectangle (r, 8.0f, 1.0f);
+                    g.drawRoundedRectangle (r, pill, 1.0f);
                 int x = 1 + choiceChipPadX;
 
                 if (hasIcon())
@@ -312,7 +314,7 @@ namespace openui::render
                 const auto pad = (float) (1 + choiceCardPad);
                 const juce::Rectangle<float> tile (pad, pad, (float) choiceCardTile, (float) choiceCardTile);
                 g.setColour (findColour (juce::TextEditor::backgroundColourId));
-                g.fillRoundedRectangle (tile, 6.0f);   // radius-s
+                g.fillRoundedRectangle (tile, theme::themeOf (*this).radiusSmall);   // an icon tile has a key's corner
                 drawIcon (g, ink, tile.withSizeKeepingCentre ((float) choiceChipIcon, (float) choiceChipIcon));
             }
 

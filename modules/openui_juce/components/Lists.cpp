@@ -152,7 +152,7 @@ namespace openui::render
 
         //======================================================================
         constexpr int lsBigIndicator[] = { 40, 36 }, lsPlainIndicator[] = { 24, 20 };   // [small]
-        constexpr float lsBigRadius = 8.0f, lsPlainRadius = 6.0f, lsHoverScale = 1.1f;
+        constexpr float lsHoverScale = 1.1f;
         constexpr int lsListItemGap[] = { 12, 8 }, lsChevron = 16, lsActionGap = 8, lsClickablePad = 12;
 
         class LsListItem final : public TextBlock, public LsRow, public RowMarker
@@ -207,7 +207,7 @@ namespace openui::render
 
                 const auto& t = theme::themeOf (*this);   // the sunk indicator: `ground`, and `functionKey` (a step darker) under the pointer
                 g.setColour (lit ? t.functionKey : t.ground);
-                g.fillRoundedRectangle (box, place.hasSubtitle ? lsBigRadius : lsPlainRadius);
+                g.fillRoundedRectangle (box, t.radiusSmall);   // the marker is a small tile: a key's corner at both sizes
 
                 if (! place.imageVariant)
                 {

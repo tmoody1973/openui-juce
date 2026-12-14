@@ -22,12 +22,12 @@ namespace openui::render
         struct ButtonSizeSpec
         {
             int height, padX, iconSide;
-            float radius, fontPixels;
+            float fontPixels;   // no corner here: a square Button takes the theme's radiusSmall in paint (Theme.h, Ruling 1)
         };
 
         // The table above, in code. Index: extra-small, small, medium, large.
-        constexpr ButtonSizeSpec buttonSizes[] = { { 28, 8, 14, 6.0f, 14.0f }, { 32, 10, 16, 7.0f, 14.0f },
-                                                   { 36, 10, 16, 8.0f, 16.0f }, { 40, 12, 16, 10.0f, 16.0f } };
+        constexpr ButtonSizeSpec buttonSizes[] = { { 28, 8, 14, 14.0f }, { 32, 10, 16, 14.0f },
+                                                   { 36, 10, 16, 16.0f }, { 40, 12, 16, 16.0f } };
         constexpr int buttonMediumIndex = 2;
         constexpr int buttonGap = 12;      // space-m
         constexpr int iconPixels = 14;     // IconWrapper
@@ -198,7 +198,9 @@ namespace openui::render
                 const auto [fill, border, text] = colours (over, down);
                 const auto size = buttonSizes[look.sizeIndex];
                 const auto bounds = getLocalBounds().toFloat();
-                const auto radius = look.circle ? bounds.getHeight() * 0.5f : size.radius;
+                const auto& tokens = theme::themeOf (*this);
+                // A circle's half height is a shape, not a corner; a square Button has the theme's key and button corner.
+                const auto radius = look.circle ? bounds.getHeight() * 0.5f : tokens.radiusSmall;
 
                 const auto alpha = enabled ? 1.0f : 0.5f;
 
@@ -236,7 +238,6 @@ namespace openui::render
 
                 if (hasKeyboardFocus (false))   // a ring in the theme's focus colour, the same 2 px in every theme (decision 008)
                 {
-                    const auto& tokens = theme::themeOf (*this);
                     g.setColour (tokens.focus);
                     g.drawRoundedRectangle (bounds.reduced (tokens.focusWidth * 0.5f), std::max (0.0f, radius - tokens.focusWidth * 0.5f), tokens.focusWidth);
                 }

@@ -54,7 +54,6 @@ namespace openui::render
 
         constexpr int tblHeaderHeight = 45, tblRowHeight = 45, tblCellPad = 12, tblMinColumn = 96;
         constexpr int tblPagerGap = 8, tblPagerHeight = 32, tblPagerButton = 28;
-        constexpr float tblRadius = 8.0f;
         constexpr float tblStripeAlpha = 0.08f, tblBorderAlpha = 0.15f;   // of the text colour, so a dark or a light look both read
 
         //======================================================================
@@ -364,7 +363,7 @@ namespace openui::render
                     return;
 
                 g.setColour (findColour (juce::Label::textColourId).withAlpha (tblBorderAlpha));
-                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), tblRadius, 1.0f);
+                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), theme::themeOf (*this).radiusMedium, 1.0f);   // a display's corner
             }
 
             void resized() override

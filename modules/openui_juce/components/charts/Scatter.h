@@ -11,10 +11,10 @@ namespace openui::render::charts
     class ScatterChart final : public ChartFrame
     {
     public:
-        static constexpr float dotRadius = 4.0f;        // ScatterChart.tsx default dotRadius
+        static constexpr float dotRadius = 4.0f;        // ScatterChart.tsx default dotRadius. radius-ok: a dot's size, not a corner
         static constexpr float hoverScale = 1.5f;       // ScatterDots.tsx:20 hovered dot radius x 1.5
         static constexpr float dimmedOpacity = 0.3f;    // ScatterDots.tsx: other datasets while a dot is hovered
-        static constexpr float snapRadius = 30.0f;      // useScatterChartOrchestrator.ts:16 SNAP_RADIUS
+        static constexpr float snapRadius = 30.0f;      // useScatterChartOrchestrator.ts:16 SNAP_RADIUS. radius-ok: a hit distance, not a corner
         static constexpr float xAxisHeight = 28.0f;     // useScatterChartOrchestrator.ts:17 X_AXIS_HEIGHT
         static constexpr float ringWidth = 1.5f;        // charts.css .openui-scatter-chart-dot stroke-width
         static constexpr int minTickSpacing = 60;       // NumericXAxis.tsx and VerticalGrid.tsx MIN_TICK_SPACING

@@ -124,7 +124,7 @@ namespace openui::render::charts
         static constexpr float maxShare = 0.45f;       // RadialChart.tsx:86, of the chart size
         static constexpr float minShare = 0.25f;       // RadialChart.tsx:87, of the max radius
         static constexpr float barGap = 2.0f;          // BAR_GAP, RadialChart.tsx:19
-        static constexpr float cornerRadius = 10.0f;   // RadialChart.tsx:51
+        static constexpr float cornerRadius = 10.0f;   // RadialChart.tsx:51. radius-ok: a radial bar's rounded end, a data mark
         static constexpr float dimmedOpacity = 0.4f;
 
         RadialChart();
@@ -226,8 +226,8 @@ namespace openui::render::charts
         static constexpr float minBudget = 12.0f;      // MIN_RADAR_LABEL_BUDGET: a label with less room is not drawn
         static constexpr float edgeMargin = 4.0f;      // EDGE_MARGIN
         static constexpr float strokeWidth = 2.0f;
-        static constexpr float dotRadius = 4.0f;       // dotRadius default: a lone present vertex
-        static constexpr float activeDotRadius = 4.0f, activeDotInnerRadius = 2.0f;
+        static constexpr float dotRadius = 4.0f;       // dotRadius default: a lone present vertex. radius-ok: a dot's size, not a corner
+        static constexpr float activeDotRadius = 4.0f, activeDotInnerRadius = 2.0f;   // radius-ok: dot sizes, not corners
         static constexpr float activeDotStroke = 1.0f; // .openui-radar-chart-active-dot-outer stroke-width
         static constexpr float dotStroke = 1.5f;       // .openui-radar-chart-dot stroke-width
 

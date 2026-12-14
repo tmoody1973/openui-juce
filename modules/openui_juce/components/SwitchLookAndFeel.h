@@ -87,7 +87,7 @@ namespace openui::render
                 ++switchDraws;
                 const juce::Rectangle<float> track (0.0f, (float) choiceBoxTop, (float) choiceSwitchWidth, (float) choiceBoxSize);
                 g.setColour ((on ? tick : off).withMultipliedAlpha (enabled ? 1.0f : 0.5f));
-                g.fillRoundedRectangle (track, track.getHeight() * 0.5f);
+                g.fillRoundedRectangle (track, track.getHeight() * 0.5f);   // a pill: half the height is a shape, not a corner
                 g.setColour (button.findColour (juce::ToggleButton::textColourId).withAlpha (0.4f));
                 g.drawRoundedRectangle (track.reduced (0.5f), track.getHeight() * 0.5f, 1.0f);
                 const auto thumbX = 3.0f + (on ? (float) choiceSwitchTravel : 0.0f);   // border 1 + padding 2

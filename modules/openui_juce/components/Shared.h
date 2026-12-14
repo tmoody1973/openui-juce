@@ -432,7 +432,7 @@ namespace openui::render
                 if (over || down)
                 {
                     g.setColour (buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), ink));
-                    g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
+                    g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::themeOf (*this).radiusSmall);   // a button's corner
                 }
 
                 juce::Path cross;
@@ -444,7 +444,7 @@ namespace openui::render
                 g.strokePath (cross, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
                 if (hasKeyboardFocus (false))
-                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), 6.0f, 1.5f);
+                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), theme::themeOf (*this).radiusSmall, 1.5f);
             }
         };
 

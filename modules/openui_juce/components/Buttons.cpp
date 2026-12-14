@@ -35,6 +35,8 @@
 //   extra-small 28, small 32, medium 36, large 40; icon 14, 16, 16, 16 px.
 //   shape square: radius extra-small 6, small 7, medium 8, large 10 (radius-s, radius-s+1, radius-m, radius-l);
 //   shape circle: radius-full. Defaults: variant secondary, size medium, shape square. No `type` prop.
+//   Corners: the reference radii above are not drawn. A square Button takes the theme's radiusSmall (2 px in every
+//   theme, Theme.h and Ruling 1); a circle stays half its height, which is a shape, not a corner.
 //
 // ICON: 14 px (IconWrapper). The reference falls back to a `category` icon for an unknown name; design 6.11
 // says an unknown name renders no icon, and that is what is built: no icon, no size, no error. `category` is ignored.

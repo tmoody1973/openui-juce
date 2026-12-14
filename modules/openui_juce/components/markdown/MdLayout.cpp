@@ -194,7 +194,6 @@ namespace openui::render::markdown
                             chip.kind = Item::chip;
                             chip.colour = base.colour.withAlpha (0.08f);
                             chip.colour2 = base.colour.withAlpha (0.25f);
-                            chip.corner = 4.0f;
                             chip.r = { x0, baseline - line.ascent + 1.0f, x1 - x0, line.ascent + line.descent - 2.0f };
                             chips.push_back (std::move (chip));
                         }
@@ -349,7 +348,7 @@ namespace openui::render::markdown
                     box.r = { 0.0f, (float) y + (lineBox - boxSize) * 0.5f, (float) boxSize, (float) boxSize };
                     box.colour = item.checked ? c.t.primary : c.secondaryInk;
                     box.colour2 = c.t.onPrimary;
-                    box.corner = 2.0f;
+                    box.corner = c.t.radiusSmall;   // a checkbox is a key
                     out.items.push_back (std::move (box));
                 }
                 else
@@ -703,10 +702,10 @@ namespace openui::render::markdown
                     case layoutimpl::Item::fill:
                         if (item.corner > 0.0f) g.fillRoundedRectangle (item.r, item.corner); else g.fillRect (item.r);
                         break;
-                    case layoutimpl::Item::chip:
-                        g.fillRoundedRectangle (item.r, item.corner);
+                    case layoutimpl::Item::chip:   // inline code: a display's corner, read here so it follows the look
+                        g.fillRoundedRectangle (item.r, tokens->radiusMedium);
                         g.setColour (item.colour2);
-                        g.drawRoundedRectangle (item.r.reduced (0.5f), item.corner, 1.0f);
+                        g.drawRoundedRectangle (item.r.reduced (0.5f), tokens->radiusMedium, 1.0f);
                         break;
                     case layoutimpl::Item::box:  g.drawRoundedRectangle (item.r.reduced (0.75f), item.corner, 1.5f); break;
                     case layoutimpl::Item::tick:

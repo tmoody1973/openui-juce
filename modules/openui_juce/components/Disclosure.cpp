@@ -156,7 +156,7 @@ namespace openui::render
                     g.fillRect (juce::Rectangle<float> (0.0f, (float) getHeight() - dcIndicator, (float) getWidth(), dcIndicator));
 
                 if (hasKeyboardFocus (false))
-                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f, 2.0f), 4.0f, 1.5f);
+                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f, 2.0f), theme::themeOf (*this).radiusSmall, 1.5f);   // a tab is a key
             }
 
             bool keyPressed (const juce::KeyPress& key) override
@@ -436,7 +436,7 @@ namespace openui::render
                 g.strokePath (chevron, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
                 if (hasKeyboardFocus (false))
-                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), 4.0f, 1.5f);
+                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), theme::themeOf (*this).radiusSmall, 1.5f);   // a header is a key
             }
 
             bool keyPressed (const juce::KeyPress& key) override

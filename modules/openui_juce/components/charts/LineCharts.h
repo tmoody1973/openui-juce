@@ -15,9 +15,9 @@ namespace openui::render::charts
     {
     public:
         static constexpr float strokeWidth = 2.0f;   // LineSeries.tsx, the area's edge line too
-        static constexpr float dotRadius = 3.0f;     // dotRadius default, and a lone point's dot
-        static constexpr float activeDotRadius = 4.0f;        // the outer disc
-        static constexpr float activeDotInnerRadius = 2.0f;   // and the series-coloured dot in it
+        static constexpr float dotRadius = 3.0f;     // dotRadius default, and a lone point's dot. radius-ok: a dot's size, not a corner
+        static constexpr float activeDotRadius = 4.0f;        // the outer disc. radius-ok: a dot's size, not a corner
+        static constexpr float activeDotInnerRadius = 2.0f;   // and the series-coloured dot in it. radius-ok: a dot's size, not a corner
 
         bool isStackedArea() const noexcept  { return area; }   // AreaChart.tsx:57, always stacked
         Curve curve() const noexcept         { return curveKind; }

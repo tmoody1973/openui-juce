@@ -22,7 +22,7 @@ namespace openui::render::charts
     {
     public:
         static constexpr float maxBarWidth = 16.0f;        // DEFAULT_MAX_BAR_WIDTH
-        static constexpr float barRadius = 4.0f;           // BAR_RADIUS
+        static constexpr float barRadius = 4.0f;           // BAR_RADIUS. radius-ok: a data mark's rounded end, not a control corner
         static constexpr float lineInset = 6.0f;           // LINE_PADDING
         static constexpr float lineMinLength = 8.0f;       // MIN_LINE_DIMENSION
         static constexpr float lineMinThickness = 3.0f;    // a vertical bar needs this width for its line

@@ -337,8 +337,8 @@ private:
         beginTest ("areaGap: a lone natural point is a dot with no band; a lone step point is a half-slot band each side with no dot (AreaSeries.tsx:47-56)");
         {
             const auto lone = lnBuild<AreaChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ lnNull(), 4, lnNull() })) }), "natural"), 500);
-            expect (lone->areaFills (0).empty() || lone->clipRuns (0).empty(), "a lone point has no area");
-            expect (lone->clipRuns (0).empty());
+            expect (lone->areaFills (0).empty(), "a lone point has no band to fill (fillsIn returns none without a run)");
+            expect (lone->clipRuns (0).empty(), "and no run to clip to");
             expect (lone->lonePointRows (0) == std::vector<int> { 1 });
 
             const auto step = lnBuild<AreaChart> (lnProps (lnLabels (3), ccList ({ ccSeries ("A", ccList ({ lnNull(), 4, lnNull() })) }), "step"), 500);
@@ -545,6 +545,35 @@ private:
             const auto control = strength (1, false);
             expect (control < 8.0, "beside the point the probes are bare ground");
             expect (strength (1, true) > control + 40.0, "and on the point the marker shows above or below the stroke");
+
+            // Series 0 wears its own mark (frameMarkerPath): probe where that shape's arms are, which the stroke does not reach
+            const auto armStrength = [&] (bool atPoint)
+            {
+                const auto img = ccPaint (*chart);
+                const auto pts = chart->pointsFor (0);
+                const auto x = (int) std::lround (atPoint ? pts[1].x : (pts[0].x + pts[1].x) / 2.0);
+                const auto y = (int) std::lround (pts[1].y);
+                const auto ground = theme::themeOf (*chart).panel;
+                std::vector<juce::Point<int>> probes;
+
+                switch (chart->seriesMark (0).marker)
+                {
+                    case theme::MarkerShape::cross:  probes = { { x - 2, y - 2 }, { x + 2, y - 2 }, { x - 2, y + 2 }, { x + 2, y + 2 } }; break;
+                    case theme::MarkerShape::plus:   probes = { { x, y - 3 }, { x, y + 3 } }; break;
+                    default:                         probes = { { x, y - 3 }, { x, y + 2 } }; break;
+                }
+
+                double best = 0.0;
+
+                for (auto q : probes)
+                    best = std::max (best, lnStrength (img, { q.x, q.y, 1, 1 }, ground));
+
+                return best;
+            };
+
+            const auto armControl = armStrength (false);
+            expect (armControl < 8.0, "beside series 0's point the arm probes are bare ground");
+            expect (armStrength (true) > armControl + 20.0, "and on it the arm of series 0's own mark shows");
 
             chart->setLookAndFeel (nullptr);
         }

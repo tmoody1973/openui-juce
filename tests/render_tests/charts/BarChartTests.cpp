@@ -336,6 +336,11 @@ private:
             chart->toggleSeries (1);
             expect (chart->rows().maxScroll < tall, "less content to scroll");
             expectEquals (chart->scrollOffset(), chart->rows().maxScroll, "the offset follows the new limit");
+
+            chart->toggleSeries (1);   // showing it again: the stored offset is clamped on read, so the position is valid, never past the end
+            expectEquals (chart->rows().maxScroll, tall, "the content is as tall as before");
+            expect (chart->scrollOffset() >= 0.0f && chart->scrollOffset() <= chart->rows().maxScroll, "the offset is inside the content");
+            expectEquals (chart->scrollOffset(), tall, "and it is the end it was scrolled to");
         }
 
         beginTest ("horizontalBar: negatives run left of the zero line, label above, every geometry finite at 12 rows");

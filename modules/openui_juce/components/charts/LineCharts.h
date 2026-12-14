@@ -30,7 +30,8 @@ namespace openui::render::charts
         juce::Path edgePath (int series) const;
         /** The categories whose point has no defined neighbour: drawn as a dot. */
         std::vector<int> lonePointRows (int series) const;
-        /** The filled regions of an area series, one per run of two or more present values; empty for a line. */
+        /** An area series' fill: one path, the whole stacked band through every row (a missing value adds 0), which paint clips to
+            clipRuns. Empty for a line, and for an area with no run to draw. */
         std::vector<juce::Path> areaFills (int series) const;
         /** An area series' clip: the x ranges where it is drawn (AreaSeries.tsx:35-61). Natural and linear clip to each run of
             two or more present values; step extends each run to the midpoints between neighbours, so a lone point is a
@@ -57,7 +58,7 @@ namespace openui::render::charts
         };
 
         std::vector<int> visibleSeries() const;
-        std::vector<int> loneRowsOf (int series, const std::vector<juce::Point<double>>& points) const;
+        std::vector<int> loneRowsOf (const std::vector<juce::Point<double>>& points) const;
         std::vector<std::pair<float, float>> runsIn (int series, juce::Rectangle<float> plot) const;
         juce::Path unbrokenEdge (int series, juce::Rectangle<float> plot) const;
         void drawActiveDot (juce::Graphics&, juce::Point<float> centre, int series) const;

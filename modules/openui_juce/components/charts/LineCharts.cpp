@@ -148,7 +148,7 @@ namespace openui::render::charts
         return area ? unbrokenEdge (series, plot) : (pointsIn (series, plot).empty() ? juce::Path() : linePath (pointsIn (series, plot), curveKind));
     }
 
-    std::vector<int> LineAreaFrame::loneRowsOf (int series, const std::vector<juce::Point<double>>& points) const
+    std::vector<int> LineAreaFrame::loneRowsOf (const std::vector<juce::Point<double>>& points) const
     {
         std::vector<int> out;
 
@@ -161,11 +161,10 @@ namespace openui::render::charts
             if (defined (i) && ! defined (i - 1) && ! defined (i + 1))
                 out.push_back (i);
 
-        juce::ignoreUnused (series);
         return out;
     }
 
-    std::vector<int> LineAreaFrame::lonePointRows (int series) const  { return loneRowsOf (series, pointsFor (series)); }
+    std::vector<int> LineAreaFrame::lonePointRows (int series) const  { return loneRowsOf (pointsFor (series)); }
 
     /** An area's edge: the running total of every row through the chart's curve, a missing value adding 0, so the line dips to
         the total below at a gap. It is clipped to the runs when painted (AreaSeries.tsx:85-105, 227-233). */
@@ -336,7 +335,7 @@ namespace openui::render::charts
                 strokeSeries (g, edge, s, strokeWidth);
             }
 
-            const auto lone = loneRowsOf (s, points);
+            const auto lone = loneRowsOf (points);
 
             for (int r = 0; r < (int) points.size(); ++r)
             {

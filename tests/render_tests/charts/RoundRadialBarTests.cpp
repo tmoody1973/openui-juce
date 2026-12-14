@@ -220,7 +220,8 @@ private:
             const auto at = [&] (float x, float y) { return img.getPixelAt ((int) x, (int) y); };
 
             expect (rcDistance (at (2.0f, s0.getCentreY()), k.ground) <= 6.0, "the 4 px padding is the track (--openui-background)");
-            expect (rcDistance (at (s0.getRight() + 1.0f, s0.getCentreY()), k.ground) <= 24.0,"so is the 2 px gap, less the faint shadow each segment casts into it (segmentedBar.css .openui-segmented-bar-segment, --openui-shadow-s)");
+            logMessage ("single bar gap distance from the ground (light): " + juce::String (rcDistance (at (s0.getRight() + 1.0f, s0.getCentreY()), k.ground)));
+            expect (rcDistance (at (s0.getRight() + 1.0f, s0.getCentreY()), k.ground) <= 12.0, "so is the 2 px gap, less the faint shadow each segment casts into it (segmentedBar.css .openui-segmented-bar-segment, --openui-shadow-s)");
             expect (rcDistance (at (s0.getCentreX(), 1.0f), k.ground) <= 6.0, "and the strip above the segments");
             expect (rcDistance (at (0.0f, 0.0f), k.ground) > 6.0, "the track's own corner is rounded off (radius-s)");
             expect (rcDistance (at (s0.getX() + 0.5f, s0.getY() + 0.5f), chart->seriesColour (0)) > 12.0, "the first segment's outer corner is rounded (radius-xs)");

@@ -102,19 +102,8 @@ namespace openui::render::charts
         line.startNewSubPath (area.getX(), c.y);
         line.lineTo (area.getX() + frameMarkedSwatch, c.y);
 
-        // The marker is drawn over its own line: both at alpha squares the marker's contrast. A faded marked swatch (high contrast
-        // only draws one) is a hidden entry, so a layer here is rare and keeps the contrast at alpha (N-1).
-        const bool layered = alpha < 1.0f;
-
-        if (layered)
-            g.beginTransparencyLayer (alpha);
-
-        const auto drawAlpha = layered ? 1.0f : alpha;
-        strokeSeries (g, line, series, 2.0f, drawAlpha);
-        drawMarker (g, { area.getX() + frameMarkedSwatch / 2.0f, c.y }, series, 3.5f, 1.0f, drawAlpha);
-
-        if (layered)
-            g.endTransparencyLayer();
+        strokeSeries (g, line, series, 2.0f, alpha);
+        drawMarker (g, { area.getX() + frameMarkedSwatch / 2.0f, c.y }, series, 3.5f, 1.0f, alpha);
     }
 
     void ChartFrame::paintLegend (juce::Graphics& g, const Layout& l)
@@ -134,6 +123,18 @@ namespace openui::render::charts
             g.fillRect (0.0f, l.legend.getY() - frameLegendGap - frameSeparatorHeight, l.legend.getWidth(), frameSeparatorHeight);
         }
 
+        // A faded marked swatch (high contrast only) is the marker drawn over its own line: both at alpha keep alpha squared of the
+        // marker's contrast. All of them share one layer, opened after the loop, so the cost is one image per paint however many
+        // entries are hidden (N-1, B-1).
+        std::vector<std::pair<int, juce::Rectangle<float>>> fadedMarked;
+        const auto paintLegendSwatch = [&] (juce::Rectangle<float> area, int series, float alpha)
+        {
+            if (alpha < 1.0f && ! markIsPlain (series))
+                fadedMarked.emplace_back (series, area);
+            else
+                paintSwatch (g, area, series, alpha);
+        };
+
         for (int i = 0; i < (int) rects.size(); ++i)
         {
             const auto r = rects[(size_t) i].toFloat();
@@ -149,7 +150,7 @@ namespace openui::render::charts
             if (legendStyle == LegendStyle::stacked)
             {
                 auto row = r.reduced (8.0f, 4.0f);
-                paintSwatch (g, row.withWidth (swatchW), i, alpha);   // the series mark in high contrast, as the row legend
+                paintLegendSwatch (row.withWidth (swatchW), i, alpha);   // the series mark in high contrast, as the row legend
                 row.removeFromLeft (swatchW + 8.0f);
                 const auto& e = entries[(size_t) i];
                 const auto valueW = std::ceil (frameTextWidth (font, e.value));
@@ -160,10 +161,27 @@ namespace openui::render::charts
             }
             else
             {
-                paintSwatch (g, r.withWidth (swatchW), i, alpha);
+                paintLegendSwatch (r.withWidth (swatchW), i, alpha);
                 g.setColour (theme::secondaryInkOf (*this).withMultipliedAlpha (alpha));
                 g.drawText (frameRowText (entries[(size_t) i]), r.withTrimmedLeft (swatchW + frameSwatchText), juce::Justification::centredLeft, true);
             }
+        }
+
+        if (! fadedMarked.empty())
+        {
+            juce::Rectangle<float> box;
+
+            for (const auto& f : fadedMarked)
+                box = box.isEmpty() ? f.second : box.getUnion (f.second);
+
+            juce::Graphics::ScopedSaveState state (g);
+            g.reduceClipRegion (box.expanded (frameMarkedSwatch).toNearestIntEdges());   // the layer's image is the swatches' box, not the chart
+            g.beginTransparencyLayer (frameHiddenOpacity);
+
+            for (const auto& f : fadedMarked)
+                paintSwatch (g, f.second, f.first, 1.0f);
+
+            g.endTransparencyLayer();
         }
 
         if (const auto more = showMoreBounds().toFloat(); ! more.isEmpty())

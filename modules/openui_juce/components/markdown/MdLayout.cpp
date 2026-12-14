@@ -16,10 +16,12 @@ namespace openui::render::markdown
 
         struct Item
         {
-            enum Kind { text, fill, box, tick } kind = fill;
+            enum Kind { text, fill, box, tick, chip } kind = fill;
             juce::Rectangle<float> r;
             juce::Colour colour, colour2;
             float corner = 0.0f;
+            juce::Rectangle<float> clip;   // empty: none
+            bool codeFallback = false;     // the built-in code block painting, skipped when the view overlays its own
             juce::TextLayout layout;   // text only
         };
 
@@ -28,6 +30,7 @@ namespace openui::render::markdown
             int height = 0;
             std::vector<Item> items;
             std::vector<MdLink> links;
+            std::vector<MdCodeBlock> codeBlocks;
         };
 
         struct Style
@@ -35,12 +38,13 @@ namespace openui::render::markdown
             float size = bodySize;
             bool bold = false, italic = false, mono = false;
             juce::Colour colour;
+            float lineBox = bodyLine;
         };
 
         struct Span
         {
             juce::Range<int> chars;
-            bool strike = false;
+            bool strike = false, chip = false;
             juce::String href;
         };
 
@@ -53,7 +57,8 @@ namespace openui::render::markdown
         struct Ctx
         {
             const Tokens& t;
-            bool italic = false;   // inside a block quote
+            juce::Colour ink, secondaryInk;   // from the view, so a host look's text colour is honoured
+            bool italic = false;              // inside a block quote
         };
 
         inline juce::Font fontFor (const Style& s)
@@ -81,8 +86,18 @@ namespace openui::render::markdown
                     case MdInline::Kind::text:     appendText (r, i.text, s); break;
                     case MdInline::Kind::emphasis: { auto c = s; c.italic = true; addInlines (r, i.children, c, t); break; }
                     case MdInline::Kind::strong:   { auto c = s; c.bold = true; addInlines (r, i.children, c, t); break; }
-                    case MdInline::Kind::code:
                     case MdInline::Kind::math:     { auto c = s; c.mono = true; c.size = monoSize; appendText (r, i.text, c); break; }
+                    case MdInline::Kind::code:
+                    {
+                        // A chip (research 14: radius 4, padding 2 px 4 px, sunk fill, 1 px border): a thin space each side is the padding.
+                        auto c = s;
+                        c.mono = true;
+                        c.size = monoSize;
+                        const juce::String pad (juce::CharPointer_UTF8 ("\xe2\x80\x89"));
+                        appendText (r, pad + i.text + pad, c);
+                        r.spans.push_back ({ { start, r.str.getText().length() }, false, true, {} });
+                        break;
+                    }
                     case MdInline::Kind::citation: { auto c = s; c.colour = t.link; appendText (r, i.text, c); break; }
                     case MdInline::Kind::link:
                     {
@@ -91,7 +106,7 @@ namespace openui::render::markdown
                         addInlines (r, i.children, c, t);
 
                         if (const int end = r.str.getText().length(); end > start)
-                            r.spans.push_back ({ { start, end }, false, i.href });
+                            r.spans.push_back ({ { start, end }, false, false, i.href });
 
                         break;
                     }
@@ -100,7 +115,7 @@ namespace openui::render::markdown
                         addInlines (r, i.children, s, t);
 
                         if (const int end = r.str.getText().length(); end > start)
-                            r.spans.push_back ({ { start, end }, true, {} });
+                            r.spans.push_back ({ { start, end }, true, false, {} });
 
                         break;
                     }
@@ -132,7 +147,7 @@ namespace openui::render::markdown
             if (rightEdge >= 0.0f && item.layout.getNumLines() > 0)
                 origin.x += rightEdge - item.layout.getLine (0).getLineBoundsX().getEnd();
 
-            std::vector<Item> strikes;
+            std::vector<Item> strikes, chips;
             origin.y += extra * 0.5f;
             const int height = juce::jmax (0, juce::roundToInt (item.layout.getHeight() + extra));
             item.r = { origin.x, origin.y, (float) maxWidth, (float) height };
@@ -167,7 +182,17 @@ namespace openui::render::markdown
                         x1 += origin.x + line.lineOrigin.x;
                         const float baseline = origin.y + line.lineOrigin.y;
 
-                        if (sp.strike)
+                        if (sp.chip)
+                        {
+                            Item chip;
+                            chip.kind = Item::chip;
+                            chip.colour = base.colour.withAlpha (0.08f);
+                            chip.colour2 = base.colour.withAlpha (0.25f);
+                            chip.corner = 4.0f;
+                            chip.r = { x0, baseline - line.ascent + 1.0f, x1 - x0, line.ascent + line.descent - 2.0f };
+                            chips.push_back (std::move (chip));
+                        }
+                        else if (sp.strike)
                         {
                             Item s;
                             s.kind = Item::fill;
@@ -181,6 +206,9 @@ namespace openui::render::markdown
                             out.links.push_back ({ { x0, baseline - line.ascent, x1 - x0, line.ascent + line.descent }, sp.href });
                         }
                     }
+
+            for (auto& k : chips)   // behind the text
+                out.items.push_back (std::move (k));
 
             out.items.push_back (std::move (item));   // the text first, so the strike lines are drawn over it
 
@@ -238,7 +266,14 @@ namespace openui::render::markdown
             for (auto item : src.items)
             {
                 item.r.translate (dx, dy);
+                item.clip.translate (dx, dy);
                 dst.items.push_back (std::move (item));
+            }
+
+            for (auto k : src.codeBlocks)
+            {
+                k.bounds.translate (dx, dy);
+                dst.codeBlocks.push_back (std::move (k));
             }
 
             for (auto l : src.links)
@@ -267,19 +302,21 @@ namespace openui::render::markdown
             return out;
         }
 
-        inline Style bodyStyle (const Ctx& c) { Style s; s.colour = c.t.ink; s.italic = c.italic; return s; }
+        // Line boxes (research 14): body 16 px at 1.5, block quote 1.625; a heading sets 1.25 itself.
+        inline Style bodyStyle (const Ctx& c) { Style s; s.colour = c.ink; s.italic = c.italic; s.lineBox = c.italic ? 26.0f : bodyLine; return s; }
 
         inline int addInlineText (BlockLayout& out, const std::vector<MdInline>& v, juce::Point<float> at, int width, Style s, const Ctx& c)
         {
             Rich r;
             addInlines (r, v, s, c.t);
-            return addText (out, r, at, width, s, Wrap::byWord, bodyLine);
+            return addText (out, r, at, width, s, Wrap::byWord, s.lineBox);
         }
 
         inline BlockLayout buildList (const MdBlock& b, int width, const Ctx& c)
         {
             BlockLayout out;
             int y = 0, number = b.level;
+            const float lineBox = bodyStyle (c).lineBox;
             const int inner = juce::jmax (1, width - listIndent);
 
             for (size_t k = 0; k < b.children.size(); ++k)
@@ -288,14 +325,14 @@ namespace openui::render::markdown
                 if (k > 0)
                     y += itemGap;
 
-                const int textH = juce::jmax ((int) bodyLine, addInlineText (out, item.inlines, { (float) listIndent, (float) y }, inner, bodyStyle (c), c));
+                const int textH = juce::jmax ((int) lineBox, addInlineText (out, item.inlines, { (float) listIndent, (float) y }, inner, bodyStyle (c), c));
 
                 if (item.task)
                 {
                     Item box;
                     box.kind = item.checked ? Item::tick : Item::box;
-                    box.r = { 0.0f, (float) y + (bodyLine - boxSize) * 0.5f, (float) boxSize, (float) boxSize };
-                    box.colour = item.checked ? c.t.primary : c.t.secondaryInk;
+                    box.r = { 0.0f, (float) y + (lineBox - boxSize) * 0.5f, (float) boxSize, (float) boxSize };
+                    box.colour = item.checked ? c.t.primary : c.secondaryInk;
                     box.colour2 = c.t.onPrimary;
                     box.corner = 2.0f;
                     out.items.push_back (std::move (box));
@@ -304,10 +341,10 @@ namespace openui::render::markdown
                 {
                     Rich m;
                     Style ms = bodyStyle (c);
-                    ms.colour = c.t.secondaryInk;
+                    ms.colour = c.secondaryInk;
                     ms.italic = false;
                     appendText (m, b.ordered ? juce::String (number) + "." : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xa2")), ms);
-                    addText (out, m, { 0.0f, (float) y }, 200, ms, Wrap::none, bodyLine, (float) listIndent - 6.0f);
+                    addText (out, m, { 0.0f, (float) y }, 200, ms, Wrap::none, lineBox, (float) listIndent - 6.0f);
                 }
 
                 ++number;
@@ -348,7 +385,7 @@ namespace openui::render::markdown
                                                             { (float) (col * colW + cellPadX), (float) (y + cellPadY) },
                                                             juce::jmax (1, colW - 2 * cellPadX), s, c));
 
-                rowH = juce::jmax ((int) bodyLine, rowH) + 2 * cellPadY;
+                rowH = juce::jmax ((int) bodyStyle (c).lineBox, rowH) + 2 * cellPadY;
                 Item line;
                 line.colour = row == 0 ? c.t.border : c.t.hairline;
                 line.r = { 0.0f, (float) (y + rowH - 1), (float) width, 1.0f };
@@ -374,7 +411,10 @@ namespace openui::render::markdown
                 case MdBlock::heading:
                 {
                     auto s = bodyStyle (c);
-                    s.bold = true;   // every level is 16 px at weight 600 (research 14, item 5)
+                    s.bold = true;
+                    s.lineBox = 20.0f;   // 1.25
+                    // JUCE has only regular and bold (700): headings are 600 and strong 560 in the reference. Ruling M5.
+                    // every level is 16 px at weight 600 (research 14, item 5)
                     out.height = addInlineText (out, b.inlines, {}, width, s, c);
                     break;
                 }
@@ -384,10 +424,28 @@ namespace openui::render::markdown
 
                 case MdBlock::quote:
                 {
-                    auto inner = Ctx { c.t, true };
-                    auto seq = sequence (b.children, juce::jmax (1, width - quoteIndent), inner);
+                    auto inner = Ctx { c.t, c.ink, c.secondaryInk, true };
+                    auto kids = b.children;
+                    const juce::String open (juce::CharPointer_UTF8 ("\xe2\x80\x9c")), close (juce::CharPointer_UTF8 ("\xe2\x80\x9d"));
+
+                    // The reference adds curly quotes with ::before on the first child and ::after on the last (research 14).
+                    if (! kids.empty() && (kids.front().kind == MdBlock::paragraph || kids.front().kind == MdBlock::heading))
+                    {
+                        MdInline q;
+                        q.text = open;
+                        kids.front().inlines.insert (kids.front().inlines.begin(), std::move (q));
+                    }
+
+                    if (! kids.empty() && (kids.back().kind == MdBlock::paragraph || kids.back().kind == MdBlock::heading))
+                    {
+                        MdInline q;
+                        q.text = close;
+                        kids.back().inlines.push_back (std::move (q));
+                    }
+
+                    auto seq = sequence (kids, juce::jmax (1, width - quoteIndent), inner);
                     Item bar;
-                    bar.colour = c.t.ink.withAlpha (0.7f);
+                    bar.colour = c.ink.withAlpha (0.7f);
                     bar.r = { 0.0f, 0.0f, (float) quoteBar, (float) seq.height };
                     out.items.push_back (std::move (bar));
                     absorb (out, seq, (float) quoteIndent, 0.0f);
@@ -420,8 +478,17 @@ namespace openui::render::markdown
                     bg.colour = c.t.display;
                     bg.corner = c.t.radiusMedium;
                     bg.r = { 0.0f, 0.0f, (float) width, (float) out.height };
+                    bg.codeFallback = true;
+
+                    for (auto& it : text.items)   // a long line is cut at the block, not drawn to the edge of the view
+                    {
+                        it.codeFallback = true;
+                        it.clip = bg.r;
+                    }
+
                     out.items.push_back (std::move (bg));
                     absorb (out, text, 0.0f, 0.0f);
+                    out.codeBlocks.push_back ({ bg.r, b.language.isEmpty() ? juce::String ("text") : b.language, b.source.trim() });
                     break;
                 }
             }
@@ -463,7 +530,7 @@ namespace openui::render::markdown
         }
     }
 
-    MdLayout::MdLayout() : tokens (&theme::tokensFor (theme::Theme::light)) {}
+    MdLayout::MdLayout() : tokens (&theme::tokensFor (theme::Theme::light)), ink (tokens->ink), secondaryInk (tokens->secondaryInk) {}
     MdLayout::~MdLayout() = default;
 
     void MdLayout::setMarkdown (const juce::String& markdown, MdProfile profile)
@@ -492,9 +559,16 @@ namespace openui::render::markdown
 
     void MdLayout::setTokens (const theme::Tokens& t)
     {
-        if (&t != tokens)
+        setTokens (t, t.ink, t.secondaryInk);
+    }
+
+    void MdLayout::setTokens (const theme::Tokens& t, juce::Colour newInk, juce::Colour newSecondary)
+    {
+        if (&t != tokens || newInk != ink || newSecondary != secondaryInk)
         {
             tokens = &t;
+            ink = newInk;
+            secondaryInk = newSecondary;
             dropThemeCache();
         }
     }
@@ -504,6 +578,7 @@ namespace openui::render::markdown
         cache.clear();
         placed.clear();
         allLinks.clear();
+        allCode.clear();
         placedWidth = -1;
     }
 
@@ -514,8 +589,19 @@ namespace openui::render::markdown
         if (width == placedWidth)
             return;
 
+        // Keep this width and the one before it (so one step back in a resize drag is free); evict the rest.
+        if (width != curWidth)
+        {
+            prevWidth = curWidth;
+            curWidth = width;
+
+            for (auto it = cache.begin(); it != cache.end();)
+                it = it->first.second != curWidth && it->first.second != prevWidth ? cache.erase (it) : std::next (it);
+        }
+
         placed.clear();
         allLinks.clear();
+        allCode.clear();
         int y = 0;
 
         for (size_t i = 0; i < blocks.size(); ++i)
@@ -524,7 +610,7 @@ namespace openui::render::markdown
 
             if (slot == nullptr)
             {
-                slot = std::make_shared<const layoutimpl::BlockLayout> (layoutimpl::build (blocks[i], width, { *tokens, false }));
+                slot = std::make_shared<const layoutimpl::BlockLayout> (layoutimpl::build (blocks[i], width, { *tokens, ink, secondaryInk, false }));
                 ++computed;
             }
 
@@ -534,6 +620,12 @@ namespace openui::render::markdown
             {
                 l.bounds.translate (0.0f, (float) y);
                 allLinks.push_back (std::move (l));
+            }
+
+            for (auto k : slot->codeBlocks)
+            {
+                k.bounds.translate (0.0f, (float) y);
+                allCode.push_back (std::move (k));
             }
 
             placed.push_back ({ slot, y });
@@ -567,6 +659,14 @@ namespace openui::render::markdown
 
             for (auto& item : p.layout->items)
             {
+                if (item.codeFallback && ! paintCode)
+                    continue;
+
+                juce::Graphics::ScopedSaveState itemState (g);
+
+                if (! item.clip.isEmpty())
+                    g.reduceClipRegion (item.clip.getSmallestIntegerContainer());
+
                 g.setColour (item.colour);
 
                 switch (item.kind)
@@ -574,6 +674,11 @@ namespace openui::render::markdown
                     case layoutimpl::Item::text: item.layout.draw (g, item.r); break;
                     case layoutimpl::Item::fill:
                         if (item.corner > 0.0f) g.fillRoundedRectangle (item.r, item.corner); else g.fillRect (item.r);
+                        break;
+                    case layoutimpl::Item::chip:
+                        g.fillRoundedRectangle (item.r, item.corner);
+                        g.setColour (item.colour2);
+                        g.drawRoundedRectangle (item.r.reduced (0.5f), item.corner, 1.0f);
                         break;
                     case layoutimpl::Item::box:  g.drawRoundedRectangle (item.r.reduced (0.75f), item.corner, 1.5f); break;
                     case layoutimpl::Item::tick:

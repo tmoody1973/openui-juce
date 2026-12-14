@@ -23,6 +23,14 @@ namespace openui::render::markdown
         juce::String href;
     };
 
+    /** A fenced or indented code block as placed: where it is, its language ("text" when none) and its trimmed source. A view that
+        draws its own CodeBlock child puts it on `bounds` and calls setPaintCodeBlocks (false); the layout still reserves the height. */
+    struct MdCodeBlock
+    {
+        juce::Rectangle<float> bounds;
+        juce::String language, source;
+    };
+
     namespace layoutimpl { struct BlockLayout; }
 
     /** Message thread only. A view holds one, calls setMarkdown on each re-parse, heightFor to size itself, paint from paint(),
@@ -42,6 +50,15 @@ namespace openui::render::markdown
         /** The colours the layouts bake in. A different token set than last time empties the cache; the same one costs nothing.
             Call it with `theme::themeOf (*this)` from paint(): never keep the tokens across a look change. */
         void setTokens (const theme::Tokens&);
+
+        /** As above, with the body ink and the secondary ink (list markers, checkbox outlines) the view resolved in paint(): the ink
+            from the host look's text colour, the secondary ink from `theme::secondaryInkOf (*this)`. Any of the three changing empties
+            the cache, so a host look that recolours its text is followed. */
+        void setTokens (const theme::Tokens&, juce::Colour ink, juce::Colour secondaryInk);
+
+        /** False when the view overlays its own CodeBlock on each codeBlocks() rect: the built-in code painting is skipped. */
+        void setPaintCodeBlocks (bool shouldPaint) noexcept { paintCode = shouldPaint; }
+        const std::vector<MdCodeBlock>& codeBlocks() const noexcept { return allCode; }
 
         /** Height in pixels at `width` (at least 1 is used). Places the layout, so links() and linkAt() answer for this width. */
         int heightFor (int width);
@@ -73,6 +90,10 @@ namespace openui::render::markdown
         std::vector<MdBlock> blocks;
         std::vector<juce::String> keys;
         const theme::Tokens* tokens;
+        juce::Colour ink, secondaryInk;
+        std::vector<MdCodeBlock> allCode;
+        bool paintCode = true;
+        int curWidth = -1, prevWidth = -1;
         std::map<std::pair<juce::String, int>, std::shared_ptr<const layoutimpl::BlockLayout>> cache;
         std::vector<Placed> placed;
         std::vector<MdLink> allLinks;

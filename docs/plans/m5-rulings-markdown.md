@@ -45,3 +45,23 @@ box (24 px). `addText` moves the first line down by half the difference and grow
 paragraph or heading is 24 px high. Block heights are whole pixels, rounded per text block, so margins add up exactly.
 Colours come from `theme::Tokens` passed to `MdLayout::setTokens`; under a host look that is not an OpenUILookAndFeel the
 caller passes `themeOf (*this)`, which is the light tokens.
+
+## Ruling M5: fix round 1 of Task 2.2 (interface and look choices)
+
+**Decided.**
+- Line boxes follow research 14: body, list item and table cell 24 px (1.5), heading 20 px (1.25), block quote 26 px (1.625, and
+  everything inside a quote inherits it). This supersedes the "everything is 24 px" line in Ruling M4.
+- Inks come from the view: `setTokens (tokens, ink, secondaryInk)`. The view resolves the body ink from the host look's text colour
+  and the secondary ink with `theme::secondaryInkOf (*this)` in paint(); a change of tokens, ink or secondary ink empties the cache.
+  `setTokens (tokens)` is the OpenUI-look shortcut (`tokens.ink`, `tokens.secondaryInk`). Chip and quote-bar colours derive from the ink.
+- Code blocks are reported by `codeBlocks()` as `{bounds, language ("text" when none), trimmed source}`; the layout reserves the height.
+  `setPaintCodeBlocks (false)` skips the built-in painting for a view that overlays the M4 CodeBlock. The built-in text is clipped to
+  the block's rect.
+- Inline code is a chip: a thin space each side as the 2-4 px padding, radius 4, fill and 1 px border derived from the ink (alpha 0.08 and
+  0.25), not the `sunk` token, so it follows a host look.
+- Block quotes get curly quotes: an opening quote before the first child's text and a closing one after the last child's, when those are
+  paragraphs or headings (the reference adds them with ::before and ::after).
+- Cache widths: the current and the previous placed width are kept, everything else is evicted, so a resize drag is bounded and one step
+  back is free.
+- Weight: JUCE offers regular and bold (700) only. Headings (reference 600) and strong (560) both use bold; there is no intermediate
+  weight to chase in snapshots.

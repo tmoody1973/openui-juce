@@ -117,8 +117,12 @@ struct MarkdownLayoutTests : juce::UnitTest
             expect (h600 > 0 && h320 > h600, "320 wide is taller than 600 wide: " + juce::String (h320) + " vs " + juce::String (h600));
             expect ((double) h320 / h600 > 1.4 && (double) h320 / h600 < 3.0, "the ratio follows the width: " + juce::String (h320) + " / " + juce::String (h600));
 
-            const int line = mlHeight ("a", cm);
-            expect (line >= 20 && line <= 30, "one body line is about 24 px (16 px at 1.5): " + juce::String (line));
+            // Line boxes (research 14): body 16 px at 1.5, heading 1.25, block quote 1.625.
+            expectEquals (mlHeight ("a", cm), 24);
+            expectEquals (mlHeight ("# H", cm), 20);
+            expectEquals (mlHeight ("> a", cm), 26);
+            expectEquals (mlHeight ("- a", cm), 24);
+            expectEquals (mlHeight ("a `b` c", tc), 24);   // a mono span does not grow the line box
         }
 
         beginTest ("spacing (research 14): heading, paragraph, list, rule, quote and code margins");
@@ -138,8 +142,8 @@ struct MarkdownLayoutTests : juce::UnitTest
             expect (hRule >= 1 && hRule <= 3, "a rule is a hairline: " + juce::String (hRule));
             expectEquals (mlHeight ("a\n\n---\n\nb", cm), hA + 48 + hRule + 48 + hB);   // rule 48 above and below
 
-            expectEquals (mlHeight ("> a", cm), hA);                               // first and last margins are 0
-            expectEquals (mlHeight ("a\n\n> q\n\nb", cm), hA + 25 + hA + 25 + hB);       // blockquote 25 above and below
+            expectEquals (mlHeight ("> a", cm), 26);                               // first and last margins are 0
+            expectEquals (mlHeight ("a\n\n> q\n\nb", cm), hA + 25 + 26 + 25 + hB);       // blockquote 25 above and below
 
             const int hCode = mlHeight ("```\nx\n```", cm);
             expect (hCode > 50, "a code block has 25 px padding top and bottom: " + juce::String (hCode));
@@ -243,7 +247,7 @@ struct MarkdownLayoutTests : juce::UnitTest
 
             expectEquals (alpha, 1);
             expect (beta >= 2, "the wrapped link has a rect per line");
-            expect (! l.linkAt ({ 219.0f, (float) h - 1.0f }).has_value() || true, "a corner point does not throw");
+            expect (! l.linkAt ({ 219.0f, (float) h - 1.0f }).has_value(), "the bottom right corner is plain text");
             expect (! l.linkAt ({ -5.0f, -5.0f }).has_value(), "outside the layout there is no link");
             expect (! l.linkAt ({ 100.0f, (float) h + 40.0f }).has_value(), "below the layout there is no link");
         }
@@ -336,6 +340,139 @@ struct MarkdownLayoutTests : juce::UnitTest
             auto img = mlRender (l, 300, l.heightFor (300), t);
             expect (mlHasLinkBlue (img, img.getBounds()), "the citation uses the link token");
             expect (mlInkWidth ("see [1][2]", tc) > mlInkWidth ("see", tc) + 20, "and it takes room after the word");
+        }
+
+        beginTest ("inks: the view's ink and secondary ink are baked in, and a change of either empties the cache");
+        {
+            const auto& t = tokensFor (Theme::light);
+            MdLayout l;
+            l.setTokens (t, t.ink, t.secondaryInk);
+            l.setMarkdown ("- item", cm);
+            const int h = l.heightFor (300);
+            auto base = mlRender (l, 300, h, t);
+            expectEquals (l.layoutsComputed(), 1);
+
+            l.setTokens (t, t.ink, t.secondaryInk);   // nothing changed
+            l.heightFor (300);
+            expectEquals (l.layoutsComputed(), 1);
+
+            l.setTokens (t, t.accent, t.secondaryInk);   // a host look's text colour changed: same tokens, new ink
+            l.heightFor (300);
+            expectEquals (l.layoutsComputed(), 2);
+            auto accent = mlRender (l, 300, h, t);
+            bool differs = false;
+
+            for (int y = 0; y < h && ! differs; ++y)
+                for (int x = 20; x < 300 && ! differs; ++x)
+                    differs = base.getPixelAt (x, y) != accent.getPixelAt (x, y);
+
+            expect (differs, "the text is drawn in the ink the view passed");
+
+            l.setTokens (t, t.accent, t.accent);   // secondary ink (the bullet) changed
+            l.heightFor (300);
+            expectEquals (l.layoutsComputed(), 3);
+            auto both = mlRender (l, 300, h, t);
+            bool bulletDiffers = false;
+
+            for (int y = 0; y < h && ! bulletDiffers; ++y)
+                for (int x = 0; x < 20 && ! bulletDiffers; ++x)
+                    bulletDiffers = accent.getPixelAt (x, y) != both.getPixelAt (x, y);
+
+            expect (bulletDiffers, "the list bullet follows the secondary ink");
+        }
+
+        beginTest ("code blocks: each one is reported with its rect, language and source; the fallback is clipped and can be switched off");
+        {
+            const auto& t = tokensFor (Theme::light);
+            MdLayout l;
+            l.setTokens (t);
+            l.setMarkdown ("before\n\n```cpp\nint x = 1; // a very very very very long line that runs far past the right edge of the block\n```\n\n```\nplain\n```", cm);
+            const int h = l.heightFor (200);
+            const auto& cb = l.codeBlocks();
+            expectEquals ((int) cb.size(), 2);
+
+            if (cb.size() == 2)
+            {
+                expectEquals (cb[0].language, juce::String ("cpp"));
+                expect (cb[0].source.startsWith ("int x = 1;"), "the source is the fence content");
+                expectEquals (cb[1].language, juce::String ("text"));   // research 14, item 3: the default language
+                expectEquals (cb[1].source, juce::String ("plain"));
+                expectEquals (cb[0].bounds.getWidth(), 200.0f);
+                expect (cb[0].bounds.getY() >= 24.0f && cb[1].bounds.getY() > cb[0].bounds.getBottom(), "placed in order below the paragraph");
+                expect (cb[0].bounds.getHeight() > 50.0f, "the rect reserves the padded height");
+
+                juce::Image img (juce::Image::ARGB, 400, h, true);
+                {
+                    juce::Graphics g (img);
+                    g.fillAll (t.panel);
+                    l.paint (g, { 0, 0, 200, h });
+                }
+                expectEquals (mlInkCount (img, t.panel, { 200, 0, 200, h }), 0);   // nothing past the block, even a long line
+
+                const auto r = cb[0].bounds.toNearestInt();
+                expect (mlInkCount (img, t.panel, r) > 100, "the fallback paints the block");
+
+                l.setPaintCodeBlocks (false);
+                juce::Image off (juce::Image::ARGB, 400, h, true);
+                {
+                    juce::Graphics g (off);
+                    g.fillAll (t.panel);
+                    l.paint (g, { 0, 0, 200, h });
+                }
+                expectEquals (mlInkCount (off, t.panel, r), 0);   // a view that overlays its own CodeBlock gets a clear rect
+                expectEquals (l.heightFor (200), h);               // and the height is still reserved
+            }
+        }
+
+        beginTest ("inline code: a chip is drawn behind the run, and only behind code");
+        {
+            const auto& t = tokensFor (Theme::light);
+
+            auto render = [&] (const juce::String& md)
+            {
+                MdLayout l;
+                l.setTokens (t);
+                l.setMarkdown (md, tc);
+                return mlRender (l, 300, 40, t);
+            };
+
+            auto chip = render ("`xxxxxxxx`");
+            auto plain = render ("xxxxxxxx");
+            const auto withChip = mlInk (chip, t.panel, chip.getBounds());
+            const auto bare = mlInk (plain, t.panel, plain.getBounds());
+            // The chip's 1 px border is inked, so its box shows in the bounds: taller than the letters by the padding above and below.
+            expect (withChip.getHeight() > bare.getHeight() + 3, "the chip surrounds the letters: " + juce::String (withChip.getHeight()) + " vs " + juce::String (bare.getHeight()));
+        }
+
+        beginTest ("block quote: curly quotes open and close the text");
+        {
+            const auto& t = tokensFor (Theme::light);
+
+            auto textInk = [&] (const juce::String& md)
+            {
+                MdLayout l;
+                l.setTokens (t);
+                l.setMarkdown (md, cm);
+                auto img = mlRender (l, 300, 60, t);
+                return mlInk (img, t.panel, { 20, 0, 280, 60 }).getWidth();   // right of the 4 px bar and the 16 px gap
+            };
+
+            const int plainEm = mlInkWidth ("*hi*", cm);   // the same italic text, no quotes
+            expect (textInk ("> hi") > plainEm + 8, "an opening and a closing quote add width: " + juce::String (textInk ("> hi")) + " vs " + juce::String (plainEm));
+        }
+
+        beginTest ("cache: widths that are no longer in use are evicted (a resize drag does not grow it)");
+        {
+            MdLayout l;
+            l.setMarkdown ("one\n\ntwo", cm);
+
+            for (int w = 600; w > 300; w -= 7)
+                l.heightFor (w);
+
+            expect (l.cachedEntries() <= 4, "two blocks at the current and the previous width: " + juce::String (l.cachedEntries()));
+            const int before = l.layoutsComputed();
+            l.heightFor (306 + 7);   // the previous width (the drag ended at 306)
+            expectEquals (l.layoutsComputed(), before);   // going back one step is free
         }
 
         beginTest ("every block and inline kind lays out and paints at any width, in every profile, on every prefix");

@@ -16,6 +16,9 @@
 
 namespace openui::render::markdown
 {
+    /** The space between two paragraphs in px: the reference margin-bottom of a TextContent paragraph (research 14). */
+    inline constexpr float mdParagraphGap = 18.0f;
+
     /** A clickable run of a link, in the coordinates of the area the layout was last placed in. A wrapped link has one per line. */
     struct MdLink
     {

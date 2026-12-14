@@ -361,20 +361,24 @@ namespace openui::render
                         next.push_back (std::move (p));
                     }
 
-                // The link target follows the host on every pass, not only when the items change (a Runtime or form can change under
-                // identical items).
-                for (auto& pill : pills)
-                    pill->setLinkTarget (hostRuntime(), hostForm());
-
                 const auto changed = next != items || newSingle != single;
                 single = newSingle;
+
+                if (changed)
+                {
+                    items = std::move (next);
+                    syncPills();
+                    showSelection();
+                }
+
+                // The link target follows the host on every pass, not only when the items change (a Runtime or form can change under
+                // identical items); the one place it is set, so a pill that syncPills just made gets it too.
+                for (auto& pill : pills)
+                    pill->setLinkTarget (hostRuntime(), hostForm());
 
                 if (! changed)
                     return;
 
-                items = std::move (next);
-                syncPills();
-                showSelection();
                 invalidatePreferredSize();
                 resized();
             }
@@ -417,10 +421,7 @@ namespace openui::render
                 }
 
                 for (size_t i = 0; i < pills.size(); ++i)
-                {
                     pills[i]->setItem (items[i]);
-                    pills[i]->setLinkTarget (hostRuntime(), hostForm());
-                }
             }
 
             void showSelection()

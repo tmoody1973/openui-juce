@@ -1,6 +1,5 @@
 #include <openui_juce/openui_juce.h>
 #include <cmath>
-#include <openui_juce/components/markdown/MdView.h>
 #include <utility>
 
 using namespace openui;
@@ -587,99 +586,6 @@ struct LayoutTextTests : juce::UnitTest
             expectEquals (ltRootLayouts, 1, "one root layout for the whole pass");
             auto* root = panel.reconciler().find ("root");
             expect (root != nullptr && root->getHeight() > 8 * 24, "and the root grew");
-        }
-
-        // Milestone 5 (Task 2.4 fix round 1, m5-rulings-markdown.md Ruling M7): TextContent is Markdown whatever its newlines, as in the
-        // reference (TextContentWrapper.tsx:56-74: remark-gfm + remark-breaks). The M3 expectation counted every line break as a line
-        // ("a\n\nb" was 3 lines). Markdown makes "a\n\nb" two paragraphs, drops a leading or trailing blank line, and keeps a single
-        // newline as a hard break (remark-breaks). The arrives-with-its-text and every-glyph-is-drawn checks are kept, now read from the
-        // Markdown view (the label no longer paints under it).
-        beginTest ("Fix round 1: blank lines are measured and drawn (Markdown heights, no truncation)");
-        {
-            struct Blank { juce::String text; int lines; };
-            const Blank cases[] = { { "a\n\nb", 2 }, { "\na", 1 }, { "a\n", 1 }, { "a\n\n\nb", 2 }, { "a\r\nb", 2 }, { "a\r\n\r\nb", 2 }, { "a\n\n", 1 } };
-
-            for (const auto& c : cases)
-            {
-                const auto& text = c.text;
-                auto registry = ltRegistry();
-                LtTools tools;
-                render::Panel panel (registry, {}, tools);
-                panel.setSize (300, 600);
-                panel.push ("root = TextContent(\"" + text.replace ("\r", "\\r").replace ("\n", "\\n") + "\")\n");
-                panel.end();
-                panel.flushForTesting();
-                auto* root = panel.reconciler().find ("root");
-                const auto name = text.replace ("\r", "\\r").replace ("\n", "\\n");
-                expect (root != nullptr, name);
-
-                if (root == nullptr)
-                    continue;
-
-                const auto labels = ltLabels (*root);
-                expectEquals (labels.size(), 1);
-
-                if (labels.size() != 1)
-                    continue;
-
-                auto* label = labels[0];
-                expectEquals (label->getText(), text, name + " arrives with its line breaks");
-
-                render::markdown::MdTextView* view = nullptr;
-
-                for (auto* child : label->getChildren())
-                    if (auto* v = dynamic_cast<render::markdown::MdTextView*> (child))
-                        view = v;
-
-                expect (view != nullptr, name + ": drawn by the Markdown view");
-
-                if (view == nullptr)
-                    continue;
-
-                int shown = 0, wanted = 0;
-
-                for (auto ch : view->plainText())
-                    if (! juce::CharacterFunctions::isWhitespace (ch))
-                        ++shown;
-
-                for (auto ch : text)
-                    if (! juce::CharacterFunctions::isWhitespace (ch))
-                        ++wanted;
-
-                expectEquals (shown, wanted, name + ": every glyph is drawn");
-                const auto lineHeight = (int) std::ceil (label->getFont().getHeight());
-                expect (root->getHeight() >= c.lines * lineHeight,
-                        name + ": height " + juce::String (root->getHeight()) + " covers " + juce::String (c.lines) + " lines");
-                expect (root->getHeight() >= view->heightFor (label->getWidth()), name + ": the root covers the view's own height");
-
-                if (c.lines == 1)
-                    expect (root->getHeight() < 2 * lineHeight, name + ": a blank edge adds no line");
-            }
-
-            // Exactly the Markdown line count, not a minimum: one line is `one`; a hard break adds one line box; a paragraph break adds
-            // a line box and the 18 px paragraph gap (MdLayout.cpp:248). So paragraphs cannot gain or lose a line unnoticed.
-            const auto heightOf = [&] (const juce::String& text)
-            {
-                auto registry = ltRegistry();
-                LtTools tools;
-                render::Panel panel (registry, {}, tools);
-                panel.setSize (300, 600);
-                panel.push ("root = TextContent(\"" + text.replace ("\r", "\\r").replace ("\n", "\\n") + "\")\n");
-                panel.end();
-                panel.flushForTesting();
-                auto* root = panel.reconciler().find ("root");
-                return root != nullptr ? root->getHeight() : -1;
-            };
-
-            const auto one = heightOf ("a");
-            const auto box = heightOf ("a\r\nb") - one;
-            expect (one > 0 && box > 0, "a hard break adds one line box");
-
-            for (const char* text : { "a\n\nb", "a\n\n\nb", "a\r\n\r\nb" })
-                expectEquals (heightOf (text), one + box + 18, "two paragraphs: " + juce::String (text).replace ("\r", "\\r").replace ("\n", "\\n"));
-
-            for (const char* text : { "\na", "a\n", "a\n\n" })
-                expectEquals (heightOf (text), one, "one line: " + juce::String (text).replace ("\n", "\\n"));
         }
 
         beginTest ("Fix round 1: a child moved to another Stack is not moved by the old one");

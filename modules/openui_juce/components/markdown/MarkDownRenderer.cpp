@@ -223,18 +223,16 @@ namespace openui::render
                 while (codeViews.size() > blocks.size())
                     codeViews.pop_back();   // a child is removed from its parent by its own destructor
 
+                while (codeViews.size() < blocks.size())
+                {
+                    codeViews.push_back (std::make_unique<TbCodeBlock>());
+                    addAndMakeVisible (*codeViews.back());
+                }
+
+                codeShown.resize (codeViews.size());   // once, now the child count is final
+
                 for (size_t i = 0; i < blocks.size(); ++i)
                 {
-                    if (i >= codeViews.size())
-                    {
-                        codeViews.push_back (std::make_unique<TbCodeBlock>());
-                        addAndMakeVisible (*codeViews.back());
-                        codeShown.resize (codeViews.size());
-                    }
-
-                    if (codeShown.size() < codeViews.size())
-                        codeShown.resize (codeViews.size());
-
                     if (codeShown[i].language != blocks[i].language || codeShown[i].source != blocks[i].source)
                     {
                         codeShown[i].language = blocks[i].language;
@@ -247,8 +245,6 @@ namespace openui::render
 
                     codeViews[i]->setBounds (blocks[i].bounds.translated (pad, pad).toNearestInt());
                 }
-
-                codeShown.resize (codeViews.size());
             }
 
             void openLink (const juce::String& href)  { markdown::mdOpenLink (runtime, formName, href); }

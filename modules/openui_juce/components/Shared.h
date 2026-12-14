@@ -10,7 +10,7 @@
 
 // Names the component files share (Milestone 5, task 0.4). Moved here from the file that first needed them, unchanged: the text
 // type scale, TextRun and TextBlock and textProp (TextComponents.cpp); buttonOutlineWash (Buttons.cpp); TblPagerButton
-// (Table.cpp); MdCloseButton (Modal.cpp) with its mdCross; dcPlace (Disclosure.cpp). They stay in an unnamed namespace, as they
+// (Table.cpp); MoCloseButton (Modal.cpp) with its moCross; dcPlace (Disclosure.cpp). They stay in an unnamed namespace, as they
 // were: the module is one translation unit (openui_juce.cpp), so every file that includes this sees the one copy.
 
 namespace openui::render
@@ -412,13 +412,13 @@ namespace openui::render
             bool right;
         };
 
-        constexpr float mdCross = 4.5f;   // the arms of the X in MdCloseButton
+        constexpr float moCross = 4.5f;   // the arms of the X in MoCloseButton
 
         /** The X in the header. Paints its own cross, so no icon is needed. */
-        class MdCloseButton final : public juce::Button
+        class MoCloseButton final : public juce::Button
         {
         public:
-            MdCloseButton()  : juce::Button ("Close")
+            MoCloseButton()  : juce::Button ("Close")
             {
                 setTitle ("Close");
                 setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -436,10 +436,10 @@ namespace openui::render
                 }
 
                 juce::Path cross;
-                cross.startNewSubPath (c.x - mdCross, c.y - mdCross);
-                cross.lineTo (c.x + mdCross, c.y + mdCross);
-                cross.startNewSubPath (c.x + mdCross, c.y - mdCross);
-                cross.lineTo (c.x - mdCross, c.y + mdCross);
+                cross.startNewSubPath (c.x - moCross, c.y - moCross);
+                cross.lineTo (c.x + moCross, c.y + moCross);
+                cross.startNewSubPath (c.x + moCross, c.y - moCross);
+                cross.lineTo (c.x - moCross, c.y + moCross);
                 g.setColour (ink);
                 g.strokePath (cross, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 

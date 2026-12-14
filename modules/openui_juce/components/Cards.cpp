@@ -181,6 +181,7 @@ namespace openui::render
                 boundVar = binding != p.bindings.end() ? binding->second : juce::String();
                 const auto value = p.props["visible"];
                 const bool truthy = (value.isBool() && (bool) value) || (value.isString() && value.toString() == "true");
+                const bool wasShown = shown;
                 shown = boundVar.isEmpty() || truthy;
 
                 setKind (cdCalloutKind (textProp (p, "variant")), true);
@@ -189,6 +190,12 @@ namespace openui::render
                 setVisible (shown);
                 countdown (shown && boundVar.isNotEmpty());
                 changed();
+
+                // A hidden callout measures 0, so showing or hiding it changes the height with the text unchanged, which changed()'s
+                // guard cannot see (Track 2 review M-1). Not in the guard's key: a visible flag there also fires once when the parent
+                // mounts the block, a false alarm on every first update.
+                if (shown != wasShown)
+                    invalidatePreferredSize();
             }
 
             int getPreferredHeight (int width) override    { return shown ? TextBlock::getPreferredHeight (width) : 0; }

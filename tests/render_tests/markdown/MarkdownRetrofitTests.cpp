@@ -77,9 +77,8 @@ namespace
         }
     };
 
-    int mrRootLayouts = 0;
 
-    /** A column root that counts how often it is laid out: a child that asks the panel to re-measure lands here. */
+    /** A plain column root: gives the tests a custom root whose onPreferredSizeChanged they can spy on. */
     struct MrCountingRoot final : render::RenderedComponent
     {
         void update (const render::ComponentProps&, const render::RenderContext&) override {}
@@ -97,7 +96,6 @@ namespace
 
         void resized() override
         {
-            ++mrRootLayouts;
             int y = 0;
 
             for (auto* c : getChildren())
@@ -404,7 +402,8 @@ struct MarkdownRetrofitTests : juce::UnitTest
         beginTest ("sizeNeutralUpdateDoesNotRelayoutTheRoot: update() runs with text and style unchanged and asks for no re-measure");
         {
             // The reconciler skips update() for identical props (Reconciler.cpp:377), so an identical re-parse proves nothing. These cases
-            // change a prop that does not affect size (a callout variant, an icon, an icon variant; an ImageText src is not one, a new image legitimately asks to be measured again), so update() runs and reaches
+            // change a prop that does not affect size (a callout variant, an icon, an icon variant; an ImageText src is not one, a new
+            // image legitimately asks to be measured again), so update() runs and reaches
             // TextBlock::changed() with every run clean: the guard decides. `updates()` proves update() really ran.
             struct Case { juce::String name, body, neutral, extra, grown, grownExtra; };
             const juce::String w = "word word word word word word word word word word word word word word word word word word word word word word ";
@@ -457,6 +456,151 @@ struct MarkdownRetrofitTests : juce::UnitTest
                 panel.applyPatch (c.grownExtra + "root = Counter([" + c.grown + "])\n");
                 panel.flushForTesting();
                 expect (asked > 0, c.name + ": a text that wraps asks for a re-measure");
+            }
+        }
+
+        beginTest ("calloutVisibilityChangeAsksForAReMeasure: a hidden callout has height 0, so showing it with the same text must invalidate");
+        {
+            // M-1: `shown` was not in the guard's key, so a toggle with identical text asked nobody to measure again.
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            MrTools tools;
+            render::Panel panel (registry, {}, tools);
+            panel.setSize (300, 800);
+            const auto program = [] (const char* shown)
+            {
+                return juce::String ("$show = ") + shown + "\nroot = Stack([c])\nc = Callout(\"info\", \"T\", \"**d**\", $show)\n";
+            };
+            panel.push (program ("true"));
+            panel.end();
+            panel.flushForTesting();
+
+            int asked = 0;
+            const auto spy = [&]
+            {
+                auto* root = dynamic_cast<render::RenderedComponent*> (panel.reconciler().find ("root"));
+                expect (root != nullptr);
+
+                if (root != nullptr)
+                    root->onPreferredSizeChanged = [&asked] { ++asked; };
+            };
+
+            for (const char* next : { "false", "true" })
+            {
+                asked = 0;
+                spy();
+                panel.applyPatch (program (next));
+                panel.flushForTesting();
+                expect (asked > 0, juce::String ("show = ") + next + ": the callout asked for a re-measure");
+            }
+        }
+
+        // Moved here from LayoutTextTests (Track 2 review M-8). Ruling M7: TextContent is Markdown whatever its newlines, as in the
+        // reference (TextContentWrapper.tsx:56-74: remark-gfm + remark-breaks). "a\n\nb" is two paragraphs, a leading or trailing blank
+        // line is not content, and a single newline is a hard break.
+        beginTest ("blankLinesAreMeasuredAndDrawn: Markdown heights, exactly the Markdown line count, no truncation");
+        {
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            MrTools tools;
+            const auto heightOf = [&] (const juce::String& text, MdTextView** viewOut = nullptr, int* viewHeight = nullptr)
+            {
+                render::Panel panel (registry, {}, tools);
+                panel.setSize (300, 600);
+                panel.push ("root = TextContent(\"" + text.replace ("\r", "\\r").replace ("\n", "\\n") + "\")\n");
+                panel.end();
+                panel.flushForTesting();
+                auto* root = panel.reconciler().find ("root");
+                MdTextView* shownView = nullptr;
+
+                for (auto* v : mdViewsIn (root))
+                    if (v->markdown().isNotEmpty())
+                        shownView = v;
+
+                expect (shownView != nullptr, "the text is drawn by a Markdown view");
+
+                if (viewOut != nullptr && shownView != nullptr)
+                {
+                    *viewOut = shownView;
+                    const auto glyphs = [] (const juce::String& str)
+                    {
+                        int n = 0;
+
+                        for (auto ch : str)
+                            if (! juce::CharacterFunctions::isWhitespace (ch))
+                                ++n;
+
+                        return n;
+                    };
+
+                    expectEquals (glyphs (shownView->plainText()), glyphs (text), "every glyph is drawn");
+                    expect (root != nullptr && root->getHeight() >= shownView->heightFor (shownView->getWidth()),
+                            "the root covers the view's own height");
+
+                    if (viewHeight != nullptr)
+                        *viewHeight = shownView->heightFor (shownView->getWidth());
+                }
+
+                return root != nullptr ? root->getHeight() : -1;
+            };
+
+            const auto one = heightOf ("a");
+            const auto box = heightOf ("a\r\nb") - one;
+            expect (one > 0 && box > 0, "a hard break adds one line box");
+
+            // Exactly the Markdown line count: a paragraph break adds a line box and the paragraph gap.
+            for (const char* text : { "a\n\nb", "a\n\n\nb", "a\r\n\r\nb" })
+            {
+                MdTextView* view = nullptr;
+                expectEquals (heightOf (text, &view), one + box + (int) openui::render::markdown::mdParagraphGap,
+                              "two paragraphs: " + juce::String (text).replace ("\r", "\\r").replace ("\n", "\\n"));
+            }
+
+            expectEquals (heightOf ("a\r\nb"), one + box, "a hard break is two lines");
+
+            for (const char* text : { "\na", "a\n", "a\n\n" })
+            {
+                MdTextView* view = nullptr;
+                expectEquals (heightOf (text, &view), one, "one line: " + juce::String (text).replace ("\n", "\\n"));
+            }
+        }
+
+        beginTest ("hostLookColoursCode: under a light and a dark host look a fenced block's text is the host ink and reads on its ground");
+        {
+            // M-10: the code ground (`display`), its text (`codePlain`) and the task box (`primary`/`onPrimary`) came from the light tokens
+            // under any host look. A fenced block alone has one run, so its colour is read off textColours().
+            for (const bool dark : { false, true })
+            {
+                juce::LookAndFeel_V4 host (dark ? juce::LookAndFeel_V4::getDarkColourScheme() : juce::LookAndFeel_V4::getLightColourScheme());
+                FmHarness h;
+                h.load ("root = TextContent(\"```\\nx = 1\\n```\")\n");
+                h.panel.setLookAndFeel (&host);
+                h.panel.flushForTesting();
+                tests::renderAt (h.panel, 420);
+                const auto ink = host.findColour (juce::Label::textColourId);
+                const auto ground = host.findColour (juce::ResizableWindow::backgroundColourId);
+                const juce::String which = dark ? "dark host: " : "light host: ";
+                MdTextView* shown = nullptr;
+
+                for (auto* v : mdViewsIn (h.at ("root")))
+                    if (v->markdown().isNotEmpty())
+                        shown = v;
+
+                expect (shown != nullptr, which + "the block is drawn by a Markdown view");
+
+                if (shown != nullptr)
+                {
+                    const auto runs = shown->textColours();
+                    expect (! runs.empty(), which + "has a text run");
+
+                    for (auto run : runs)
+                    {
+                        expect (run == ink, which + "the code text is the host's ink");
+                        expectGreaterOrEqual (fmContrast (run, ground), 4.5, which + "and reads on the host ground");
+                    }
+                }
+
+                h.panel.setLookAndFeel (nullptr);
             }
         }
 

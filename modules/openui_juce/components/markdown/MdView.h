@@ -12,7 +12,7 @@
 // in the same translation unit (MdLayout.cpp).
 //
 // Colours follow MarkDownRenderer (Ruling M6): under an OpenUI look the theme's tokens; under a host look the light tokens with
-// every colour the layout reads derived from the host's own colours. Both views and MarkDownRenderer go through mdApplyTokens, so
+// every colour the layout reads derived from the host's own colours (code ground and text and the task box included). Both views and MarkDownRenderer go through mdApplyTokens, so
 // the rule lives in one place. A link click sends `OpenUrl(href)` through Runtime::trigger and opens nothing itself.
 
 namespace openui::render::markdown
@@ -58,11 +58,18 @@ namespace openui::render::markdown
         next.hairline = ink.withAlpha (0.2f);
         next.border = ink.withAlpha (0.35f);
         next.link = look.findColour (juce::HyperlinkButton::textColourId);
+        // The code ground and its text, and the checked task box (Track 2 review M-10): a sunk patch of the host's own ground with the
+        // host's ink on it, and the host's "on" button colour with whichever of black or white reads on it.
+        next.display = background.interpolatedWith (ink, 0.08f);
+        next.codePlain = ink;
+        next.primary = look.findColour (juce::TextButton::buttonOnColourId);
+        next.onPrimary = next.primary.contrasting (1.0f);
 
         const auto& h = host.tokens;
         const auto same = host.valid && h.ground == next.ground && h.field == next.field && h.ink == next.ink
                           && h.secondaryInk == next.secondaryInk && h.link == next.link && h.hairline == next.hairline
-                          && h.border == next.border;
+                          && h.border == next.border && h.display == next.display && h.codePlain == next.codePlain
+                          && h.primary == next.primary && h.onPrimary == next.onPrimary;
 
         if (! same)
         {
@@ -212,6 +219,9 @@ namespace openui::render::markdown
             layout.paint (g, area());
         }
 
+        /** The layout is placed again on every hit test, deliberately: a parent asks heightFor() at other widths while it lays out, which
+            re-places the shared layout, so the placement left by resized() cannot be trusted here. placeNow() is a cache hit (the same
+            width and tokens), so the cost per mouse move is two comparisons (Track 2 review M-5). */
         bool hitTest (int x, int y) override
         {
             placeNow();
@@ -220,6 +230,7 @@ namespace openui::render::markdown
 
         void mouseMove (const juce::MouseEvent& e) override
         {
+            placeNow();   // hitTest places first in practice; placing here too keeps these two correct on their own (M-6)
             setMouseCursor (layout.linkAt (e.position - originOf()).has_value() ? juce::MouseCursor::PointingHandCursor
                                                                                 : juce::MouseCursor::NormalCursor);
         }
@@ -228,6 +239,8 @@ namespace openui::render::markdown
         {
             if (e.mouseWasDraggedSinceMouseDown())
                 return;
+
+            placeNow();
 
             if (const auto href = layout.linkAt (e.position - originOf()))
             {

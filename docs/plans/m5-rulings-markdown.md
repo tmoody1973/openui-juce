@@ -75,7 +75,7 @@ caller passes `themeOf (*this)`, which is the light tokens.
   `Label::textColourId`, `secondaryInkOf (*this)`), and a different tokens object or ink empties the cache. So a `Panel::setTheme` or a
   look change rebuilds the laid-out runs, not only the next paint. No change to MdLayout was needed for the carried 2.2 note.
   Under a host look that is not an OpenUILookAndFeel, `themeOf` answers the light tokens (its documented contract): the body and
-  secondary inks follow the host look, the structural colours (link, rules, code ground) stay the light tokens.
+  secondary inks follow the host look, the structural colours stay the light tokens (superseded by the pre-merge tidy: every colour the layout reads, including code ground and text and the task box, now derives from the host look; see Ruling M11).
 - `MdLayout::textColours()` (new, read-only) lists the colour of every cached text run, so a test reads the theme switch from the
   laid-out text. `MarkdownView` (in MdLayout.h) is the test seam, as `TableView` is for Table.
 - Variants: `clear` paints nothing and has no padding; `card` fills the `field` token and `sunk` the `ground` token, both with padding 16
@@ -137,11 +137,30 @@ read it. No `setTitle` call remains. Offscreen there is no native window, so `Co
 Carried item 2 is finished in the hosts. `TextRun` carries a `dirty` flag set only when `setText` or `setStyle` changes something
 (`setStyle` returns early for an equal style). `TextBlock::changed()` always re-lays itself out, but calls `invalidatePreferredSize()`
 only when a run was dirty or the block's own geometry changed (content margins, which runs are present, bottom margin), so a card
-family that moves its margins before calling `changed()` still invalidates. The reconciler never calls `update()` for an identical re-parse (Reconciler.cpp:377), so an identical re-parse says nothing about
-the guard. The test (`sizeNeutralUpdateDoesNotRelayoutTheRoot`) instead drives `update()` with a prop that does not affect size (Callout
-variant, IconText icon and variant; ImageText src is not size-neutral, a new image asks to be measured again), checks `Reconciler::updates()` rose so `update()` really ran, and expects zero
-"my size changed" requests (a spy on the root's `onPreferredSizeChanged`, which the Panel only replaces at the end of a pass, so
-it sees the calls made during `update()`; root re-layouts cannot, because the Panel ignores the handler mid-pass). A control grows the
-text so it wraps and expects more than 0. Shown failing with the guard removed (mutation: one request on each of the three cases). The three cases cover Callout and IconText; the plain text components share the same `TextBlock::changed()` but are not driven individually. The `sizeInvalidations()` seam and `MdTextView::onContentChanged` are removed.
-OptionCards: the link target (runtime and form) is refreshed on every `applyProps`, not only when the items change; a mouse-level test
-clicks a link inside a card (opens it, does not toggle) and off it (toggles), offscreen.
+family that moves its margins before calling `changed()` still invalidates.
+
+The reconciler never calls `update()` for an identical re-parse (Reconciler.cpp:377), so an identical re-parse says nothing about the
+guard. The test (`sizeNeutralUpdateDoesNotRelayoutTheRoot`) instead drives `update()` with a prop that does not affect size (Callout
+variant, IconText icon and variant; ImageText src is not size-neutral, a new image asks to be measured again), checks that
+`Reconciler::updates()` rose so `update()` really ran, and expects zero "my size changed" requests. The spy is on the root's
+`onPreferredSizeChanged`, which the Panel only replaces at the end of a pass, so it sees the calls made during `update()`; root
+re-layouts cannot, because the Panel ignores the handler mid-pass. A control grows the text so it wraps and expects more than 0. Shown
+failing with the guard removed (mutation: one request on each of the three cases). The three cases cover Callout and IconText; the
+plain text components share the same `TextBlock::changed()` but are not driven individually. The `sizeInvalidations()` seam and
+`MdTextView::onContentChanged` are removed.
+
+OptionCards: the link target (runtime and form) is refreshed on every `applyProps`, not only when the items change, in one place after
+the pills are synced; a mouse-level test clicks a link inside a card (opens it, does not toggle) and off it (toggles), offscreen.
+
+A Callout hidden by its bound `$show` measures 0, so showing or hiding it changes the height with the text unchanged. `CdCallout::update`
+asks for a re-measure itself when `shown` changes (Track 2 review M-1). A visibility flag in the guard's key was tried and dropped:
+it also fires once when the parent mounts the block, a false alarm on every first update.
+
+## Ruling M11: the host look owns the code ground and the task box too (Track 2 review M-10, pre-merge tidy)
+
+Under a host look (no OpenUILookAndFeel in force) `mdApplyTokens` now derives the four structural colours that Ruling M6 had left on
+the light tokens: `display` (the code ground) is the host's window ground nudged 8 percent toward the body ink, `codePlain` is the body
+ink, `primary` (the checked task box) is the host's `TextButton::buttonOnColourId`, and `onPrimary` is black or white, whichever reads
+on it. `hostLookColoursCode` runs a fenced block under a light and a dark `LookAndFeel_V4` and checks the code text is the host ink
+and reads on the host ground (4.5 : 1). It failed before the change (light host: contrast 1.29). The task box has no test seam; its
+colours follow the same derivation.

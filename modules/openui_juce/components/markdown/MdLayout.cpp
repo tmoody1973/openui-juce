@@ -245,7 +245,7 @@ namespace openui::render::markdown
             switch (b.kind)
             {
                 case MdBlock::heading:   return next != nullptr && next->kind == MdBlock::paragraph ? 8.0f : 18.0f;
-                case MdBlock::paragraph: return next != nullptr && next->kind == MdBlock::paragraph ? 18.0f : 0.0f;
+                case MdBlock::paragraph: return next != nullptr && next->kind == MdBlock::paragraph ? mdParagraphGap : 0.0f;
                 case MdBlock::list:      return b.ordered ? 20.0f : 24.0f;
                 case MdBlock::rule:      return 48.0f;
                 case MdBlock::quote:     return 25.0f;

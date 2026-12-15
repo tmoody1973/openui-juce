@@ -73,7 +73,7 @@ namespace openui::render
 
     /** Display text for a value: the language's own ECMA ToString (null and void are empty). One helper for every
         label, title and field text, so 5 shows "5" (not juce's "5.0") and NaN, which juce::var::toString() would
-        cast to int (undefined, juce_String.cpp:2281), shows "NaN". m3-rulings.md Ruling 29. */
+        cast to int (undefined, juce_String.cpp:2281), shows "NaN". */
     inline juce::String fieldText (const juce::var& v)
     {
         return lang::toJsString (v);
@@ -159,6 +159,10 @@ namespace openui::render
         bool fieldRequired() const override        { return rules["required"].isBool() && (bool) rules["required"]; }
 
     protected:
+        /** The Panel's runtime and the enclosing form's name, for a control that dispatches a link click (Task 2.4). */
+        lang::Runtime* hostRuntime() const noexcept       { return runtime; }
+        const juce::String& hostForm() const noexcept     { return form; }
+
         virtual void applyProps (const juce::var& props) = 0;
         /** Shows the store's value (void: none) unless a person's edit has not reached the store yet. */
         virtual void applyIncoming (const juce::var& value) = 0;

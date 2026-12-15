@@ -145,11 +145,11 @@ namespace openui::render
                 if (variant == "sunk")
                 {
                     g.setColour (findColour (juce::TextEditor::backgroundColourId));
-                    g.fillRoundedRectangle (r, 12.0f);
+                    g.fillRoundedRectangle (r, theme::themeOf (*this).radiusLarge);
                 }
 
                 g.setColour (findColour (juce::GroupComponent::outlineColourId));
-                g.drawRoundedRectangle (r, 12.0f, 1.0f);   // radius-xl (checkBoxGroup.css:41)
+                g.drawRoundedRectangle (r, theme::themeOf (*this).radiusLarge, 1.0f);   // the group frame has a card's corner (not the reference's radius-xl)
             }
 
         protected:
@@ -367,6 +367,5 @@ namespace openui::render
         registry.add (standardComponent ("RadioItem", {}, data));
         registry.add (standardComponent ("SwitchGroup", {}, [] { return std::make_unique<ChoiceRowsComponent> (ChoiceKind::switchItems); }));
         registry.add (standardComponent ("SwitchItem", {}, data));
-        registerChoiceCardComponents (registry);
     }
 }

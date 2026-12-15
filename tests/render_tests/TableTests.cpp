@@ -395,6 +395,41 @@ struct TableTests : juce::UnitTest
             }
         }
 
+        beginTest ("componentCellsFollowTheHeaderAtOnce: right after a resize, with no message-loop turn, each cell sits under its column");
+        {
+            FmHarness h;
+            h.load (tbTickets);
+            auto* t = tbView (h.at ("tbl"));
+            expect (t != nullptr);
+
+            if (t != nullptr)
+            {
+                auto* box = tbBox (*t);
+                const auto misplaced = [&]
+                {
+                    int bad = 0, checked = 0;
+
+                    for (int row = 0; row < t->rowCount(); ++row)
+                        for (int col = 1; col <= 2; ++col)   // the Tag and Button columns
+                            if (auto* cell = t->cellComponent (row, col))
+                            {
+                                ++checked;
+                                bad += box->getLocalPoint (cell->getParentComponent(), juce::Point<int>()).x
+                                               == box->getHeader().getColumnPosition (col).getX() ? 0 : 1;
+                            }
+
+                    expectGreaterThan (checked, 0, "there are component cells to check");
+                    return bad;
+                };
+
+                for (const auto width : { 300, 520, 410 })
+                {
+                    h.panel.setSize (width, 640);   // no pump, no flush: what a person sees on the very next paint
+                    expectEquals (misplaced(), 0, "cells under their columns at width " + juce::String (width));
+                }
+            }
+        }
+
         beginTest ("tenThousandRows: a 10,000-row table updates and paints its visible page in under 500 ms");
         {
             FmHarness h;

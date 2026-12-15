@@ -3,10 +3,13 @@
 #include <openui_juce/openui_juce.h>
 
 #include "GalleryCatalog.h"
+#include "SwatchSheet.h"
 
 // The gallery app's one window (design 6.6, 6.13): a list down the left of every component sample and every
 // conformance fixture, and beside it a Panel, a speed slider, Restart, "Open .oui...", and a log of host events
 // and diagnostics. Choosing an entry streams it into a fresh Panel from a timer, then applies its follow-up edit.
+// A theme button cycles Light, Dark and High contrast; the theme belongs to the window, so a new Panel opens on it. The
+// first list row, "Theme swatches", shows the SwatchSheet in place of the Panel.
 
 namespace openui::gallery
 {
@@ -38,13 +41,26 @@ namespace openui::gallery
             empty is logged and leaves what is showing alone. */
         void openFile (const juce::File&);
 
+        /** The toolbar button that cycles Light, Dark, High contrast and back, and sets the Panel's theme. */
+        juce::TextButton& getThemeButton()  { return themeButton; }
+        theme::Theme galleryTheme() const   { return currentTheme; }
+
+        /** Shows the swatch sheet (all three token sets side by side) in place of the Panel, with no stream running. The
+            next entry, Restart or Open brings the Panel back. */
+        void showSwatches();
+        bool isShowingSwatches() const      { return swatchView.isVisible(); }
+        SwatchSheet& getSwatchSheet()       { return sheet; }
+
         bool isStreamFinished() const  { return finished; }
         render::Panel& getPanel()      { return *panel; }
         juce::String getLogText() const  { return log.getText(); }
 
         void resized() override;
+        void parentHierarchyChanged() override  { applyWindowGround(); }
 
     private:
+        void cycleTheme();
+        void applyWindowGround();
         int getNumRows() override;
         void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
         void selectedRowsChanged (int lastRowSelected) override;
@@ -63,14 +79,17 @@ namespace openui::gallery
         } tools;
 
         std::unique_ptr<render::Panel> panel;
-        // The toolbar sits on the window's light ground, so its text takes the Panel's light scheme (PanelLook is
-        // LookAndFeel_V4 with getLightColourScheme()); the list, buttons and log keep the default dark look, on their own
+        // The toolbar sits on the window's light ground, so its text takes a light scheme (the stock
+        // LookAndFeel_V4 light one; the gallery's theme switch comes later in M5); the list, buttons and log keep the default dark look, on their own
         // dark fills. Declared before the controls that use it, so it outlives them.
         juce::LookAndFeel_V4 toolbarLook { juce::LookAndFeel_V4::getLightColourScheme() };
         juce::Label speedLabel;
         juce::Slider speed;
-        juce::TextButton restartButton { "Restart" }, openButton { "Open .oui..." };
+        juce::TextButton restartButton { "Restart" }, openButton { "Open .oui..." }, themeButton;
         juce::TextEditor log;
+        SwatchSheet sheet;
+        juce::Viewport swatchView;
+        theme::Theme currentTheme = theme::Theme::light;
         std::vector<GalleryEntry> entries;
         juce::ListBox list { "entries", this };
         std::unique_ptr<juce::FileChooser> chooser;   // a member so it outlives launchAsync

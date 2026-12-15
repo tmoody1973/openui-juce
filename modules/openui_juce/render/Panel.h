@@ -5,6 +5,7 @@
 #include "OverlayHost.h"
 #include "Reconciler.h"
 #include "../lang/Runtime.h"
+#include "../theme/Theme.h"
 
 namespace openui::render
 {
@@ -19,15 +20,14 @@ namespace openui::render
         `onEvent` may delete the Panel: the Runtime allows it, and the Panel touches nothing of its
         own after calling into the Runtime. Message thread only; every public method asserts it.
 
-        Look: the Panel sets its own light LookAndFeel_V4 (decision 008: light is the default) so every control
-        under it reads dark on light. A host that wants another look calls `Panel::setLookAndFeel` itself, which
-        replaces this one for the whole subtree (`setLookAndFeel (nullptr)` then falls back to the look of the Panel's
-        nearest ancestor that has one, and only when none has to the JUCE default look, which is dark
-        (juce_Component.cpp L2246-2252); to return to the light default the host keeps its own `LookAndFeel_V4` with
-        `getLightColourScheme()` and sets that). A look set on an ANCESTOR of the Panel does not reach the Panel's
-        children, because the Panel's own look is nearer; call `Panel::setLookAndFeel`. The Panel paints its look's
-        `ResizableWindow::backgroundColourId`, so a look whose window colour is transparent gives a transparent Panel
-        (the host's ground must then suit the look's text). Milestone 5's theming supersedes all of this. */
+        Look (design 6.2): the Panel owns one `theme::OpenUILookAndFeel` per theme for its whole life and sets the one for
+        `theme()` on itself, so every control under it reads that theme's tokens (`theme::themeOf`). Light is the default
+        (decision 008); `setTheme` switches at run time and allocates nothing. A host that wants a look of its own calls
+        `Panel::setLookAndFeel` itself, which replaces the theme's look for the whole subtree (`themeOf` then answers the light
+        tokens); it must parent ComboBox pop-ups as `OpenUILookAndFeel::getOptionsForComboBoxPopupMenu` does. A look set on an
+        ANCESTOR of the Panel does not reach the Panel's children, because the Panel's own look is nearer. The Panel paints its
+        look's `ResizableWindow::backgroundColourId` (the `panel` token under every theme), so a host look whose window colour
+        is transparent gives a transparent Panel. */
     /** The Panel's tooltip window (a child of the Panel, never a desktop window). It answers only for components
         inside `owner` (final review ledger 119): JUCE's TooltipWindow asks whatever component is under the mouse,
         so without this a host component next to the Panel would get its tip drawn inside the Panel. */
@@ -63,6 +63,12 @@ namespace openui::render
 
         /** Takes the library spec from the caller (the one the program is evaluated against). */
         Panel (const ComponentRegistry&, juce::var librarySpec, lang::FunctionMap, lang::ToolProvider&);
+
+    private:
+        /** `unregistered` is worked out once, from `librarySpec`, for the lang layer and the Reconciler alike. */
+        Panel (const ComponentRegistry&, juce::var librarySpec, juce::StringArray unregistered, lang::FunctionMap, lang::ToolProvider&);
+
+    public:
 
         ~Panel() override;
 
@@ -123,6 +129,15 @@ namespace openui::render
             closing the Panel blocks the message thread until it returns. */
         void setImageFetcher (ImageLoader::Fetch fetch)  { imageLoader.setFetcher (std::move (fetch)); }
 
+        /** The image URLs still waiting for an answer (tests wait for 0 before they look at a picture). */
+        int pendingImagesForTesting() const  { return imageLoader.pendingCount(); }
+
+        /** Switches every control under the Panel to `theme`'s look. Nothing is created and nothing rebuilds; controls repaint.
+            A descendant that holds the old theme's look explicitly is cleared first, so none stays on it. The current theme
+            does nothing. */
+        void setTheme (theme::Theme);
+        theme::Theme theme() const;
+
         /** Fills with the look's window colour, so the text colours the look gives always have the ground they were chosen for. */
         void paint (juce::Graphics&) override;
 
@@ -135,6 +150,7 @@ namespace openui::render
         void handleAsyncUpdate() override;
         void visibilityChanged() override;
         void parentHierarchyChanged() override;
+        theme::OpenUILookAndFeel& lookFor (theme::Theme);
 
         // Shared so a pass in flight can keep them alive if a control's callback deletes the panel. The services come
         // before the reconciler: its components may read them until they are destroyed (R11 rule 5), and ~Panel() nulls
@@ -142,22 +158,11 @@ namespace openui::render
         std::shared_ptr<lang::Runtime> runtimeImpl;
         std::shared_ptr<PanelServices> servicesImpl;
         std::shared_ptr<Reconciler> reconcilerImpl;
-        /** The light look, with pop-ups that stay inside the window: JUCE builds a ComboBox's menu without a parent, which
-            makes it a separate OS window (plugin hosts handle those badly). This one parents it to the top-level
-            component the ComboBox sits in. A host that replaces the Panel's look must override
-            `getOptionsForComboBoxPopupMenu` the same way, or every Select pops up in its own window. */
-        struct PanelLook final : juce::LookAndFeel_V4
-        {
-            PanelLook() : juce::LookAndFeel_V4 (juce::LookAndFeel_V4::getLightColourScheme()) {}
 
-            juce::PopupMenu::Options getOptionsForComboBoxPopupMenu (juce::ComboBox& box, juce::Label& label) override
-            {
-                return juce::LookAndFeel_V4::getOptionsForComboBoxPopupMenu (box, label).withParentComponent (box.getTopLevelComponent());
-            }
-        };
-
-    private:
-        PanelLook lightLook;   // before the children: they use it
+        // Before the children: they use them. One per theme for the Panel's whole life, so a switch allocates nothing.
+        theme::OpenUILookAndFeel lightLook { theme::Theme::light }, darkLook { theme::Theme::dark },
+                                 contrastLook { theme::Theme::highContrast };
+        theme::Theme currentTheme = theme::Theme::light;
         juce::Viewport viewport;
         OverlayHost overlayHost;   // after the viewport: above it. Destroyed before the reconciler's components, which hold it by SafePointer
         ImageLoader imageLoader;   // its destructor joins its workers; results still posted are dropped

@@ -151,7 +151,7 @@ struct TextBlockTests : juce::UnitTest
             expect (positive != neither && negative != neither, "a subtext with no sign has no tone");
             expect (positive.getGreen() > positive.getRed(), "positive is green");
             expect (negative.getRed() > negative.getGreen(), "negative is red");
-            expect (neither.getRed() == neither.getGreen() && neither.getGreen() == neither.getBlue(), "no tone is neutral grey");
+            expect (neither == theme::tokensFor (theme::Theme::light).secondaryInk, "no tone is the theme's secondaryInk token (m5-rulings.md Ruling 4, updated by Task 0.2)");
             expect (primary != positive && primary != negative, "the value line carries no tone");
 
             // The tone follows the subtext: a text subtext variant never tones, whatever the sign.

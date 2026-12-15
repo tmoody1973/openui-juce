@@ -1,0 +1,4 @@
+root = Stack([title, a, b], "column", "s")
+title = TextContent("Label: a short line of text", "large-heavy")
+a = Label("Delivery address")
+b = Label("Order number 1042")

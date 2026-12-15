@@ -43,7 +43,8 @@ juce_add_gui_app(OpenUIGallery
 target_sources(OpenUIGallery PRIVATE
     Main.cpp
     GalleryWindow.cpp
-    GalleryCatalog.cpp)
+    GalleryCatalog.cpp
+    SwatchSheet.cpp)
 
 target_compile_definitions(OpenUIGallery PRIVATE
     JUCE_WEB_BROWSER=0

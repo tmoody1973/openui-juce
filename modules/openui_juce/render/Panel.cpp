@@ -1,16 +1,32 @@
 #include "Panel.h"
 
+#include <utility>
+#include <vector>
+
 namespace openui::render
 {
     namespace
     {
         constexpr int panelTimerMs = 50;
 
-        lang::Library panelLibrary (const juce::var& spec)
+        lang::Library panelLibrary (const juce::var& spec, const juce::StringArray& unregistered)
         {
-            auto library = lang::Library::fromJson (spec);
+            auto library = lang::Library::fromJson (spec, unregistered);
             jassert (library.has_value());   // the registry's own spec always parses
             return library.value_or (lang::Library{});
+        }
+
+        /** Clears `look` from every descendant of `root` that holds it explicitly. Called on one that only inherits it, `setLookAndFeel
+            (nullptr)` changes nothing and sends nothing (juce_Component.cpp L2257), so the walk touches only the holders. */
+        void panelClearLookBelow (juce::Component& root, const juce::LookAndFeel& look)
+        {
+            for (auto* child : root.getChildren())
+            {
+                if (&child->getLookAndFeel() == &look)
+                    child->setLookAndFeel (nullptr);
+
+                panelClearLookBelow (*child, look);
+            }
         }
     }
 
@@ -20,14 +36,19 @@ namespace openui::render
     }
 
     Panel::Panel (const ComponentRegistry& registry, juce::var librarySpec, lang::FunctionMap functions, lang::ToolProvider& tools)
-        : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec), std::move (functions), tools)),
+        : Panel (registry, librarySpec, ComponentRegistry::unregisteredIn (librarySpec), std::move (functions), tools)
+    {
+    }
+
+    Panel::Panel (const ComponentRegistry& registry, juce::var librarySpec, juce::StringArray unregistered, lang::FunctionMap functions, lang::ToolProvider& tools)
+        : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec, unregistered), std::move (functions), tools)),
           servicesImpl (std::make_shared<PanelServices> (PanelServices { &overlayHost, &imageLoader })),
-          reconcilerImpl (std::make_shared<Reconciler> (registry, librarySpec)),
+          reconcilerImpl (std::make_shared<Reconciler> (registry, librarySpec, unregistered)),
           vblank (this, [this] { if (dirty) reconcileNow(); })
     {
         JUCE_ASSERT_MESSAGE_THREAD
 
-        setLookAndFeel (&lightLook);
+        setLookAndFeel (&lookFor (currentTheme));   // light by default (decision 008)
         addAndMakeVisible (viewport);
         addChildComponent (overlayHost);   // hidden until something is shown
         viewport.setScrollBarsShown (true, false);
@@ -57,6 +78,9 @@ namespace openui::render
         stopTimer();
         cancelPendingUpdate();
         setLookAndFeel (nullptr);   // JUCE: a look must outlive every component that uses it
+
+        for (auto* look : { &lightLook, &darkLook, &contrastLook })   // and a descendant may hold one explicitly
+            panelClearLookBelow (*this, *look);
         viewport.setViewedComponent (nullptr, false);   // the reconciler owns the root
     }
 
@@ -112,6 +136,36 @@ namespace openui::render
     {
         JUCE_ASSERT_MESSAGE_THREAD
         runtimeImpl->applyPersisted (saved);
+    }
+
+    void Panel::setTheme (theme::Theme newTheme)
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+
+        if (newTheme == currentTheme)
+            return;
+
+        panelClearLookBelow (*this, lookFor (currentTheme));   // none should hold it; any that does would stay on it
+        currentTheme = newTheme;
+        setLookAndFeel (&lookFor (newTheme));   // reaches every child: sendLookAndFeelChange, juce_Component.cpp L2272-2286
+    }
+
+    theme::Theme Panel::theme() const
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+        return currentTheme;
+    }
+
+    theme::OpenUILookAndFeel& Panel::lookFor (theme::Theme t)
+    {
+        switch (t)
+        {
+            case theme::Theme::dark:          return darkLook;
+            case theme::Theme::highContrast:  return contrastLook;
+            case theme::Theme::light:         break;
+        }
+
+        return lightLook;
     }
 
     bool Panel::isStreaming() const
@@ -282,6 +336,40 @@ namespace openui::render
         runtime->settleCarries();
     }
 
+    namespace
+    {
+        /** Lays out again, top-down, the components invalidatePreferredSize marked stale whose resized() has not run since:
+            `laidOut` says it has (its size changed). Only the marked chain is visited: an unmarked RenderedComponent has
+            nothing marked below it. Components that are not RenderedComponents (a Viewport and its holder) are passed through. */
+        void panelRelayoutStale (juce::Component& c, bool laidOut)
+        {
+            auto* rendered = dynamic_cast<RenderedComponent*> (&c);
+
+            if (rendered != nullptr && ! std::exchange (rendered->layoutStale, false))
+                return;
+
+            std::vector<juce::Rectangle<int>> before;
+
+            for (auto* child : c.getChildren())
+                before.push_back (child->getBounds());
+
+            if (rendered != nullptr && ! laidOut)
+                rendered->resized();
+
+            // Re-entry: the resized() above, or one further down, can call invalidatePreferredSize(), whose Panel handler can run
+            // layoutRoot() and so this function again before the loop below ends. That nested pass can add or remove children of
+            // `c` (setSlotChildren removes a child that is no longer listed; it never deletes one, RenderedComponent.h). The loop
+            // walks this copy, not the live list, so a change mid-loop cannot move it past the end or skip an entry, and every
+            // pointer in it stays valid because the reconciler, not the parent, owns the components.
+            const auto children = c.getChildren();
+
+            for (int i = 0; i < children.size(); ++i)
+                // A size change, not a move: JUCE calls resized() only when the size changes (juce_Component.cpp setBounds).
+                panelRelayoutStale (*children[i], i < (int) before.size()
+                                                      && children[i]->getBounds().withZeroOrigin() != before[(size_t) i].withZeroOrigin());
+        }
+    }
+
     void Panel::layoutRoot()
     {
         auto* root = dynamic_cast<RenderedComponent*> (viewport.getViewedComponent());
@@ -291,6 +379,8 @@ namespace openui::render
 
         // The height depends on the width, and a vertical scrollbar appearing or going changes the
         // width: size, re-read, and size again (the third pass settles it; a bar that flips every time cannot).
+        const auto before = root->getBounds();
+
         for (int attempt = 0; attempt < 3; ++attempt)
         {
             const auto width = viewport.getMaximumVisibleWidth();
@@ -299,5 +389,8 @@ namespace openui::render
             if (viewport.getMaximumVisibleWidth() == width)
                 break;
         }
+
+        // A child asked to be measured again but its container's size came out the same: lay the marked chain out again.
+        panelRelayoutStale (*root, root->getBounds() != before);
     }
 }

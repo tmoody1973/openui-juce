@@ -230,8 +230,9 @@ struct CardTests : juce::UnitTest
                 return (juce::uint32) 0;
             };
 
-            expectEquals ((juce::int64) titleColour ("neutral"), (juce::int64) 0xff374151, "neutral: its ink");
-            expectEquals ((juce::int64) titleColour ("info"), (juce::int64) 0xff1e40af, "info: its ink");
+            const auto& tokens = theme::tokensFor (theme::Theme::light);   // the tokens are the source of truth (Ruling 9)
+            expectEquals ((juce::int64) titleColour ("neutral"), (juce::int64) tokens.neutral.ink.getARGB(), "neutral: its ink");
+            expectEquals ((juce::int64) titleColour ("info"), (juce::int64) tokens.info.ink.getARGB(), "info: its ink");
         }
 
         beginTest ("tagVariantsDiffer");

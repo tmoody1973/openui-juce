@@ -402,29 +402,13 @@ namespace openui::render
                 (a forward reference resolved by a later statement) is moved to its place. */
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : items)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
+                remountSlot (*this, items, children);
 
-                items.clear();
-
-                for (auto* child : children)
-                    if (child != nullptr)
-                        items.emplace_back (child);
-
-                std::vector<juce::Component*> kids;   // the new list, not yet all ours: liveChildren() would skip newcomers
+                std::vector<juce::Component*> kids;   // the new list, in order
 
                 for (auto* child : children)
                     if (child != nullptr)
                         kids.push_back (child);
-
-                int index = 0;
-
-                for (auto* kid : kids)
-                    if (kid->getParentComponent() != this)
-                        addAndMakeVisible (kid, index++);
-                    else
-                        ++index;
 
                 bool inOrder = getNumChildComponents() == (int) kids.size();
 

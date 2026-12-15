@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // ListBlock, ListItem, EntityList, Steps and StepsItem (Milestone 4, task 4). Reference behaviour:
 // docs/plans/research/m4-reference-behaviour.md sections 8, 9 and 14 (OpenUI react-ui 0.20.3). The unity build lists
@@ -11,7 +12,7 @@
 // settles all rows again. The indicator is 40 x 40 (small 36) with a subtitle anywhere in the block, else 24 x 24 (small 20).
 // The `number` variant writes index + 1 in it; the `image` variant leaves it empty: the picture itself needs the image
 // cache of the Image task, so until then the indicator box is what an image row shows (design 6.1: an item with no image
-// shows the box too). Only an item with an `action` is clickable: a click runs `runtime->trigger (title, "", action)`, the
+// shows the box too). Only an item with an `action` is clickable, and not while a reply streams (a Button is disabled then too): a click runs `runtime->trigger (title, "", action)`, the
 // path a Button takes, with the item's title as the label; the row then gets a chevron, the optional `actionLabel`, a
 // hover tint and a 1 px divider (not under the last row). Enter and Space also run the action: the reference has
 // `role=button` and `tabIndex 0` but no key handler, a gap this renderer does not copy (accessibility basics).
@@ -59,13 +60,11 @@ namespace openui::render
             return v.isVoid() ? juce::String() : lang::toJsString (v);
         }
 
-        constexpr float lsSecondaryAlpha = 0.6f;
-        constexpr juce::uint32 lsSunk = 0xfff5f5f6, lsSunkHover = 0xffe5e7eb, lsDivider = 0xffe5e7eb, lsBadgeBorder = 0xffd1d5db;
 
         /** Idempotent: the colour is rebuilt from the look and feel's, not from what an earlier call set. */
         void lsFade (ToneLabel& label, bool faded)
         {
-            if (faded)   label.setTone (std::nullopt, lsSecondaryAlpha);
+            if (faded)   label.setSecondary();
             else         label.clearTone();
         }
 
@@ -76,23 +75,7 @@ namespace openui::render
         public:
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : mounted)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
-
-                mounted.clear();
-
-                for (auto* child : children)
-                {
-                    if (child == nullptr)
-                        continue;
-
-                    if (child->getParentComponent() != this)
-                        addAndMakeVisible (child);
-
-                    mounted.emplace_back (child);
-                }
-
+                remountSlot (*this, mounted, children);
                 rowChanged();
             }
 
@@ -169,7 +152,7 @@ namespace openui::render
 
         //======================================================================
         constexpr int lsBigIndicator[] = { 40, 36 }, lsPlainIndicator[] = { 24, 20 };   // [small]
-        constexpr float lsBigRadius = 8.0f, lsPlainRadius = 6.0f, lsHoverScale = 1.1f;
+        constexpr float lsHoverScale = 1.1f;
         constexpr int lsListItemGap[] = { 12, 8 }, lsChevron = 16, lsActionGap = 8, lsClickablePad = 12;
 
         class LsListItem final : public TextBlock, public LsRow, public RowMarker
@@ -198,6 +181,7 @@ namespace openui::render
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
                 runtime = ctx.runtime;
+                streaming = ctx.streaming;   // as Button (applyContext): nothing runs while a reply streams, after end() it does
                 runs[0]->setText (lsText (p.props["title"]));
                 runs[1]->setText (lsText (p.props["subtitle"]));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -215,14 +199,15 @@ namespace openui::render
             void paint (juce::Graphics& g) override
             {
                 const auto size = (float) indicator();
-                const bool lit = hovered && clickable;
+                const bool lit = hovered && live();
                 auto box = juce::Rectangle<float> (0.0f, 0.0f, size, size);
 
                 if (lit)
                     box = box.withSizeKeepingCentre (size * lsHoverScale, size * lsHoverScale);
 
-                g.setColour (juce::Colour (lit ? lsSunkHover : lsSunk));
-                g.fillRoundedRectangle (box, place.hasSubtitle ? lsBigRadius : lsPlainRadius);
+                const auto& t = theme::themeOf (*this);   // the sunk indicator: `ground`, and `functionKey` (a step darker) under the pointer
+                g.setColour (lit ? t.functionKey : t.ground);
+                g.fillRoundedRectangle (box, t.radiusSmall);   // the marker is a small tile: a key's corner at both sizes
 
                 if (! place.imageVariant)
                 {
@@ -250,7 +235,7 @@ namespace openui::render
 
                 if (! place.last)
                 {
-                    g.setColour (juce::Colour (lsDivider));
+                    g.setColour (theme::themeOf (*this).hairline);
                     g.fillRect (0, getHeight() - 1, getWidth(), 1);
                 }
             }
@@ -265,13 +250,13 @@ namespace openui::render
 
             void mouseUp (const juce::MouseEvent& e) override
             {
-                if (clickable && ! e.mouseWasDraggedSinceMouseDown() && getLocalBounds().contains (e.getPosition()))
+                if (live() && ! e.mouseWasDraggedSinceMouseDown() && getLocalBounds().contains (e.getPosition()))
                     activate();
             }
 
             bool keyPressed (const juce::KeyPress& key) override
             {
-                if (clickable && (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey))
+                if (live() && (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey))
                 {
                     activate();
                     return true;
@@ -281,6 +266,10 @@ namespace openui::render
             }
 
         private:
+            /** Whether a click or Enter runs the action: it has one, and no reply is streaming. `clickable` alone still shapes the
+                row (chevron, padding, divider), so a row does not change size when the stream ends. */
+            bool live() const  { return clickable && ! streaming; }
+
             int indicator() const
             {
                 return (place.hasSubtitle ? lsBigIndicator : lsPlainIndicator)[place.small ? 1 : 0];
@@ -347,8 +336,8 @@ namespace openui::render
                     }
                 }
 
-                setMouseCursor (clickable ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
-                setWantsKeyboardFocus (clickable);
+                setMouseCursor (live() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+                setWantsKeyboardFocus (live());
                 repaint();
                 changed();
             }
@@ -371,17 +360,17 @@ namespace openui::render
             juce::var action;
             std::unique_ptr<juce::Drawable> chevron;
             juce::Colour chevronInk;   // what the chevron is tinted with now; the look's text colour, kept current
-            bool clickable = false, hovered = false;
+            bool clickable = false, hovered = false, streaming = false;
         };
 
         //======================================================================
         class LsListBlock final : public LsColumn
         {
         public:
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
                 imageVariant = lsText (p.props["variant"]) == "image";
-                small = lsText (p.props["size"]) == "small";
+                small = cardListSize (ctx, lsText (p.props["size"])) == "small";
                 rowChanged();
             }
 
@@ -405,6 +394,7 @@ namespace openui::render
             LsStepsItem()  : TextBlock ({ textBodyDefaultHeavy, textBodyDefault }, 0, 0)
             {
                 contentLeft = lsBadge + lsStepGap;
+                runs[1]->useMarkdown (markdown::MdProfile::commonMark);   // a step's details are full markdown; its title stays plain (Task 2.4)
             }
 
             bool rowHasSubtitle() const override  { return false; }
@@ -423,8 +413,9 @@ namespace openui::render
                 changed();
             }
 
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
+                linkTargets (ctx);
                 runs[0]->setText (lsText (p.props["title"]));
                 runs[1]->setText (lsText (p.props["details"]));
                 runs[0]->present = runs[0]->text.isNotEmpty();
@@ -439,9 +430,9 @@ namespace openui::render
             void paint (juce::Graphics& g) override
             {
                 const auto badge = juce::Rectangle<float> (0.0f, 0.0f, (float) lsBadge, (float) lsBadge);
-                g.setColour (juce::Colours::white);
+                g.setColour (theme::themeOf (*this).field);
                 g.fillEllipse (badge.reduced (0.5f));
-                g.setColour (juce::Colour (lsBadgeBorder));
+                g.setColour (theme::themeOf (*this).border);
                 g.drawEllipse (badge.reduced (0.5f), 1.0f);
                 g.setColour (runs[1]->label.findColour (juce::Label::textColourId));
                 g.setFont (textFontFor ({ 12.0f, false, 1.0f }));
@@ -449,7 +440,7 @@ namespace openui::render
 
                 if (! place.last)
                 {
-                    g.setColour (juce::Colour (lsDivider));
+                    g.setColour (theme::themeOf (*this).hairline);
                     g.fillRect (lsBadge / 2, lsBadge, 1, std::max (0, getHeight() - lsBadge));
                 }
             }
@@ -488,10 +479,15 @@ namespace openui::render
             LsEntityRow()  : left (textBodyDefault), right (textBodyDefault)
             {
                 right.label.setJustificationType (juce::Justification::topRight);
+                left.useMarkdown (markdown::MdProfile::inlineOnly);    // both cells are inline markdown (Task 2.4)
+                right.useMarkdown (markdown::MdProfile::inlineOnly);
+                right.md->setRightAligned (true);
             }
 
-            void set (const juce::var& row, Role newRole, bool small)
+            void set (const juce::var& row, Role newRole, bool small, const RenderContext& ctx)
             {
+                left.setLinkTarget (ctx);
+                right.setLinkTarget (ctx);
                 const auto* o = row.getDynamicObject();
                 const auto index = small ? 1u : 0u;
                 left.setStyle (lsEntityLeft[index]);
@@ -514,9 +510,9 @@ namespace openui::render
         class LsEntityList final : public RenderedComponent
         {
         public:
-            void update (const ComponentProps& p, const RenderContext&) override
+            void update (const ComponentProps& p, const RenderContext& ctx) override
             {
-                const bool small = lsText (p.props["size"]) == "small";
+                const bool small = cardListSize (ctx, lsText (p.props["size"])) == "small";   // small drops header and footer
                 std::vector<std::pair<juce::var, LsEntityRow::Role>> wanted;
 
                 if (! small && p.props["header"].getDynamicObject() != nullptr)
@@ -541,7 +537,7 @@ namespace openui::render
                 }
 
                 for (size_t i = 0; i < rows.size(); ++i)
-                    rows[i]->set (wanted[i].first, wanted[i].second, small);
+                    rows[i]->set (wanted[i].first, wanted[i].second, small, ctx);
 
                 resized();
                 invalidatePreferredSize();
@@ -550,7 +546,7 @@ namespace openui::render
 
             void paint (juce::Graphics& g) override
             {
-                g.setColour (juce::Colour (lsDivider));
+                g.setColour (theme::themeOf (*this).hairline);
 
                 for (const auto y : dividers)
                     g.fillRect (0, y, getWidth(), 1);

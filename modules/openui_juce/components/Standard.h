@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../render/ComponentRegistry.h"
+#include "../theme/Theme.h"
 #include <optional>
 
 namespace openui::render
@@ -18,17 +19,24 @@ namespace openui::render
     void registerFormComponents (ComponentRegistry&);     // Form, FormControl
     void registerTextFieldComponents (ComponentRegistry&); // Input, TextArea, Select, SelectItem
     void registerChoiceComponents (ComponentRegistry&);    // CheckBoxGroup, RadioGroup, SwitchGroup and their items
-    void registerChoiceCardComponents (ComponentRegistry&); // Chips, OptionCards and their items (called by registerChoiceComponents)
+    void registerChoiceCardComponents (ComponentRegistry&); // Chips, OptionCards and their items
     void registerSliderComponents (ComponentRegistry&);    // Slider
     void registerTextBlockComponents (ComponentRegistry&); // Text, BoldText, CodeBlock
     void registerCardComponents (ComponentRegistry&);      // Card, Callout, TextCallout, Tag, TagBlock, IconText
     void registerListComponents (ComponentRegistry&);      // ListBlock, ListItem, EntityList, Steps, StepsItem
-    void registerTableComponents (ComponentRegistry&);     // Table, Col (and, through it, EditableTable)
+    void registerTableComponents (ComponentRegistry&);     // Table, Col
     void registerEditableTable (ComponentRegistry&);       // EditableTable
-    void registerDisclosureComponents (ComponentRegistry&); // Tabs, TabItem, Accordion, AccordionItem (and Carousel and Modal, below)
-    void registerCarouselComponent (ComponentRegistry&);    // Carousel.cpp; called by registerDisclosureComponents
-    void registerModalComponent (ComponentRegistry&);       // Modal.cpp; called by registerDisclosureComponents
+    void registerDisclosureComponents (ComponentRegistry&); // Tabs, TabItem, Accordion, AccordionItem
+    void registerCarouselComponent (ComponentRegistry&);    // Carousel
+    void registerModalComponent (ComponentRegistry&);       // Modal
     void registerImageComponents (ComponentRegistry&);      // Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge
+
+    /** One function per Milestone 5 family. Each lives in its family's umbrella file (charts/Charts.cpp,
+        markdown/Markdown.cpp, cards/DateMetricsCards.cpp), which #includes that family's own .cpp files, so a track adds
+        files under its own folder and calls only here. registerStandardComponents calls each exactly once, in this order. */
+    void registerCharts (ComponentRegistry&);              // the chart family
+    void registerMarkdown (ComponentRegistry&);            // MarkDownRenderer
+    void registerDateMetricsCards (ComponentRegistry&);    // DatePicker, metrics, the composite card families
 
     /** Implemented by Callout, TextCallout and Tag: the colour that tells their variant apart (a banner's border,
         a tag's fill). Lets a test, or a host that restyles the card family, read it without painting. */
@@ -57,6 +65,10 @@ namespace openui::render
 
         /** True when the reference fades this text on purpose (a placeholder): the sweep holds it to 3:1, not 4.5:1. */
         virtual bool isSecondary() const  { return false; }
+
+        /** True for a control whose text is in child Labels or an editor (a text block, a CodeBlock): a sweep reads those
+            children, so it must not also measure this probe as a control painting its own text on its own ground. */
+        virtual bool textInChildren() const  { return false; }
     };
 
     /** Implemented by Table: what it shows and which page, so a test, or the stillness check, can read and drive it

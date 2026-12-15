@@ -9,6 +9,8 @@ Written 2026-12-14, when Milestone 6 (`dsp_core`) closed. The list combines two 
 3. **Re-run X1, R2 and ALLOC_G10 with the effects routed.** At rack level 1 the effect slots are unconnected and see silence. Until routing lands, the effect path has no whole-engine proof of block-size invariance, state round trip or zero allocation with signal flowing through it.
 4. **Extend the C1 effect-type row to all eight kinds.** Today it walks EQ → Delay → Reverb → Chorus → Phaser → EQ only. Compressor, Drive and Limiter are never switched under the click detector, and those include the kinds with latency.
 
+5. **First task: laptop keys play the pads (Tarik, 2026-12-14).** CLAUDE.md 4.2 says "sixteen computer keys map to pads in the standalone app". Today no key input exists in `apps/sixteen` or `dsp_core`. Key presses must reach the audio thread through a lock-free queue (`AbstractFifo`), not `MidiKeyboardState`, which takes a lock in `processNextMidiBuffer`. It needs a test that pressing a key yields that pad's note in the next block, with 0 allocations. MidiKeys (a third-party app) is the stopgap until then.
+
 ## Deferred to Milestone 7 by Milestone 6 rulings
 
 - **`set_effect` must call `Engine::setEffectType`.** This is the only writer of per-type effect defaults. Until it is called, changing an effect's type from a host's generic editor leaves p1–p6 at the previous type's values.

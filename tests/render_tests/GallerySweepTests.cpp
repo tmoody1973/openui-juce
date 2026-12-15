@@ -1,46 +1,24 @@
-#include "GalleryCatalog.h"
-#include "FormTestHarness.h"
+#include "SnapshotSupport.h"
 #include "../fixture_runner/FixtureCase.h"
-
+#include <map>
 
 using namespace openui;
 using namespace openui::formtest;
 
-// Milestone 4, design 6.6 and 6.7: the gallery sweep streams every sample of a component built so far
-// into a Panel one character at a time and expects a clean result; the factory count says how many of the
-// vendored library's 82 components have a real factory. Each M4 task adds its components to
-// m4ComponentsBuiltSoFar() and raises the factory count asserted below.
+// Design 6.6 and 6.7: the gallery sweep finds every component of the vendored library that has a real factory
+// (the same names the factory count counts), checks that a sample in apps/gallery/samples builds it (the name is in the evaluated tree), and streams
+// each sample into a Panel one character at a time, expecting a clean result. There is no hand-kept list of
+// components or samples: a new factory without a sample, or a sample that streams badly, turns this red.
+// A task that adds factories raises its family's term below; gsFactoriesExpected is their sum.
 
 namespace
 {
-    constexpr int gsTotalComponents = 28;   // the components Milestone 4 adds
-    constexpr int gsFactoriesExpected = 55;  // 27 from Milestone 3, plus Text, BoldText, CodeBlock (task 2) and Card, Callout, TextCallout, Tag, TagBlock, IconText (task 3) and ListBlock, ListItem, EntityList, Steps, StepsItem (task 4) and Table, Col (task 5) and EditableTable (task 6) and Tabs, TabItem, Accordion, AccordionItem (task 7) and Carousel (task 8) and Modal (task 9) and Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge (task 10); each M4 task adds its own
-
-    juce::var gsLibrary()
-    {
-        return juce::JSON::parse (juce::String::fromUTF8 (embedded::standardLibraryJson, embedded::standardLibraryJsonSize));
-    }
-
-    void gsCollectNames (const juce::var& v, juce::StringArray& out)
-    {
-        if (const auto* c = lang::asComponent (v))
-        {
-            out.addIfNotAlreadyThere (c->type);
-
-            for (const auto& p : c->getProperties())
-                gsCollectNames (p.value, out);
-        }
-        else if (const auto* items = v.getArray())
-        {
-            for (const auto& item : *items)
-                gsCollectNames (item, out);
-        }
-        else if (const auto* object = v.getDynamicObject())
-        {
-            for (const auto& p : object->getProperties())
-                gsCollectNames (p.value, out);
-        }
-    }
+    // One line per family, so parallel tracks edit different lines: each track raises its own term from 0.
+    constexpr int gsBaseFactories = 55;   // Milestones 3 and 4
+    constexpr int gsChartsFactories = 13;   // BarChart, HorizontalBarChart, Series, LineChart, AreaChart, RadarChart, PieChart, RadialChart, SingleStackedBarChart, Slice, ScatterChart, ScatterSeries, Point
+    constexpr int gsMarkdownFactories = 1;
+    constexpr int gsCardsFactories = 13;
+    constexpr int gsFactoriesExpected = gsBaseFactories + gsChartsFactories + gsMarkdownFactories + gsCardsFactories;
 
     /** What streaming one sample character by character into a 600 wide Panel left behind. */
     struct GsResult
@@ -68,8 +46,8 @@ namespace
 
         GsResult result;
         const auto& evaluated = panel.runtime().current();
-        gsCollectNames (evaluated.root, result.names);
-        const auto spec = gsLibrary();
+        tests::collectComponentNames (evaluated.root, result.names);
+        const auto spec = tests::standardLibrary();
 
         for (const auto& name : result.names)
             if (registry.find (name, spec) == nullptr)
@@ -82,18 +60,6 @@ namespace
 
         return result;
     }
-
-    /** True when `program` calls `component` (a call, so "Text(" is not found inside "BoldText("). */
-    bool gsUses (const juce::String& program, const juce::String& component)
-    {
-        const auto call = component + "(";
-
-        for (int at = program.indexOf (call); at >= 0; at = program.indexOf (at + 1, call))
-            if (at == 0 || ! juce::CharacterFunctions::isLetterOrDigit (program[at - 1]))
-                return true;
-
-        return false;
-    }
 }
 
 struct GallerySweepTests : juce::UnitTest
@@ -104,31 +70,53 @@ struct GallerySweepTests : juce::UnitTest
     {
         beginTest ("everyBuiltComponentStreamsClean");
         {
-            const auto built = gallery::m4ComponentsBuiltSoFar();
+            const auto spec = tests::standardLibrary();
+            const auto registry = fmRegistry();
+            juce::StringArray built;
+
+            if (const auto* components = spec.getProperty ("components", {}).getDynamicObject())
+                for (const auto& p : components->getProperties())
+                    if (registry.find (p.name.toString(), spec) != nullptr)
+                        built.add (p.name.toString());
+
             const auto samples = gallery::componentSamples();
+            std::map<juce::String, GsResult> streamed;   // every sample, streamed once, up front
+            juce::StringArray uncovered;
             int clean = 0;
+
+            for (const auto& sample : samples)
+                if (! sample.chunks.empty())
+                    streamed[sample.title] = gsStream (sample.chunks.front());
+
+            for (const auto& sample : samples)
+            {
+                if (sample.chunks.empty())
+                    continue;
+
+                const auto& r = streamed[sample.title];
+                expectEquals (r.diagnostics, 0, sample.title + ": no diagnostics");
+                expect (r.preferredHeight > 0, sample.title + ": the root has a height");
+                expect (r.fallbacks.isEmpty(), sample.title + ": fallback for " + r.fallbacks.joinIntoString (", "));
+            }
 
             for (const auto& name : built)
             {
-                int samplesUsing = 0;
+                // Credit only a component the evaluated tree contains: a name in a string, a comment or a
+                // statement root never reaches does not count.
+                bool built_ = false;
 
-                for (const auto& sample : samples)
-                {
-                    if (sample.chunks.empty() || ! gsUses (sample.chunks.front(), name))
-                        continue;
+                for (const auto& kv : streamed)
+                    built_ = built_ || kv.second.names.contains (name);
 
-                    ++samplesUsing;
-                    const auto r = gsStream (sample.chunks.front());
-                    expectEquals (r.diagnostics, 0, name + " in " + sample.title + ": no diagnostics");
-                    expect (r.preferredHeight > 0, name + " in " + sample.title + ": the root has a height");
-                    expect (r.fallbacks.isEmpty(), name + " in " + sample.title + ": fallback for " + r.fallbacks.joinIntoString (", "));
-                }
+                if (! built_)
+                    uncovered.add (name);
 
-                expect (samplesUsing > 0, name + " has a gallery sample");
-                clean += samplesUsing > 0 ? 1 : 0;
+                clean += built_ ? 1 : 0;
             }
 
-            const auto message = "gallery sweep: " + juce::String (clean) + " of " + juce::String (gsTotalComponents);
+            expect (uncovered.isEmpty(), "components with no gallery sample: " + uncovered.joinIntoString (", "));
+            expectEquals (built.size(), gsFactoriesExpected, "the sweep sees every factory");
+            const auto message = "gallery sweep: " + juce::String (clean) + " of " + juce::String (built.size());
             logMessage (message);
         }
 
@@ -173,7 +161,7 @@ struct GallerySweepTests : juce::UnitTest
         beginTest ("factoryCount");
         {
             const auto registry = fmRegistry();
-            const auto spec = gsLibrary();
+            const auto spec = tests::standardLibrary();
             int count = 0;
 
             if (const auto* components = spec.getProperty ("components", {}).getDynamicObject())

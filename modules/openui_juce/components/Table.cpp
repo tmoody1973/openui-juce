@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // Table and Col (Milestone 4, task 5). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 10
 // (OpenUI react-ui 0.20.3), and section 22 (Col's `type` is never read: it is ignored here too).
@@ -12,7 +13,7 @@
 // MIXED `data`. A list may hold plain values and component elements side by side (`Col("Edit", @Each(rows, "t", Button(..)))`
 // is all components; a hand-written list can mix). The reconciler delivers a slot's list to setSlotChildren as the COMPONENTS
 // ONLY, in written order, with no word of the plain values between them, and it strips a slot prop out of the props, so a
-// Col could not tell which row a child belongs to. `ComponentDef::slotValuesInProps` (set for Col) leaves the raw `data`
+// Col could not tell which row a child belongs to. `ComponentDef::slotValuesKeepPositions` (set for Col) leaves the raw `data`
 // list in the props as well, and mounts one entry per TOP-LEVEL component element of `data`, in written order, null where
 // the reconciler refused one (a second reference to the same statement renders only once): the k-th entry is the k-th
 // component element, so no row shifts. A nested list is not flattened: it is not a component, and its cell shows the list as
@@ -53,7 +54,6 @@ namespace openui::render
 
         constexpr int tblHeaderHeight = 45, tblRowHeight = 45, tblCellPad = 12, tblMinColumn = 96;
         constexpr int tblPagerGap = 8, tblPagerHeight = 32, tblPagerButton = 28;
-        constexpr float tblSecondaryAlpha = 0.6f, tblRadius = 8.0f;
         constexpr float tblStripeAlpha = 0.08f, tblBorderAlpha = 0.15f;   // of the text colour, so a dark or a light look both read
 
         //======================================================================
@@ -87,7 +87,7 @@ namespace openui::render
                 kids.clear();
 
                 for (auto* c : children)
-                    kids.emplace_back (c);   // nulls stay: kids[k] is the k-th component element of `data` (slotValuesInProps)
+                    kids.emplace_back (c);   // nulls stay: kids[k] is the k-th component element of `data` (slotValuesKeepPositions)
 
                 tellTable();
             }
@@ -201,10 +201,11 @@ namespace openui::render
         struct TblHeaderLook final : juce::LookAndFeel_V4
         {
             /** The Table's own text colour (what findColour gives it in the Panel's look); never this look's. */
-            juce::Colour text { juce::Colours::black };
+            juce::Colour text;
+            juce::Colour secondary;   // the header's text and icons: `theme::secondaryInkOf`
             std::function<juce::String (int columnId)> iconFor;   // the icon's name, or "" for none; unset for a Table
 
-            juce::Colour shownText() const  { return text.withMultipliedAlpha (tblSecondaryAlpha); }
+            juce::Colour shownText() const  { return secondary; }
 
             void drawTableHeaderBackground (juce::Graphics& g, juce::TableHeaderComponent& header) override
             {
@@ -234,33 +235,6 @@ namespace openui::render
                 g.setFont (textFontFor (textBodySm));
                 g.drawText (name, x, 0, std::max (0, width - x - tblCellPad), height - 1, juce::Justification::centredLeft, true);
             }
-        };
-
-        /** A chevron button for the pager; paints its own arrow, so no icon is needed. */
-        class TblPagerButton final : public juce::Button
-        {
-        public:
-            TblPagerButton (const juce::String& title, bool pointsRight)  : juce::Button (title), right (pointsRight)
-            {
-                setTitle (title);
-                setTooltip (title);
-                setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            }
-
-            void paintButton (juce::Graphics& g, bool over, bool) override
-            {
-                const auto c = getLocalBounds().toFloat().getCentre();
-                const auto dx = right ? -2.5f : 2.5f;
-                juce::Path chevron;
-                chevron.startNewSubPath (c.x + dx - (right ? -3.0f : 3.0f), c.y - 6.0f);
-                chevron.lineTo (c.x + dx + (right ? 3.0f : -3.0f), c.y);
-                chevron.lineTo (c.x + dx - (right ? -3.0f : 3.0f), c.y + 6.0f);
-                g.setColour (findColour (juce::Label::textColourId).withMultipliedAlpha (isEnabled() ? (over ? 1.0f : 0.8f) : 0.3f));
-                g.strokePath (chevron, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            }
-
-        private:
-            bool right;
         };
 
         //======================================================================
@@ -314,22 +288,11 @@ namespace openui::render
 
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : cols)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
+                remountSlot (*this, cols, children);
 
-                cols.clear();
-
-                for (auto* c : children)
-                {
-                    if (c == nullptr)
-                        continue;
-
-                    if (c->getParentComponent() != this)
-                        addChildComponent (c);   // a Col draws nothing; it is a child only so that it can tell its parent
-
-                    cols.emplace_back (c);
-                }
+                for (auto& c : cols)   // a Col draws nothing; it is a child only so that it can tell its parent: keep it hidden
+                    if (c != nullptr)
+                        c->setVisible (false);
 
                 refreshAll();
             }
@@ -400,7 +363,7 @@ namespace openui::render
                     return;
 
                 g.setColour (findColour (juce::Label::textColourId).withAlpha (tblBorderAlpha));
-                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), tblRadius, 1.0f);
+                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), theme::themeOf (*this).radiusMedium, 1.0f);   // a display's corner
             }
 
             void resized() override
@@ -427,6 +390,10 @@ namespace openui::render
 
                 for (int i = 0; i < n; ++i)
                     header.setColumnWidth (i + 1, i + 1 == n && ! scrolls ? std::max (tblMinColumn, inner - each * (n - 1)) : each);
+
+                // The header tells the box only on its own async update, so until then the cell components sit under the old
+                // widths; say it now (juce_TableListBox.h:336) and they move with the header.
+                box.tableColumnsResized (&header);
 
                 const bool showPager = pagerVisible();
                 prev.setVisible (showPager);
@@ -461,7 +428,8 @@ namespace openui::render
             {
                 const auto text = findColour (juce::Label::textColourId);
                 headerLook.text = text;
-                pageLabel.setColour (juce::Label::textColourId, text.withMultipliedAlpha (tblSecondaryAlpha));
+                headerLook.secondary = theme::secondaryInkOf (*this);
+                pageLabel.setColour (juce::Label::textColourId, headerLook.secondary);
             }
 
             //==================================================================
@@ -601,9 +569,7 @@ namespace openui::render
         registry.add (standardComponent ("Table", { "columns" }, [] { return std::make_unique<TblTable>(); }));
 
         auto col = standardComponent ("Col", { "data" }, [] { return std::make_unique<TblCol>(); });
-        col.slotValuesInProps = true;   // see MIXED `data` above
+        col.slotValuesKeepPositions = true;   // see MIXED `data` above
         registry.add (std::move (col));
-
-        registerEditableTable (registry);   // EditableTable.cpp, included after this file
     }
 }

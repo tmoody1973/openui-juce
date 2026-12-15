@@ -30,7 +30,4 @@ namespace openui::gallery
         afterwards, so the controls arrive while the parent already exists. Argument order is the standard library's
         (vendor/openui-react-ui-0.20.3/library.json). */
     juce::String sampleFormProgram();
-
-    /** The Milestone 4 components the gallery sweep checks; each M4 task appends its own. */
-    juce::StringArray m4ComponentsBuiltSoFar();
 }

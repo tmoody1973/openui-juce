@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // EditableTable (Milestone 4, task 6). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 11
 // (OpenUI react-ui 0.20.3). Included after Table.cpp and EditableTableCells.cpp: it shares the Table's cell metrics and
@@ -24,7 +25,7 @@
 // action fires with the table's name, then the baseline becomes the saved rows. While the table's statement is still open
 // (R11 rule 2) a Save is held and runs once, after the statement closes.
 //
-// DATE CELLS (`date-single`) are plain `YYYY-MM-DD` text in Milestone 4: the DatePicker is Milestone 5.
+// DATE CELLS (`date-single`) open the DatePicker's calendar (cards/Calendar.h) from Return, F2 or a click; a pick sets the cell and ends the edit, Escape cancels (m5-rulings-cards.md Ruling 6).
 
 namespace openui::render
 {
@@ -80,6 +81,7 @@ namespace openui::render
 
             ~EtTable() override
             {
+                datePopover.close (services);   // its callbacks reach this table
                 outsideClicks.stop();   // first, whatever the member order (ledger 137): no mouse-down reaches a member going away
                 box.getViewport()->getHorizontalScrollBar().removeListener (this);
                 box.getHeader().setLookAndFeel (nullptr);
@@ -92,6 +94,7 @@ namespace openui::render
             void update (const ComponentProps& p, const RenderContext& ctx) override
             {
                 runtime = ctx.runtime;
+                services = ctx.services;
                 name = lang::toJsString (p.props["name"]);
                 const auto wasOpen = std::exchange (statementOpen, ctx.statementOpen);
                 columns = etParseColumns (p.props["columns"]);
@@ -126,7 +129,7 @@ namespace openui::render
                 if (wasOpen && ! statementOpen && saveHeld)
                 {
                     saveHeld = false;
-                    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EtTable> (this)] { if (safe != nullptr) safe->doSave(); });
+                    afterPass (*this, [this] { doSave(); });
                 }
             }
 
@@ -235,7 +238,7 @@ namespace openui::render
 
             void focusOfChildComponentChanged (FocusChangeType) override
             {
-                if (hasKeyboardFocus (true) || (editing && combo.isVisible()))   // a Select cell's popup takes the focus on purpose
+                if (hasKeyboardFocus (true) || datePopover.isOpen() || (editing && combo.isVisible()))   // a Select cell's popup takes the focus on purpose
                     return;
 
                 if (auto* peer = getPeer())
@@ -248,7 +251,7 @@ namespace openui::render
             /** A mouse-down outside the table, its editor and its open pop-up (in the window, not the table) leaves the table. */
             void clickedSomewhere (juce::Component* c)
             {
-                if ((! editing && selRow < 0) || c == nullptr || c == this || isParentOf (c))
+                if ((! editing && selRow < 0) || c == nullptr || c == this || isParentOf (c) || datePopover.isOpen())   // the calendar's clicks are the host's: its scrim dismisses
                     return;
 
                 if (auto* menu = juce::Component::getCurrentlyModalComponent(); combo.isPopupActive() && menu != nullptr && (menu == c || menu->isParentOf (c)))
@@ -272,7 +275,7 @@ namespace openui::render
                     return;
 
                 g.setColour (findColour (juce::Label::textColourId).withAlpha (tblBorderAlpha));
-                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), tblRadius, 1.0f);
+                g.drawRoundedRectangle (juce::Rectangle<int> (getWidth(), tableOuterHeight()).toFloat().reduced (0.5f), theme::themeOf (*this).radiusMedium, 1.0f);   // a display's corner, as Table
             }
 
             void resized() override
@@ -291,7 +294,7 @@ namespace openui::render
                 const auto inner = std::max (0, getWidth() - 2);
                 const auto scrolls = etTotalWidth (columns) > inner;
                 box.setBounds (1, 1, inner, tableHeight());
-                layoutColumns (inner, scrolls);
+                etLayoutColumns (box.getHeader(), columns, inner, scrolls);
                 auto y = tableOuterHeight();
 
                 scrollLeft.setVisible (scrolls);
@@ -337,7 +340,11 @@ namespace openui::render
 
         private:
             //==================================================================
-            void applyColours()  { headerLook.text = findColour (juce::Label::textColourId); }
+            void applyColours()
+            {
+                headerLook.text = findColour (juce::Label::textColourId);
+                headerLook.secondary = theme::secondaryInkOf (*this);
+            }
 
             bool validCell (int row, int column) const
             {
@@ -447,6 +454,21 @@ namespace openui::render
                     positionOverlay();
                     editor.setVisible (true);
                     etFocus (editor);
+
+                    if (openPopup && col.type == "date-single")
+                        datePopover.open (services, *this, editor, editor.getText(),
+                                          [this] (const juce::String& iso)
+                                          {
+                                              if (validCell (editRow, editColumn))
+                                                  setCell (editRow, editColumn, juce::var (iso));
+
+                                              finishEdit (false);
+                                          },
+                                          [this]
+                                          {
+                                              finishEdit (false);
+                                              etFocus (*this);
+                                          });
                 }
             }
 
@@ -461,11 +483,12 @@ namespace openui::render
                 if (commit && ! combo.isVisible() && validCell (editRow, editColumn))
                     setCell (editRow, editColumn, etParse (columns[(size_t) editColumn].type, editor.getText()));
 
-                if (editor.hasKeyboardFocus (false) || combo.hasKeyboardFocus (false))
+                if (editor.hasKeyboardFocus (false) || combo.hasKeyboardFocus (false) || datePopover.isOpen())
                     etFocus (*this);   // before hiding: a hidden component with focus would hand it to nobody
 
                 editor.setVisible (false);
                 combo.setVisible (false);
+                datePopover.close (services);
                 box.repaint();
                 refreshBar();
                 syncMarks();
@@ -608,22 +631,6 @@ namespace openui::render
             int tableHeight() const  { return tblHeaderHeight + (int) rows.size() * tblRowHeight; }
             int tableOuterHeight() const  { return box.getBottom() + 1; }
 
-            /** The widths as written; a table narrower than its container shares the spare room out. */
-            void layoutColumns (int inner, bool scrolls)
-            {
-                auto& header = box.getHeader();
-                const auto n = (int) columns.size();
-                const auto spare = scrolls ? 0 : (inner - etTotalWidth (columns)) / std::max (1, n);
-                int used = 0;
-
-                for (int i = 0; i < n; ++i)
-                {
-                    const auto w = i + 1 == n && ! scrolls ? std::max (etMinWidth, inner - used) : columns[(size_t) i].width + spare;
-                    header.setColumnWidth (i + 1, w);
-                    used += w;
-                }
-            }
-
             void positionOverlay()
             {
                 if (! editing || ! validCell (editRow, editColumn))
@@ -692,10 +699,7 @@ namespace openui::render
 
             void refreshAll()
             {
-                juce::String signature;
-
-                for (const auto& c : columns)
-                    signature << c.type << "|" << c.header << "|" << c.width << ";";
+                const auto signature = etSignature (columns);
 
                 if (signature != shownSignature)
                 {
@@ -743,7 +747,7 @@ namespace openui::render
 
                 if (validCell (rowNumber, column))
                     etPaintCell (g, rows[(size_t) rowNumber], columns[(size_t) column], column, findColour (juce::Label::textColourId),
-                                 findColour (juce::TextEditor::focusedOutlineColourId), width, height, warns (rowNumber, column),
+                                 theme::secondaryInkOf (*this), findColour (juce::TextEditor::focusedOutlineColourId), width, height, warns (rowNumber, column),
                                  rowNumber == selRow && column == selColumn, findColour (juce::TextEditor::focusedOutlineColourId));
             }
 
@@ -775,6 +779,8 @@ namespace openui::render
             std::vector<EtColumn> columns;
             std::vector<EtRow> rows;
             lang::Runtime* runtime = nullptr;
+            PanelServices* services = nullptr;
+            EtDatePopover datePopover;
             juce::String name, lastIncoming { "\x01" }, shownSignature, lastSignature;
             int selRow = -1, selColumn = -1, editRow = -1, editColumn = -1, shownRows = -1;
             bool editing = false, statementOpen = false, saveHeld = false, shownBar = false;

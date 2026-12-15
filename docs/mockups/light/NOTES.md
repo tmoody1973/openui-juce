@@ -194,3 +194,39 @@ Approved by Tarik on December 12, 2026, as drawn, including the four open calls:
 prints its value as text, and Inter plus JetBrains Mono (licence files to be read and committed before
 bundling). These four screens are now the reference for Sixteen's default light look; the charcoal
 mockups in `docs/mockups/` remain the dark-theme reference.
+
+## 5. Teaching sidebar (`5-learn`), added December 13, 2026: NOT YET APPROVED
+
+Drawn for decision 015 (`docs/decisions/015-explain-this.md`). Same window, styles, knob and segment code
+as screens 1 to 4; the `<head>` is copied from `4-rack.html`. The `.png` was rendered the same way, headless
+Chrome at 1920 by 1280.
+
+- The rack narrows and a sidebar opens on the right. It is a second live OpenUI panel, opened and closed by
+  the new graphite "Learn" key in the status strip (shown pressed) or the X in the sidebar header.
+- The request "What does resonance do here?" produced the sidebar. Its content is laid out by the model from
+  facts the `describe_device` tool returns; the model does not write the explanations itself.
+- "How sound flows" is a row of light keys joined by arrows, the same signal-path pattern as screen 4. It
+  follows `docs/dsp-spec.md` 3.2: oscillators, amp envelope, filter, level, out. The step being taught
+  (Filter) is orange.
+- Progress is five hairline-gapped bars: graphite for done, orange for the current step, light grey for
+  not yet.
+- Done steps collapse to one row with a check; later steps are rows with a chevron. Only the current step is
+  open, so the sidebar never becomes a wall of text.
+- The open step holds: a two-sentence explanation, a black display showing the "try it" sweep in progress
+  (orange bar and segmented value 64), one "Under the hood" line naming the JUCE class from
+  `docs/dsp-spec.md` 3.2 (`juce::dsp::LadderFilter`), a check question, and two keys: "Yes, next"
+  (graphite) and "Again" (light).
+- In the rack, the Reso knob shows the sweep live: orange arc, value 64 %, and an orange "Try it: sweeping
+  Reso" tag in the synth header, so the state is never shown by colour alone.
+- Every knob prints its value and unit under its name (decision 014).
+
+Not shown here: the play strip above the panel and the per-device-kind colours (both decision 014); they need
+their own drawings once Milestone 5's theme values exist.
+
+Likeness check: no product names, logos or artwork; the course pattern (steps, progress, check question) is
+generic teaching layout, not taken from any product. Icons are Lucide (ISC): graduation-cap, check,
+rotate-ccw, chevron-right, x, arrow-right, corner-down-left.
+
+## Sixteen logo (added December 13, 2026)
+
+Tarik supplied the logo files, now in `apps/sixteen/brand/`. In every mockup the plain-text `Sixteen` mark in the status strip stands for `sixteen-mark.svg` beside the word; the native app uses the mark there. The mockup HTML is not redrawn for this.

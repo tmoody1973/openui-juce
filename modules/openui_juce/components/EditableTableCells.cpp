@@ -1,5 +1,7 @@
 #include "FieldBase.h"
+#include "Shared.h"
 #include "IconSet.h"
+#include "cards/Calendar.h"
 
 // EditableTable's cells (Milestone 4, task 6, fix round 1): the data types, how a cell is read, shown, parsed and painted, and the
 // small widgets the table is made of (the editor, the header look with its icons, the URL warning mark). The table itself, with
@@ -187,7 +189,7 @@ namespace openui::render
         /** The cell: a tint when changed, the text (or the Select placeholder), a link underline for a link. The URL warning
             mark is a component of its own (EtMark), so it can carry a tooltip. */
         void etPaintCell (juce::Graphics& g, const EtRow& row, const EtColumn& column, int columnIndex, juce::Colour ink,
-                          juce::Colour tint, int width, int height, bool warning, bool selected, juce::Colour outline)
+                          juce::Colour secondaryInk, juce::Colour tint, int width, int height, bool warning, bool selected, juce::Colour outline)
         {
             if (etChanged (row, columnIndex))
             {
@@ -199,7 +201,7 @@ namespace openui::render
             const auto placeholder = text.isEmpty() && column.type == "select";
             const auto room = std::max (0, width - 2 * tblCellPad - (warning ? etMarkSize + 8 : 0));
             g.setFont (textFontFor (textBodySm));
-            g.setColour (placeholder ? ink.withMultipliedAlpha (tblSecondaryAlpha) : ink);
+            g.setColour (placeholder ? secondaryInk : ink);
             g.drawText (placeholder ? juce::String ("Select an option") : text, tblCellPad, 0, room, height - 1, juce::Justification::centredLeft, true);
 
             if (column.type == "url" && etIsWebUrl (text))
@@ -236,9 +238,10 @@ namespace openui::render
                 const auto r = getLocalBounds().toFloat();
                 juce::Path triangle;
                 triangle.addTriangle (r.getCentreX(), r.getY(), r.getRight(), r.getBottom(), r.getX(), r.getBottom());
-                g.setColour (juce::Colour (0xffb45309));
+                const auto& t = theme::themeOf (*this);
+                g.setColour (t.warning.accent);
                 g.fillPath (triangle);
-                g.setColour (juce::Colours::white);
+                g.setColour (t.panel);   // the "!" is cut out of the triangle in the ground's colour
                 g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
                 g.drawText ("!", getLocalBounds().translated (0, 2), juce::Justification::centred, false);
             }
@@ -268,6 +271,75 @@ namespace openui::render
 
             void mouseDown (const juce::MouseEvent& e) override  { if (onDown) onDown (e.eventComponent); }
             std::function<void (juce::Component*)> onDown;
+        };
+        //======================================================================
+        /** What the header row is built from: a change in it rebuilds the columns. */
+        juce::String etSignature (const std::vector<EtColumn>& columns)
+        {
+            juce::String signature;
+
+            for (const auto& c : columns)
+                signature << c.type << "|" << c.header << "|" << c.width << ";";
+
+            return signature;
+        }
+
+        /** The widths as written; a table narrower than its container shares the spare room out. */
+        void etLayoutColumns (juce::TableHeaderComponent& header, const std::vector<EtColumn>& columns, int inner, bool scrolls)
+        {
+            const auto n = (int) columns.size();
+            const auto spare = scrolls ? 0 : (inner - etTotalWidth (columns)) / std::max (1, n);
+            int used = 0;
+
+            for (int i = 0; i < n; ++i)
+            {
+                const auto w = i + 1 == n && ! scrolls ? std::max (etMinWidth, inner - used) : columns[(size_t) i].width + spare;
+                header.setColumnWidth (i + 1, w);
+                used += w;
+            }
+        }
+
+        /** The calendar of a `date-single` cell: the DatePicker's Calendar (cards/Calendar.h) in the overlay host's popover layer, anchored on the
+            cell's editor. A pick hands back the ISO date; Escape or a click outside calls `dismissed`. A member of the table: the callbacks check the
+            table is alive, and the table closes this in its destructor (the host is read from `services` at each use, R11 rule 5). */
+        struct EtDatePopover
+        {
+            bool isOpen() const  { return content != nullptr; }
+
+            void open (PanelServices* services, juce::Component& owner, juce::Component& anchor, const juce::String& current,
+                       std::function<void (const juce::String&)> pick, std::function<void()> dismissed)
+            {
+                auto* host = services != nullptr ? services->overlay : nullptr;
+
+                if (host == nullptr || isOpen())
+                    return;   // no overlay host: the cell stays a text cell
+
+                const auto day = cards::parseIsoDate (current);
+                const juce::Component::SafePointer<juce::Component> safe (&owner);
+                content = cards::openCalendarPopover (*host, anchor, false, day, std::nullopt,
+                                                      [safe, onChosen = std::move (pick)] (cards::Ymd d)  { if (safe != nullptr) onChosen (cards::formatIsoDate (d)); },
+                                                      [this, safe, onDismissed = std::move (dismissed)]
+                                                      {
+                                                          if (safe == nullptr)
+                                                              return;
+
+                                                          content = nullptr;
+                                                          onDismissed();
+                                                      },
+                                                      [this] (cards::Calendar& c)  { content = &c; });   // open before the host moves the focus: the table's focus handling reads isOpen()
+            }
+
+            /** Closes it without a `dismissed` call. */
+            void close (PanelServices* services)
+            {
+                if (auto* host = services != nullptr ? services->overlay : nullptr;
+                    host != nullptr && content != nullptr && host->popoverContent() == content.getComponent())
+                    host->hidePopover();
+
+                content = nullptr;
+            }
+
+            juce::Component::SafePointer<juce::Component> content;
         };
     }
 }

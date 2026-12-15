@@ -49,6 +49,12 @@ namespace openui::render
         std::map<juce::String, juce::String> bindings;
     };
 
+    /** Which slot of a card block a component sits under, if any (m5-rulings.md Ruling 10). The card sets it for a slot
+        in `adjustSlotContext`; every descendant of that slot inherits it, and the standard components that the reference
+        sizes inside a card (Text, BoldText, ListBlock, EntityList, TagBlock, Button) read it to override their own size. `overImage` is the
+        Visual card's tag slot and a Context card's title slot when it has a picture: a Tag there is size sm on a dark translucent pill. */
+    enum class CardSlot { none, compositeBody, compositeFooter, snippetRhs, overImage };
+
     /** Where and how the component is being rendered. The pointers are owned by the Panel and
         outlive every call; a component must not keep them past the call except `runtime`,
         `validation` and `services`, which it may use until it is destroyed. */
@@ -60,9 +66,24 @@ namespace openui::render
         FormValidation* validation = nullptr;   // the enclosing Form's group, or null
         bool statementOpen = false;     // this component's own statement is the unfinished tail of the stream (m3-rulings.md Ruling 24)
         juce::String fieldLabel;        // the enclosing FormControl's label, empty outside one (a control's accessible title)
+        CardSlot cardSlot = CardSlot::none;   // the card slot this component sits under; none outside a card block
         PanelServices* services = nullptr;   // the Panel's overlay host and image loader (design 6.3a); null outside a Panel;
                                              // either member may become null at any time (R11 rule 5): check before use
     };
+
+    /** Runs `write` once, on the message thread, in the next turn of the message loop: after the reconcile pass that is
+        running now (or the update() that asked) has returned, never inside it. Skipped when `owner` has been destroyed by
+        then (a pass may delete it, or the host may delete the Panel). The one way a component writes state "after the pass"
+        (m5-rulings.md Ruling 11); `write` captures `this` freely, because the owner's death cancels it. Copy what the write
+        needs before calling anything that may delete the Panel: nothing of the owner is touched after such a call. */
+    inline void afterPass (juce::Component& owner, std::function<void()> write)
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<juce::Component> (&owner), job = std::move (write)]
+        {
+            if (safe != nullptr)
+                job();
+        });
+    }
 
     /** The one interface every native control implements (R11). The reconciler owns the instance
         for a statement's lifetime and calls `update` on every re-parse, so `update` must change
@@ -88,19 +109,28 @@ namespace openui::render
             re-measures and re-sizes the root at once (or, mid-pass, leaves it to the post-pass layout). */
         std::function<void()> onPreferredSizeChanged;
 
+        /** A component inside asked to be measured again since this one was last laid out (invalidatePreferredSize).
+            Panel::layoutRoot clears it. */
+        bool layoutStale = false;
+
         /** Call after a change to what getPreferredWidth() or getPreferredHeight() would return
             (new text, a new gap). It finds the outermost RenderedComponent (this one, if it has no
             RenderedComponent parent) and, if that has `onPreferredSizeChanged`, calls it: the Panel
             then re-sizes the root, which lays the whole tree out once. Without a handler (a tree not
             in a Panel) the outermost ancestor's resized() lays the tree out; a lone component with
-            no handler does nothing (a freshly mounted child is laid out by its parent's setSlotChildren). */
+            no handler does nothing (a freshly mounted child is laid out by its parent's setSlotChildren).
+            Every RenderedComponent above this one is marked `layoutStale`: when their sizes come out the
+            same, JUCE sends them no resized() (juce_Component.cpp setBounds), so the Panel lays them out again. */
         void invalidatePreferredSize()
         {
             RenderedComponent* outermost = this;
 
             for (auto* p = getParentComponent(); p != nullptr; p = p->getParentComponent())
                 if (auto* r = dynamic_cast<RenderedComponent*> (p))
+                {
                     outermost = r;
+                    r->layoutStale = true;
+                }
 
             if (outermost->onPreferredSizeChanged)
                 outermost->onPreferredSizeChanged();
@@ -119,9 +149,20 @@ namespace openui::render
             lays out these children itself. */
         virtual void setSlotChildren (const juce::String& /*slot*/, const std::vector<juce::Component*>& children)
         {
+            remountSlot (*this, mounted, children);
+            resized();
+        }
+
+        /** The body of the default setSlotChildren, for a component that mounts a slot itself but follows the same rules:
+            a child in `mounted` that is not in `children` is removed from `parent` (not deleted: the reconciler owns it);
+            a child not yet in `parent` is added and shown, in order; null entries are skipped; `mounted` is left holding
+            exactly the non-null `children`. It does not lay anything out: the caller does. */
+        static void remountSlot (juce::Component& parent, std::vector<juce::Component::SafePointer<juce::Component>>& mounted,
+                                 const std::vector<juce::Component*>& children)
+        {
             for (auto& old : mounted)
                 if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                    removeChildComponent (old.getComponent());
+                    parent.removeChildComponent (old.getComponent());
 
             mounted.clear();
 
@@ -130,13 +171,11 @@ namespace openui::render
                 if (child == nullptr)
                     continue;
 
-                if (child->getParentComponent() != this)
-                    addAndMakeVisible (child);
+                if (child->getParentComponent() != &parent)
+                    parent.addAndMakeVisible (child);
 
                 mounted.emplace_back (child);
             }
-
-            resized();
         }
 
         /** The accessible title (design 6.14), set here and on every focusable widget inside that is not
@@ -152,6 +191,11 @@ namespace openui::render
         /** Called before this component's slot children are reconciled, with a copy of the context
             they will get. A `Form` sets `formName` and `validation` here. Default: no change. */
         virtual void adjustChildContext (RenderContext&) {}
+
+        /** Called for each slot group after `adjustChildContext`, with a copy of the context that slot's children get;
+            the copy is per slot, so a change made for one slot never reaches a sibling slot. A card block sets
+            `cardSlot` here. Default: no change. */
+        virtual void adjustSlotContext (const juce::String& /*slot*/, RenderContext&) {}
 
         void resized() override
         {

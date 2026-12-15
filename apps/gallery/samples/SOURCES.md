@@ -22,3 +22,13 @@ ImageBlock.oui: written for openui-juce; its image URL is listed with its licenc
 ImageGallery.oui: written for openui-juce; its image URLs are listed with their licences in IMAGES.md
 ImageText.oui: written for openui-juce; its image URLs are listed with their licences in IMAGES.md
 ImageTextLarge.oui: written for openui-juce; its image URL is listed with its licence in IMAGES.md
+Label.oui: written for openui-juce (signature from genui-lib/Label/index.tsx, `props: z.object({ text })`)
+TextArea.oui: written for openui-juce (argument order from genui-lib/TextArea/index.tsx: name, placeholder, rows, rules, value)
+Select.oui: written for openui-juce (argument order from genui-lib/Select/schema.ts: name, items, placeholder, rules, value, size; SelectItem is value, label)
+SwitchGroup.oui: written for openui-juce (argument order from genui-lib/SwitchGroup/schema.ts: name, items, variant, value; SwitchItem is label, description, name, defaultChecked)
+Chips.oui: written for openui-juce (argument order from genui-lib/Chips: name, type, items, rules, defaultValue; ChipItem is value, label, icon, disabled)
+OptionCards.oui: written for openui-juce (argument order from genui-lib/OptionCards: name, type, items, rules, defaultValue; OptionCard is value, title, subtitle, topContent, disabled)
+IconButton.oui: written for openui-juce (argument order from genui-lib/IconButton: name, icon, action, variant, size, shape)
+Separator.oui: written for openui-juce (argument order from genui-lib/Separator/index.tsx: orientation, decorative)
+BarChart.oui: written for openui-juce (argument order from genui-lib/BarChart: labels, series, variant, xLabel, yLabel, height; Series is category, values)
+HorizontalBarChart.oui: written for openui-juce (argument order from genui-lib/HorizontalBarChart: labels, series, variant, xLabel, yLabel; Series is category, values)

@@ -1,0 +1,6 @@
+root = Stack([title, whenField, spanField], "column", "m")
+title = TextContent("DatePicker: pick a day or a range", "large-heavy")
+whenField = FormControl("Start date", whenPicker)
+whenPicker = DatePicker("when", "single", {required: true}, "2026-03-07")
+spanField = FormControl("Stay", spanPicker)
+spanPicker = DatePicker("span", "range")

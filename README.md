@@ -18,6 +18,18 @@ Three parts live in this repository:
 2. **OpenUI Gallery**: a desktop app that streams every component sample and every conformance fixture through the renderer at an adjustable speed.
 3. **Sixteen** (the working example, in progress): an instrument with one request field and an empty panel. You ask for pads, a synth or an effect; the panel streams in, and every generated knob drives a real plugin parameter that a DAW can record and automate.
 
+## Why OpenUI for instrument interfaces
+
+An instrument's interface has two jobs: look like what you asked for, and stay safe to play. OpenUI splits them. The model writes the layout, in a few dozen short lines. The renderer and the audio engine supply every control and every sound, built and tested before any model touches them. The model picks and arranges controls; it never writes them.
+
+What that gives a musician or producer:
+
+- **The panel appears while you watch.** Each line of OpenUI Lang is a complete statement, so a pad or knob appears the moment its line arrives, not after the whole reply.
+- **Asking again edits; it does not rebuild.** A follow-up request ("add swing") merges into the panel by statement name. Every control keeps its value, position and focus (measured: 1,000+ re-parses, see Status).
+- **A bad reply cannot break the panel.** The worst a model can do is a poor layout: a malformed reply renders what is valid and drops the rest (requirement R9, measured by the error fixtures and the prefix-stream test). The sound side follows the same rule (Sixteen, in progress): the model only arranges controls for parameters the plugin declared at load, and no model-written code runs on the audio thread.
+- **Your DAW sees ordinary parameters** (Sixteen, in progress). Every parameter is declared when the plugin loads. A control bound to `$pad3_cutoff` moves the real `pad3_cutoff` parameter, so automation, presets and saved projects always point at the right knob.
+- **Range comes from combination.** A fixed set of tested devices (drum pads, synths, effects) can be chained and patched into far more sounds than the slot count suggests, the way a modular rig makes thousands of patches from a few dozen circuits.
+
 ## Status
 
 | Area | Result | How it is measured |
@@ -25,7 +37,8 @@ Three parts live in this repository:
 | OpenUI Lang 1.0 conformance | **59 of 59** program fixtures, **12 of 12** replay fixtures | `ctest --preset dev -R fixtures -V` over the vendored fixtures in `spec/fixtures/1.0/` |
 | Streaming robustness | every fixture fed one character at a time: no crash, final result equals the one-shot parse | `ctest --preset dev -R prefix_stream` |
 | Stable identity | one live control per statement name; focus, caret and typed text survive 1,000+ re-parses | `render_tests`, groups "Forms" and "Container stillness" |
-| Standard components | **43 of 82** built and reviewed; Milestones 4 and 5 cover the rest | `render_tests --test "Gallery sweep"` |
+| Standard components | **82 of 82** built and reviewed | `render_tests --test "Gallery sweep"` |
+| Component snapshots | **82 components in 50 pictures per theme** (light, dark, high contrast); some components are checked inside another's picture | `ctest --preset snapshots` (macOS), see `tests/snapshots/README.md` |
 | Readability | every text in every built sample measured against what is painted behind it, WCAG 4.5:1 | `render_tests --test "Contrast"` |
 | Sixteen audio engine | not started (Milestone 6) | |
 | Windows and Linux builds | not yet built (Milestone 8) | |
@@ -70,6 +83,8 @@ open "build/dev/apps/gallery/OpenUIGallery_artefacts/Debug/OpenUI Gallery.app"
 Pick a sample on the left. The top slider sets characters per second, so you can watch a panel assemble itself as the text streams in. **Open .oui...** loads your own OpenUI Lang file.
 
 ### Sixteen
+
+<img src="apps/sixteen/brand/sixteen-lockup.svg" alt="Sixteen: a four by four pad grid with one pad lit orange, beside the word Sixteen" width="360">
 
 Sixteen builds as two plugins, because hosts list instruments and effects separately:
 
@@ -124,6 +139,8 @@ openui-juce/
 
 The component library uses the same registration API any host app can use: a name, an argument schema, and a factory that returns a `juce::Component`. Sixteen's audio controls (pads, knobs, meters, a keyboard) will be registered this way, which is the proof that a JUCE plugin developer can give their own plugin a generated interface.
 
+Instruments are one use. Anything built with JUCE can register its own controls and its own engine behind them: a lighting desk, a guitar-pedal designer, a mixing console, a lab instrument. The registered library is described in `openui-spec.json`, which a backend turns into the model's instructions with `@openuidev/lang-core`, so a model can use a new control as soon as it is registered.
+
 ## Design decisions
 
 Each decision a reasonable person could have made differently is written up in `docs/decisions/`, with the options, the cost of each, and what we gave up. Start with `001-juce-9.md`.
@@ -135,5 +152,7 @@ Video: to be added before submission.
 ## License
 
 GNU AGPLv3. JUCE is dual-licensed under the AGPLv3 and a commercial licence; using JUCE in closed-source software may require a commercial JUCE licence (see JUCE's `LICENSE.md`). The vendored OpenUI spec keeps its own licence, in `spec/LICENSE.upstream`.
+
+You are free to build on `openui_juce`. Under the AGPLv3, a tool you distribute or offer over a network that is built on it must also publish its source under the same licence. A closed-source product needs a commercial JUCE licence and separate permission from the author.
 
 Built by Tarik Moody.

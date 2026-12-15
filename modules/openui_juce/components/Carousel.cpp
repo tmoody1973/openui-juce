@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 #include <numeric>
 
 // Carousel (Milestone 4, task 8). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 15
@@ -7,7 +8,7 @@
 // The schema is `children: Content[][]` and a bare item is not a valid slide, so a program writes
 // `Carousel([[t1, img1], [t2, img2]])`: each inner array is ONE slide, i.e. one page, its components stacked 12 px apart
 // (the reference's slide column gap). The reconciler flattens the nested lists into one list of children, so the Carousel
-// asks for the slot value too (ComponentDef::seesSlotValues, as TabItem does), reads how many components each slide has and
+// asks for the slot value too (ComponentDef::slotValuesForUpdates, as TabItem does), reads how many components each slide has and
 // cuts the flat list back into slides; when the counts do not add up (a second reference to a named statement is refused)
 // it falls back to one page per child.
 // A horizontal juce::Viewport holds a strip; every slide sits on the strip, one page each, as wide as the viewport.
@@ -29,22 +30,7 @@ namespace openui::render
         class CrSlide final : public juce::Component
         {
         public:
-            void setItems (const std::vector<juce::Component*>& list)
-            {
-                for (auto& old : items)
-                    if (old != nullptr && std::find (list.begin(), list.end(), old.getComponent()) == list.end())
-                        removeChildComponent (old.getComponent());
-
-                items.clear();
-
-                for (auto* c : list)
-                {
-                    if (c->getParentComponent() != this)
-                        addAndMakeVisible (c);
-
-                    items.emplace_back (c);
-                }
-            }
+            void setItems (const std::vector<juce::Component*>& list)  { RenderedComponent::remountSlot (*this, items, list); }
 
             int heightAt (int width) const
             {
@@ -249,7 +235,7 @@ namespace openui::render
     void registerCarouselComponent (ComponentRegistry& registry)
     {
         auto carousel = standardComponent ("Carousel", { "children" }, [] { return std::make_unique<CrCarousel>(); });
-        carousel.seesSlotValues = true;   // it cuts the flat children back into slides (see the top)
+        carousel.slotValuesForUpdates = true;   // it cuts the flat children back into slides (see the top)
         registry.add (std::move (carousel));
     }
 }

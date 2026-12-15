@@ -6,6 +6,25 @@ using namespace openui::choicetest;
 
 // Task 10: Slider (continuous, discrete, range, errors, pop-up).
 
+namespace
+{
+    template <typename T>
+    void fmAllInto (juce::Component* c, std::vector<T*>& out)
+    {
+        if (c == nullptr)
+            return;
+
+        if (auto* t = dynamic_cast<T*> (c))
+            out.push_back (t);
+
+        for (auto* child : c->getChildren())
+            fmAllInto (child, out);
+    }
+
+    template <typename T>
+    std::vector<T*> fmAll (juce::Component* c)  { std::vector<T*> out; fmAllInto (c, out); return out; }
+}
+
 struct SliderTests : juce::UnitTest
 {
     SliderTests() : juce::UnitTest ("Sliders", "render") {}
@@ -393,6 +412,36 @@ struct SliderTests : juce::UnitTest
                 shown = fmFind<juce::Slider> (h.at ("root"));
                 expectEquals (shown->getValue(), 42.0, "42 shows again as soon as the range allows it");
                 expectEquals (chJson (h.state ("$v")), juce::String ("[42]"));
+            }
+        }
+
+        // Fix round 1 (Task 0.2): the error text and the box outline are the theme's danger tokens, after a theme switch too.
+        beginTest ("Slider error: text and outline follow the theme (danger tokens) after a switch");
+        {
+            for (const auto th : { theme::Theme::dark, theme::Theme::highContrast, theme::Theme::light })
+            {
+                FmHarness h;
+                h.load ("root = Slider(\"r\", \"continuous\", 0, 100, 1, [80, 20], \"Range\")\n");
+                h.panel.setTheme (th);
+                h.panel.flushForTesting();
+                const auto& danger = theme::tokensFor (th).danger;
+                juce::Label* errorLabel = nullptr;
+                bool outlined = false;
+
+                for (auto* l : fmAll<juce::Label> (h.at ("root")))
+                {
+                    if (l->getComponentID() == "error")
+                        errorLabel = l;
+                    else if (l->findColour (juce::Label::outlineColourId) == danger.accent)
+                        outlined = true;
+                }
+
+                expect (errorLabel != nullptr && errorLabel->isVisible(), "a reversed range shows its error line");
+
+                if (errorLabel != nullptr)
+                    expect (errorLabel->findColour (juce::Label::textColourId) == danger.ink, "the error text is danger.ink of the current theme");
+
+                expect (outlined, "a box is outlined in danger.accent of the current theme");
             }
         }
     }

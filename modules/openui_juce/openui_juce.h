@@ -52,6 +52,7 @@ namespace openui
 #include "lang/Store.h"
 #include "lang/Tools.h"
 #include "lang/Runtime.h"
+#include "theme/Theme.h"
 #include "render/FormValidation.h"
 #include "render/RenderedComponent.h"
 #include "render/ComponentRegistry.h"

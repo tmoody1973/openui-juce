@@ -307,6 +307,20 @@ namespace openui::render
         return nullptr;
     }
 
+    juce::StringArray ComponentRegistry::unregisteredIn (const juce::var& librarySpec)
+    {
+        juce::StringArray names;
+        const auto& schema = librarySpec["schema"];
+        const auto standardNames = registryStandardLibrary()["schema"]["properties"];
+
+        if (auto* definitions = schema["$defs"].getDynamicObject())
+            for (const auto& entry : definitions->getProperties())
+                if (! schema["properties"].hasProperty (entry.name) && standardNames.hasProperty (entry.name))
+                    names.add (entry.name.toString());
+
+        return names;
+    }
+
     juce::var ComponentRegistry::librarySpec (const juce::String& root) const
     {
         auto* components = new juce::DynamicObject();

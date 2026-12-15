@@ -106,11 +106,4 @@ namespace openui::gallery
 
         return entries;
     }
-
-    juce::StringArray m4ComponentsBuiltSoFar()
-    {
-        return { "Text", "BoldText", "CodeBlock", "Card", "Callout", "TextCallout", "Tag", "TagBlock", "IconText",
-                 "ListBlock", "ListItem", "EntityList", "Steps", "StepsItem", "Table", "Col", "EditableTable",
-                 "Tabs", "TabItem", "Accordion", "AccordionItem", "Carousel", "Modal", "Image", "ImageBlock", "ImageText", "ImageTextLarge", "ImageGallery" };
-    }
 }

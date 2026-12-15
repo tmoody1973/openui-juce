@@ -30,19 +30,21 @@ namespace openui::render
             exactly a standard one takes its bindable props from the vendored signature. */
         juce::StringArray bindable {};   // default initialiser: a five-member initializer must not warn
 
-        /** When true the reconciler also leaves each slot prop's raw value (plain values AND component values, in
-            written order) in `ComponentProps::props`, besides mounting its components through setSlotChildren.
-            A slot's children arrive without the plain values between them, so a component that must tell which
-            list position each child belongs to (Table's `Col.data`) reads the list here. Off by default: a
-            component that sets it is told again whenever any value in the list changes. The slot is also mounted differently:
-            one entry per top-level component element in written order, null where the reconciler refused one (a
-            second reference to a named statement), nested lists neither flattened nor mounted; so the k-th entry is
-            always the k-th component element. */
-        bool slotValuesInProps = false;
-        /** When true the reconciler also leaves each slot prop's raw value in `ComponentProps::props`, so update() is
-            called whenever anything inside a slot changes; unlike slotValuesInProps the slot is mounted as usual (nested
-            lists flattened, m3-rulings.md Ruling 9 addresses). TabItem reads it to see its content grow while a reply streams. */
-        bool seesSlotValues = false;
+        /** Keeps the slot's list positions. When true the reconciler also leaves each slot prop's raw value (plain values AND
+            component values, in written order) in `ComponentProps::props`, besides mounting its components through
+            setSlotChildren. A slot's children arrive without the plain values between them, so a component that must tell
+            which list position each child belongs to (Table's `Col.data`) reads the list here. The slot is mounted
+            differently from the ordinary way (and from `slotValuesForUpdates`): one entry per top-level component element in
+            written order, null where the reconciler refused one (a second reference to a named statement), nested lists
+            neither flattened nor mounted; so the k-th entry is always the k-th component element. Off by default: a
+            component that sets it is told again whenever any value in the list changes. */
+        bool slotValuesKeepPositions = false;
+        /** Wants update() when anything inside a slot changes. When true the reconciler also leaves each slot prop's raw
+            value in `ComponentProps::props`, so update() is called whenever anything inside a slot changes. Unlike
+            `slotValuesKeepPositions` the slot is mounted as usual (nested lists flattened, m3-rulings.md Ruling 9
+            addresses), so the children do not line up with the list positions. TabItem and Carousel read it to see their
+            content grow while a reply streams. */
+        bool slotValuesForUpdates = false;
     };
 
     /** The set of components a Panel can render, and the source of the LibrarySpec the system
@@ -62,6 +64,15 @@ namespace openui::render
             holding their schemas, `ActionExpression`, and any other `$defs` entry a schema refers
             to, copied from the vendored library. */
         juce::var librarySpec (const juce::String& root = "Stack") const;
+
+        /** Standard components `librarySpec` carries in `$defs` without listing them in `properties`: ones a schema refers to
+            that nobody registered. A slot that lists one is still a component-only slot (spec 8.4), so the Panel and Reconciler
+            hand this to the lang layer directly. Read off the spec it is given, so a host-supplied spec gets its own list.
+            It is never written into the spec, which is what gets exported as `openui-spec.json`. */
+        static juce::StringArray unregisteredIn (const juce::var& librarySpec);
+
+        /** `unregisteredIn (librarySpec())`. */
+        juce::StringArray unregisteredComponents() const  { return unregisteredIn (librarySpec()); }
 
         /** The definition for `name`, only when `librarySpec`'s `schema.$defs[name]` is JSON-equal
             to the schema it was registered with (same keys in the same order, same values).

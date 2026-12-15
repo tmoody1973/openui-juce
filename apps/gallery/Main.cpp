@@ -6,7 +6,7 @@ namespace
     {
     public:
         GalleryDocumentWindow()
-            : DocumentWindow ("OpenUI Gallery", juce::Colours::lightgrey, DocumentWindow::allButtons)
+            : DocumentWindow ("OpenUI Gallery", openui::theme::tokensFor (openui::theme::Theme::light).ground, DocumentWindow::allButtons)   // the gallery opens on light and keeps this in step
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new openui::gallery::GalleryWindow(), true);

@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "Shared.h"
 
 // Modal (Milestone 4, task 9). Reference behaviour: docs/plans/research/m4-reference-behaviour.md section 16 (OpenUI
 // react-ui 0.20.3); design 6.3, 6.3a and 6.3b. The unity build lists TextComponents.cpp, Layout.cpp, Buttons.cpp and
@@ -30,66 +31,32 @@ namespace openui::render
 {
     namespace
     {
-        constexpr int mdPad = 12, mdGap = 12, mdClose = 28, mdTitleGap = 8, mdRadius = 12;
-        constexpr float mdMaxWidth = 0.9f, mdMaxHeight = 0.85f, mdCross = 4.5f;
+        constexpr int moPad = 12, moGap = 12, moClose = 28, moTitleGap = 8;
+        constexpr float moMaxWidth = 0.9f, moMaxHeight = 0.85f;
 
-        int mdWidthFor (const juce::String& size)
+        int moWidthFor (const juce::String& size)
         {
             return size == "sm" ? 400 : size == "lg" ? 720 : 560;
         }
 
-        bool mdIsTrue (const juce::var& v)
+        bool moIsTrue (const juce::var& v)
         {
             return v.isBool() ? (bool) v : v.isString() && v.toString() == "true";
         }
 
         /** The card's body: its children stacked 12 px apart. Not reconciled itself: the Modal hands it the slot. */
-        class MdBody final : public LayoutStackComponent
+        class MoBody final : public LayoutStackComponent
         {
         public:
-            MdBody()  { spec.gap = mdGap; }
+            MoBody()  { spec.gap = moGap; }
             void update (const ComponentProps&, const RenderContext&) override {}
         };
 
-        /** The X in the header. Paints its own cross, so no icon is needed. */
-        class MdCloseButton final : public juce::Button
-        {
-        public:
-            MdCloseButton()  : juce::Button ("Close")
-            {
-                setTitle ("Close");
-                setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            }
-
-            void paintButton (juce::Graphics& g, bool over, bool down) override
-            {
-                const auto ink = findColour (juce::Label::textColourId);
-                const auto c = getLocalBounds().toFloat().getCentre();
-
-                if (over || down)
-                {
-                    g.setColour (buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), ink));
-                    g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
-                }
-
-                juce::Path cross;
-                cross.startNewSubPath (c.x - mdCross, c.y - mdCross);
-                cross.lineTo (c.x + mdCross, c.y + mdCross);
-                cross.startNewSubPath (c.x + mdCross, c.y - mdCross);
-                cross.lineTo (c.x - mdCross, c.y + mdCross);
-                g.setColour (ink);
-                g.strokePath (cross, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-                if (hasKeyboardFocus (false))
-                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.75f), 6.0f, 1.5f);
-            }
-        };
-
         /** The card the overlay shows: centred in its parent, sized by its content within the limits above. */
-        class MdCard final : public juce::Component
+        class MoCard final : public juce::Component
         {
         public:
-            MdCard()
+            MoCard()
             {
                 addAndMakeVisible (heading.label);
                 addAndMakeVisible (close);
@@ -129,9 +96,9 @@ namespace openui::render
                     return;
 
                 const auto area = parent->getLocalBounds();
-                const auto w = std::max (0, std::min (widthLimit, juce::roundToInt ((float) area.getWidth() * mdMaxWidth)));
-                const auto wanted = headerHeight (w) + mdPad + body.getPreferredHeight (std::max (0, w - 2 * mdPad)) + mdPad;
-                const auto h = std::min (wanted, juce::roundToInt ((float) area.getHeight() * mdMaxHeight));
+                const auto w = std::max (0, std::min (widthLimit, juce::roundToInt ((float) area.getWidth() * moMaxWidth)));
+                const auto wanted = headerHeight (w) + moPad + body.getPreferredHeight (std::max (0, w - 2 * moPad)) + moPad;
+                const auto h = std::min (wanted, juce::roundToInt ((float) area.getHeight() * moMaxHeight));
                 setBounds (juce::Rectangle<int> (w, h).withCentre (area.getCentre()));
                 layout();   // setBounds lays out only when the size changed; a child may have changed at the same size
             }
@@ -144,9 +111,9 @@ namespace openui::render
             {
                 const auto box = getLocalBounds().toFloat();
                 g.setColour (findColour (juce::ResizableWindow::backgroundColourId));   // the Panel's ground: its text colours suit it
-                g.fillRoundedRectangle (box, (float) mdRadius);
+                g.fillRoundedRectangle (box, theme::themeOf (*this).radiusLarge);   // a card's corner
                 g.setColour (buttonOutlineWash (findColour (juce::GroupComponent::outlineColourId), findColour (juce::Label::textColourId)));
-                g.drawRoundedRectangle (box.reduced (0.5f), (float) mdRadius, 1.0f);
+                g.drawRoundedRectangle (box.reduced (0.5f), theme::themeOf (*this).radiusLarge, 1.0f);
             }
 
             std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
@@ -155,25 +122,25 @@ namespace openui::render
             }
 
             TextRun heading { textBodyDefaultHeavy };
-            MdCloseButton close;
-            MdBody body;
+            MoCloseButton close;
+            MoBody body;
 
         private:
-            int titleWidth (int w) const  { return std::max (1, w - 2 * mdPad - mdClose - mdTitleGap); }
+            int titleWidth (int w) const  { return std::max (1, w - 2 * moPad - moClose - moTitleGap); }
 
             int headerHeight (int w)
             {
-                return mdPad + std::max (mdClose, heading.heightAt (titleWidth (w))) + mdPad;
+                return moPad + std::max (moClose, heading.heightAt (titleWidth (w))) + moPad;
             }
 
             void layout()
             {
                 const auto w = getWidth();
                 const auto head = headerHeight (w);
-                const auto row = head - 2 * mdPad;
-                dcPlace (heading, mdPad, mdPad + (row - heading.heightAt (titleWidth (w))) / 2, titleWidth (w));
-                close.setBounds (w - mdPad - mdClose, mdPad + (row - mdClose) / 2, mdClose, mdClose);
-                scroller.setBounds (mdPad, head + mdPad, std::max (0, w - 2 * mdPad), std::max (0, getHeight() - head - 2 * mdPad));
+                const auto row = head - 2 * moPad;
+                dcPlace (heading, moPad, moPad + (row - heading.heightAt (titleWidth (w))) / 2, titleWidth (w));
+                close.setBounds (w - moPad - moClose, moPad + (row - moClose) / 2, moClose, moClose);
+                scroller.setBounds (moPad, head + moPad, std::max (0, w - 2 * moPad), std::max (0, getHeight() - head - 2 * moPad));
 
                 auto bodyWidth = scroller.getWidth();
                 auto bodyHeight = body.getPreferredHeight (bodyWidth);
@@ -188,19 +155,19 @@ namespace openui::render
             }
 
             juce::Viewport scroller;
-            int widthLimit = mdWidthFor ({});
+            int widthLimit = moWidthFor ({});
         };
 
         //======================================================================
-        class MdModal final : public RenderedComponent, public ModalView
+        class MoModal final : public RenderedComponent, public ModalView
         {
         public:
-            MdModal()
+            MoModal()
             {
                 card.close.onClick = [this] { closedByPerson(); };
             }
 
-            ~MdModal() override
+            ~MoModal() override
             {
                 if (overlay != nullptr)   // null when the Panel went first (its overlay is destroyed before this)
                     overlay->hide (card);
@@ -210,7 +177,7 @@ namespace openui::render
             {
                 const auto& title = p.props["title"];
                 card.setHeading (title.isString() ? title.toString() : juce::String());
-                card.setWidthLimit (mdWidthFor (p.props["size"].toString()));
+                card.setWidthLimit (moWidthFor (p.props["size"].toString()));
                 runtime = ctx.runtime;
                 statementOpen = ctx.statementOpen;
 
@@ -227,7 +194,7 @@ namespace openui::render
                     if (closeHeld && ! statementOpen)
                         queueClosedWrite();
 
-                    wanted = ! closeHeld && mdIsTrue (p.props["open"]);
+                    wanted = ! closeHeld && moIsTrue (p.props["open"]);
                 }
                 else
                 {
@@ -237,7 +204,7 @@ namespace openui::render
                     if (! literal.equalsWithSameType (lastLiteral))
                     {
                         lastLiteral = literal;
-                        localOpen = mdIsTrue (literal);
+                        localOpen = moIsTrue (literal);
                     }
 
                     wanted = localOpen;
@@ -268,7 +235,7 @@ namespace openui::render
 
                 if (wanted && ! shown)
                     overlay->show (card, juce::Component::getCurrentlyFocusedComponent(),
-                                   [safe = juce::Component::SafePointer<MdModal> (this)]
+                                   [safe = juce::Component::SafePointer<MoModal> (this)]
                                    {
                                        if (safe != nullptr)
                                            safe->dismissed();
@@ -307,11 +274,7 @@ namespace openui::render
                 if (std::exchange (writeQueued, true))
                     return;
 
-                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MdModal> (this)]
-                {
-                    if (safe != nullptr)
-                        safe->releaseHeldClose();
-                });
+                afterPass (*this, [this] { releaseHeldClose(); });
             }
 
             void releaseHeldClose()
@@ -331,7 +294,7 @@ namespace openui::render
                 rt->setState (var, false);
             }
 
-            MdCard card;
+            MoCard card;
             juce::Component::SafePointer<OverlayHost> overlay;
             lang::Runtime* runtime = nullptr;
             juce::String boundVar;
@@ -342,6 +305,6 @@ namespace openui::render
 
     void registerModalComponent (ComponentRegistry& registry)
     {
-        registry.add (standardComponent ("Modal", { "children" }, [] { return std::make_unique<MdModal>(); }));
+        registry.add (standardComponent ("Modal", { "children" }, [] { return std::make_unique<MoModal>(); }));
     }
 }

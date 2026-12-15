@@ -41,6 +41,9 @@ namespace openui::render
             evaluated against; a component without a matching definition renders as a column of
             its component-only props' children (design 6.9). */
         Reconciler (const ComponentRegistry&, juce::var librarySpec);
+
+        /** The same, with the spec's unregistered standard components already worked out (`ComponentRegistry::unregisteredIn`). */
+        Reconciler (const ComponentRegistry&, juce::var librarySpec, juce::StringArray unregistered);
         ~Reconciler();
 
         /** One pass. Returns the root control (owned here), or null when nothing renders. The
@@ -82,6 +85,7 @@ namespace openui::render
             bool seenStreaming = false;   // the context it was last updated with: a change calls update once
             juce::String seenForm;
             FormValidation* seenValidation = nullptr;
+            CardSlot seenCardSlot = CardSlot::none;
             std::map<juce::String, std::vector<juce::Component*>> mounted;   // slot -> what it was last given
             int order = 0;       // pre-order position in the pass that last reached it
         };
@@ -95,6 +99,7 @@ namespace openui::render
 
         const ComponentRegistry& registry;
         juce::var spec;
+        juce::StringArray unregistered;   // the registry's unregistered standard components, taken at construction
         std::map<juce::String, Entry> live;
         std::vector<lang::Diagnostic> warnings;
         int buildCount = 0, updateCount = 0, passCount = 0;

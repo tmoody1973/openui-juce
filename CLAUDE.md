@@ -28,6 +28,22 @@ if the two disagree), `docs/mockups/` (four screens as PNG and HTML), `docs/dsp-
 The submission is a renderer. Sixteen is the example that proves it. Keep that order in
 the README, the repo description and every piece of copy.
 
+### Principles (from `docs/mission-and-explain.md`, added December 13, 2026)
+
+1. **Sound before settings.** Nothing stands between opening the app and hearing something.
+2. **The interface is the answer.** Ask a question and you get controls you can play, never a paragraph to
+   read. Each control appears as it is generated and works the moment it lands.
+3. **Nothing interrupts the music.** A slow model, a failed build or a bad file never stops playback.
+4. **Open all the way down.** The panel is written in OpenUI Lang, an open standard, and the sound code and
+   the file format are all readable and editable.
+5. **Show the workings.** Every device can explain itself: what each control does, where it sits in the
+   signal path, and the code underneath.
+6. **The player makes the music.** The model builds instruments, panels and explanations. It may set up a
+   pattern you ask for. It never composes a track, performs for you or generates audio.
+
+`docs/mission-and-explain.md` holds the mission, the wording rules for all copy, and the "Explain this" and
+"First sound" requirements and tools; decision 015 says which of them are in the entry.
+
 ### How it is judged
 
 Renderer entries are scored 1 to 5 on each of: **spec coverage, streaming quality, the

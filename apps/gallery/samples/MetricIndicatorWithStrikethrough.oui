@@ -1,0 +1,5 @@
+root = Stack([title, sale, rise, plain], "column", "m")
+title = TextContent("MetricIndicatorWithStrikethrough: value, struck previous value, trend, subtext", "large-heavy")
+sale = MetricIndicatorWithStrikethrough("$9,000", "per seat, billed yearly", "$12,000", {direction: "down", value: 25})
+rise = MetricIndicatorWithStrikethrough("$14.50", "per month", "$12", {direction: "up", value: 20.8})
+plain = MetricIndicatorWithStrikethrough("$7", "no previous price")

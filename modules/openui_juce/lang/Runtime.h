@@ -18,6 +18,9 @@ namespace openui::lang
         juce::var params, formState;
     };
 
+    /** Who wrote a `$variable`: a control (setState, a field), an action's `@Set`, an action's `@Reset`, or the host. */
+    enum class WriteSource { control, action, reset, host };
+
     /** Design 6.7: one program's stream, state store and queries, on one thread, never blocking.
         Every entry point queues its work and drains the queue in a loop, so a provider that answers
         inside `call`, or an `onChange` that writes state, never re-enters an update half-way.
@@ -34,6 +37,12 @@ namespace openui::lang
 
         /** Called after each re-evaluation. It may call back into the runtime. */
         std::function<void()> onChange;
+
+        /** Fires once per change of a `$variable`'s stored value, after it is stored (an unchanged write fires
+            nothing). `value` is what is stored now. A `Reset` of a host-owned name changes nothing in the store
+            and always fires once with a void value: the host decides what it becomes. Never fires for declared
+            defaults. May call back into the runtime. */
+        std::function<void (const juce::String& name, const juce::var& value, WriteSource)> onStateWrite;
 
         /** Called for each host event an action sends (spec 6.3). It may call back into the runtime. */
         std::function<void (const HostEvent&)> onEvent;
@@ -69,6 +78,16 @@ namespace openui::lang
         const Store& store() const  { return state; }
 
         void setState (const juce::String& name, const juce::var&);
+
+        /** Names (store keys, with the `$`) whose value the host owns: a declared default never reaches them, on
+            any parse or re-parse. Replaces the previous set. */
+        void setHostOwned (const juce::StringArray& names);
+
+        /** As setState, but the write is the host's (source `host`). */
+        void setHostState (const juce::String& name, const juce::var&);
+
+        /** Adds a diagnostic the host can read with actionErrors() (a wrong-kind write, say). Cleared by the next trigger. */
+        void reportHostDiagnostic (const Diagnostic&);
 
         /** A person typed into a field (spec 5.3; form "" is page level). Parameters are in the
             order of Store::setField: form, field, componentType, value. A field whose value prop is
@@ -166,6 +185,7 @@ namespace openui::lang
 
         void runSteps (const juce::var& action, size_t from, const juce::String& formName);
         bool writeState (const ActionStep&);
+        bool notifyWrite (const juce::String& name, const juce::var& value, WriteSource);   // false: destroyed by the callback
         void sendStepEvent (const ActionStep&, const juce::String& formName);
         void sendEvent (HostEvent);
         bool keepRuntimeErrors (const std::vector<Diagnostic>&);

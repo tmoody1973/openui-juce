@@ -274,6 +274,8 @@ namespace openui::render
                 addAndMakeVisible (combo);
             }
 
+            ~SelectComponent() override  { combo.onChange = nullptr; }
+
             int getPreferredHeight (int) override
             {
                 return size == "small" ? fieldSelectSmall : size == "large" ? fieldSelectLarge : fieldSelectMedium;
@@ -283,6 +285,19 @@ namespace openui::render
             void resized() override                        { combo.setBounds (getLocalBounds()); }
 
         protected:
+            bool acceptsBinding() const override  { return true; }
+
+            /** The host's value changed (message thread): show it, write nothing back. */
+            void hostChanged (const juce::var& v) override
+            {
+                if (! bindsChoice())
+                    return;
+
+                pickInFlight = false;
+                synced = fieldText (v);
+                showSelection();
+            }
+
             void applyProps (const juce::var& props) override
             {
                 const auto placeholder = props["placeholder"].isString() && props["placeholder"].toString().isNotEmpty()
@@ -301,7 +316,10 @@ namespace openui::render
 
                 std::vector<std::pair<juce::String, juce::String>> next;
 
-                if (auto* list = props["items"].getArray())
+                if (bindsChoice())   // the parameter's own choices; whatever options the model wrote are ignored
+                    for (const auto& choice : boundValue().choices)
+                        next.emplace_back (choice, choice);
+                else if (auto* list = props["items"].getArray())
                     for (const auto& item : *list)
                         if (lang::asComponent (item) != nullptr && fieldText (item["value"]).isNotEmpty())   // Select:41-43
                         {
@@ -333,7 +351,7 @@ namespace openui::render
             /** The store keeps a value no item has (Review Focus 5): nothing is shown, nothing is written back. */
             void applyIncoming (const juce::var& incoming) override
             {
-                synced = fieldText (incoming);
+                synced = fieldText (bindsChoice() && incoming.isVoid() ? boundValue().defaultValue : incoming);
 
                 if (! pickPending())
                     showSelection();
@@ -342,6 +360,9 @@ namespace openui::render
             juce::var shownValue() const override  { return synced; }
 
         private:
+            /** The host owns this Select's `$variable` and it is a choice (a number or toggle there is not one: unbound). */
+            bool bindsChoice() const  { return isBound() && boundValue().kind == BoundValue::Kind::choice; }
+
             int idOf (const juce::String& value) const
             {
                 for (size_t i = 0; i < items.size(); ++i)
@@ -390,7 +411,11 @@ namespace openui::render
 
                 synced = value;
                 validateNow();   // Select:47-55: a pick validates at once
-                write (value);   // last
+
+                if (bindsChoice() && link() != nullptr)
+                    link()->complete (value);   // the host owns the value; the store follows it
+                else
+                    write (value);   // last
             }
 
             juce::ComboBox combo;

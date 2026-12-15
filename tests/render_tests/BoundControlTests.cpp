@@ -4,11 +4,22 @@
 
 using namespace openui::formtest;
 using openui::choicetest::chJson;
+using openui::choicetest::chButtons;
+using openui::choicetest::chCombos;
 
 namespace
 {
     const char* const program = "$pad1_res = 0.2\n"
                                 "root = Slider(\"s\", \"continuous\", 0, 10, 1, [0], \"Res\", {}, $pad1_res)\n";
+
+    const char* const selectProgram = "$synth1_osc1_wave = \"Saw\"\n"
+                                      "root = Select(\"w\", [SelectItem(\"a\", \"A\")], \"\", {}, $synth1_osc1_wave)\n";
+    const char* const switchProgram = "$modes = {}\n"
+                                      "root = SwitchGroup(\"modes\", [SwitchItem(\"1988 mode\", \"\", \"pads_lofi\")], \"clear\", $modes)\n";
+    const char* const switchTrueProgram = "$modes = {pads_lofi: true}\n"
+                                          "root = SwitchGroup(\"modes\", [SwitchItem(\"1988 mode\", \"\", \"pads_lofi\")], \"clear\", $modes)\n";
+    const char* const twoSwitchProgram = "$modes = {}\n"
+                                         "root = SwitchGroup(\"modes\", [SwitchItem(\"1988 mode\", \"\", \"pads_lofi\"), SwitchItem(\"Cap\", \"\", \"pads_cap\")], \"clear\", $modes)\n";
 
     juce::Label* labelWithId (juce::Component* c, const juce::String& id)
     {
@@ -26,9 +37,9 @@ namespace
     }
 }
 
-struct BoundSliderTests : juce::UnitTest
+struct BoundControlTests : juce::UnitTest
 {
-    BoundSliderTests() : juce::UnitTest ("Bound slider", "render") {}
+    BoundControlTests() : juce::UnitTest ("Bound controls", "render") {}
 
     void runTest() override
     {
@@ -277,6 +288,191 @@ struct BoundSliderTests : juce::UnitTest
             }
         }
 
+        beginTest ("select shows the parameter's choices");
+        {
+            FakeBindings fb;
+            fb.describeChoice ("$synth1_osc1_wave", { "Saw", "Square", "Sine" });
+            FmHarness h;
+            h.panel.setValueBindings (&fb);
+            h.load (selectProgram);
+            auto combos = chCombos (h.at ("root"));
+            expectEquals ((int) combos.size(), 1);
+
+            if (! combos.empty())
+            {
+                auto* combo = combos.front();
+                expectEquals (combo->getNumItems(), 3);
+                expectEquals (combo->getItemText (0), juce::String ("Saw"));
+                expectEquals (combo->getItemText (1), juce::String ("Square"));
+                expectEquals (combo->getItemText (2), juce::String ("Sine"));
+                expectEquals (fb.count ("connect"), 1);
+
+                fb.log.clear();
+                combo->setSelectedId (2, juce::sendNotificationSync);   // Square
+                expectEquals (fb.count ("complete"), 1);
+                expectEquals (fb.log.empty() ? juce::String() : fb.log.front(), juce::String ("complete:Square"));
+
+                fb.log.clear();
+                fb.push ("$synth1_osc1_wave", "Sine");
+                expectEquals (combo->getText(), juce::String ("Sine"));
+                expectEquals (fb.count ("complete"), 0, "a host change is not echoed");
+            }
+        }
+
+        beginTest ("select falls back when the name stops being described");
+        {
+            FakeBindings fb;
+            fb.describeChoice ("$synth1_osc1_wave", { "Saw", "Square", "Sine" });
+            FmHarness h;
+            h.panel.setValueBindings (&fb);
+            h.load (selectProgram);
+            auto* before = h.at ("root");
+            h.panel.setValueBindings (nullptr);
+            expectEquals (fb.liveConnections, 0);
+            expect (h.at ("root") == before, "same component");
+            auto combos = chCombos (h.at ("root"));
+
+            if (! combos.empty())
+            {
+                expectEquals (combos.front()->getNumItems(), 1, "the model's own item is back");
+                expectEquals (combos.front()->getItemText (0), juce::String ("A"));
+            }
+
+            h.panel.setValueBindings (&fb);
+            combos = chCombos (h.at ("root"));
+            expectEquals (fb.liveConnections, 1, "and a rebind connects again");
+
+            if (! combos.empty())
+                expectEquals (combos.front()->getNumItems(), 3);
+        }
+
+        beginTest ("switch item binds by name");
+        {
+            FakeBindings fb;
+            fb.describeToggle ("pads_lofi");
+            FmHarness h;
+            h.panel.setValueBindings (&fb);
+            h.load (switchProgram);
+            auto buttons = chButtons (h.at ("root"));
+            expectEquals ((int) buttons.size(), 1);
+
+            if (! buttons.empty())
+            {
+                expectEquals (fb.count ("connect"), 1);
+                expectEquals (fb.log.empty() ? juce::String() : fb.log.front(), juce::String ("connect:pads_lofi"));
+                fb.log.clear();
+                buttons.front()->triggerClick();
+                openui::choicetest::chClick (h, nullptr);
+                expectEquals (fb.count ("complete"), 1);
+                expectEquals (fb.log.empty() ? juce::String() : fb.log.front(), juce::String ("complete:true"));
+                expect ((bool) h.state ("$modes")["pads_lofi"], "the record follows the click");
+                expect (buttons.front()->getToggleState());
+
+                fb.log.clear();
+                fb.push ("pads_lofi", false);
+                expect (! buttons.front()->getToggleState(), "the host unticks it");
+                expectEquals (fb.count ("complete"), 0, "no echo");
+                openui::choicetest::chClick (h, nullptr);
+                expect (h.state ("$modes")["pads_lofi"].isBool() && ! (bool) h.state ("$modes")["pads_lofi"],
+                        "and the record follows the host");
+            }
+        }
+
+        beginTest ("switch item shows the host's value at load, and the record follows it");
+        {
+            FakeBindings fb;
+            fb.describeToggle ("pads_lofi");
+            fb.values["pads_lofi"] = true;
+            FmHarness h;
+            h.panel.setValueBindings (&fb);
+            h.load (switchProgram);   // declares $modes = {}
+            auto buttons = chButtons (h.at ("root"));
+            expectEquals ((int) buttons.size(), 1);
+
+            if (! buttons.empty())
+            {
+                expect (buttons.front()->getToggleState(), "ticked: the host has 1988 mode on");
+                openui::choicetest::chClick (h, nullptr);
+                expect (h.state ("$modes")["pads_lofi"].isBool() && (bool) h.state ("$modes")["pads_lofi"], "the record says so");
+                expect (buttons.front()->getToggleState(), "still ticked after the record settles");
+                expectEquals (fb.count ("complete"), 0, "nothing sent to the host");
+            }
+        }
+
+        beginTest ("switch item: the host wins over a record that says otherwise");
+        {
+            FakeBindings fb;
+            fb.describeToggle ("pads_lofi");
+            fb.values["pads_lofi"] = false;
+            FmHarness h;
+            h.panel.setValueBindings (&fb);
+            h.load (switchTrueProgram);   // declares $modes = {pads_lofi: true}
+            auto buttons = chButtons (h.at ("root"));
+            expectEquals ((int) buttons.size(), 1);
+
+            if (! buttons.empty())
+            {
+                expect (! buttons.front()->getToggleState(), "unticked: the parameter is off");
+                openui::choicetest::chClick (h, nullptr);
+                expect (h.state ("$modes")["pads_lofi"].isBool() && ! (bool) h.state ("$modes")["pads_lofi"], "the record is corrected");
+                h.panel.setState ("$modes", [] { juce::DynamicObject::Ptr o = new juce::DynamicObject(); o->setProperty ("pads_lofi", true); return juce::var (o.get()); }());
+                openui::choicetest::chClick (h, nullptr);
+                expect (! buttons.front()->getToggleState(), "a later record write does not move a bound item");
+                expect (h.state ("$modes")["pads_lofi"].isBool() && ! (bool) h.state ("$modes")["pads_lofi"], "and the record is put back");
+                expectEquals (fb.count ("complete"), 0, "nothing sent to the host");
+            }
+        }
+
+        beginTest ("unbound items unchanged");
+        {
+            FakeBindings fb;
+            fb.describeToggle ("something_else");
+            FmHarness h;
+            h.panel.setValueBindings (&fb);
+            h.load (switchProgram);
+            auto buttons = chButtons (h.at ("root"));
+            expectEquals ((int) buttons.size(), 1);
+            expectEquals (fb.liveConnections, 0);
+
+            if (! buttons.empty())
+            {
+                buttons.front()->triggerClick();
+                openui::choicetest::chClick (h, nullptr);
+                expectEquals (fb.count ("complete"), 0);
+                expect ((bool) h.state ("$modes")["pads_lofi"], "an unbound item writes the record as before");
+            }
+        }
+
+        beginTest ("switch connections follow the host and the items, never outlive the bindings");
+        {
+            FakeBindings fb;
+            fb.describeToggle ("pads_lofi");
+            fb.describeToggle ("pads_cap");
+            FmHarness h;
+            h.load (twoSwitchProgram);
+            auto* before = h.at ("root");
+            expectEquals (fb.liveConnections, 0);
+            h.panel.setValueBindings (&fb);
+            expect (h.at ("root") == before, "same component after the host binds");
+            expectEquals (fb.liveConnections, 2, "one connection per bound item");
+
+            h.patch (switchProgram);
+            expect (h.at ("root") == before, "same component after the items change");
+            expectEquals (fb.liveConnections, 1, "the removed item's connection is gone");
+
+            h.panel.setValueBindings (nullptr);
+            expectEquals (fb.liveConnections, 0, "dropping the bindings drops every connection at once");
+            auto buttons = chButtons (h.at ("root"));
+
+            if (! buttons.empty())
+            {
+                fb.log.clear();
+                buttons.front()->triggerClick();
+                openui::choicetest::chClick (h, nullptr);
+                expectEquals (fb.count ("complete"), 0, "unbound again: nothing goes to the old host");
+            }
+        }
+
         beginTest ("a control with no runtime still drops its connection");
         {
             // A Panel's controls always have a runtime once updated; the drop must not depend on it (Ruling T5-d), so the
@@ -293,4 +489,4 @@ struct BoundSliderTests : juce::UnitTest
     }
 };
 
-static BoundSliderTests boundSliderTests;
+static BoundControlTests boundControlTests;

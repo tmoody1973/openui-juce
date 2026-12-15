@@ -36,6 +36,10 @@ namespace openui::render
         virtual void move (const juce::var& value) = 0;     // during a drag
         virtual void end() = 0;                             // drag end
         virtual void complete (const juce::var& value) = 0; // key, wheel, typed value, pick
+
+        /** The host's value now, in store units (what `onChanged` would deliver). Read once, right after `connect`, by a
+            control that has to show the host's value at load (a toggle item); `onChanged` only runs on later changes. */
+        virtual juce::var current() const = 0;
     };
 
     class ValueBindings

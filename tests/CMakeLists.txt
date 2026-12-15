@@ -97,7 +97,7 @@ target_sources(render_tests PRIVATE
     render_tests/FormCarryTests.cpp
     render_tests/ChoiceTests.cpp
     render_tests/SliderTests.cpp
-    render_tests/BoundSliderTests.cpp
+    render_tests/BoundControlTests.cpp
     render_tests/StillnessTests.cpp
     render_tests/TypingCarryTests.cpp
     render_tests/FixtureSweepTests.cpp

@@ -181,8 +181,18 @@ namespace openui::render
         lang::Runtime* hostRuntime() const noexcept       { return runtime; }
         const juce::String& hostForm() const noexcept     { return form; }
 
-        /** Whether this control can follow a host-owned value (ValueBindings). Only the Slider does. */
+        /** Whether this control's own `$variable` can be a host-owned value (ValueBindings): the Slider and the Select do. */
         virtual bool acceptsBinding() const  { return false; }
+        /** Whether the Panel should tell this control when its ValueBindings is replaced or removed. A control that binds
+            something other than its `$variable` (a switch group binds its items, by name) says yes and overrides
+            `bindingsReplaced`. */
+        virtual bool followsBindings() const  { return acceptsBinding(); }
+        /** The Panel's ValueBindings changed: drop or remake whatever this control connected itself (synchronously: nothing
+            connected may outlive the bindings it came from). True when the control's connections changed, so it shows
+            itself again. */
+        virtual bool bindingsReplaced()  { return false; }
+        /** The host's bindings (may be null). */
+        ValueBindings* hostBindings() const noexcept  { return services != nullptr ? services->bindings : nullptr; }
         /** The host described this control's `$variable` and the connection is made (`boundValue()` is set), or it stopped
             being so. Default: show the props and the store's value again. */
         virtual void bindingChanged()
@@ -211,6 +221,9 @@ namespace openui::render
 
         bool hasRules() const        { return fieldHasRules (rules); }
         bool isStreaming() const     { return streaming; }
+        /** The `$variable` this field's value is bound to (empty: none), and whether its statement is still open. */
+        const juce::String& valueVar() const noexcept  { return boundVar; }
+        bool isStatementOpen() const noexcept          { return statementOpen; }
 
         /** Whether the value `applyIncoming` was handed is stored: an unbound field has an entry, a bound one a value. */
         bool hasStoredValue (const juce::var& incoming) const  { return boundVar.isNotEmpty() ? ! incoming.isVoid() : storeHasEntry(); }
@@ -249,6 +262,26 @@ namespace openui::render
             }
         }
 
+        /** A host-owned item changed this control's value (a person's click on a bound toggle, or the host moving it): the
+            store's record is brought in step as the host's write, not the person's. Same holding rule as `write`. */
+        void writeFromHost (const juce::var& value)
+        {
+            if (statementOpen || boundVar.isEmpty())
+            {
+                write (value);   // held, or a form field only: nothing named to write as the host
+                return;
+            }
+
+            if (runtime == nullptr || name.isEmpty())
+                return;
+
+            written = true;
+            auto* rt = runtime;
+            const auto f = form, n = name, type = componentType, var = boundVar;
+            rt->bindField (f, n, type, var, {});   // as `write`: the form reads the var at event time
+            rt->setHostState (var, value);
+        }
+
         /** validateField: the first failing rule's message, or no error. */
         void validateNow()
         {
@@ -264,7 +297,10 @@ namespace openui::render
     private:
         void bindingsChanged() override
         {
-            if (refreshBinding() && runtime != nullptr)   // the connection is dropped regardless; only the redraw needs the runtime
+            const auto own = refreshBinding();
+            const auto items = bindingsReplaced();   // both run: neither may be skipped by the other
+
+            if ((own || items) && runtime != nullptr)   // the connections are dropped regardless; only the redraw needs the runtime
                 bindingChanged();
         }
 
@@ -278,7 +314,7 @@ namespace openui::render
 
             services = s;
 
-            if (services != nullptr && acceptsBinding())
+            if (services != nullptr && followsBindings())
                 services->bindingClients.add (this);
         }
 

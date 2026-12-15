@@ -2,7 +2,10 @@
 
 #include "Standard.h"
 #include "../lang/Validation.h"
+#include "../render/ValueBindings.h"
 
+#include <memory>
+#include <optional>
 #include <utility>
 
 // What every form field control shares (Task 9 built it inside TextFields.cpp; Task 10 moved it here so the
@@ -81,11 +84,20 @@ namespace openui::render
 
     //==========================================================================
     /** What Input, TextArea, Select, the choice controls and the slider share. */
-    class FieldBase : public RenderedComponent, public FormFieldStatus
+    class FieldBase : public RenderedComponent, public FormFieldStatus, private BindingClient
     {
     public:
         explicit FieldBase (juce::String type) : componentType (std::move (type)) {}
-        ~FieldBase() override  { leaveValidation(); }
+        ~FieldBase() override
+        {
+            leaveValidation();
+
+            if (services != nullptr)
+                services->bindingClients.remove (this);
+
+            // `connection` is destroyed with the members, in this destructor: while the host's bindings still exist (the host
+            // removes them from the Panel, or deletes the Panel, before it deletes them).
+        }
 
         void update (const ComponentProps& p, const RenderContext& ctx) override
         {
@@ -138,13 +150,19 @@ namespace openui::render
                 ctx.runtime->bindField (ctx.formName, name, componentType, newVar, shownValue());   // the carry
             }
 
+            joinServices (ctx.services);
             runtime = ctx.runtime;
             streaming = ctx.streaming;
             name = newName;
             form = ctx.formName;
             boundVar = newVar;
             rules = p.props["rules"];
+            lastProps = p.props;
             syncValidation (ctx.validation);
+
+            if (! ctx.statementOpen)
+                refreshBinding();   // not under a half-written name
+
             applyProps (p.props);
 
             statementOpen = ctx.statementOpen;
@@ -162,6 +180,26 @@ namespace openui::render
         /** The Panel's runtime and the enclosing form's name, for a control that dispatches a link click (Task 2.4). */
         lang::Runtime* hostRuntime() const noexcept       { return runtime; }
         const juce::String& hostForm() const noexcept     { return form; }
+
+        /** Whether this control can follow a host-owned value (ValueBindings). Only the Slider does. */
+        virtual bool acceptsBinding() const  { return false; }
+        /** The host described this control's `$variable` and the connection is made (`boundValue()` is set), or it stopped
+            being so. Default: show the props and the store's value again. */
+        virtual void bindingChanged()
+        {
+            applyProps (lastProps);
+
+            if (runtime != nullptr && ! (held && statementOpen))
+                applyIncoming (currentIncoming());
+        }
+        /** About to drop the connection (a gesture left open must be closed on it). Not called from the destructor. */
+        virtual void connectionDropping() {}
+        /** The host's value changed (message thread). Show it; write nothing back. */
+        virtual void hostChanged (const juce::var&) {}
+
+        bool isBound() const noexcept                        { return bound.has_value(); }
+        const BoundValue& boundValue() const                 { return *bound; }
+        BindingConnection* link() const noexcept             { return connection.get(); }
 
         virtual void applyProps (const juce::var& props) = 0;
         /** Shows the store's value (void: none) unless a person's edit has not reached the store yet. */
@@ -224,6 +262,84 @@ namespace openui::render
         void clearError()  { setError ({}); }
 
     private:
+        void bindingsChanged() override
+        {
+            if (refreshBinding() && runtime != nullptr)   // the connection is dropped regardless; only the redraw needs the runtime
+                bindingChanged();
+        }
+
+        void joinServices (PanelServices* s)
+        {
+            if (s == services)
+                return;
+
+            if (services != nullptr)
+                services->bindingClients.remove (this);
+
+            services = s;
+
+            if (services != nullptr && acceptsBinding())
+                services->bindingClients.add (this);
+        }
+
+        /** Makes, keeps or drops the connection so it matches the host's bindings and `boundVar`. True when it changed. */
+        bool refreshBinding()
+        {
+            auto* host = services != nullptr && acceptsBinding() ? services->bindings : nullptr;
+
+            if (host != nullptr && boundVar.isNotEmpty())
+            {
+                if (connection != nullptr && connectedTo == host && connectedName == boundVar)
+                    return false;
+
+                if (auto described = host->describe (boundVar))
+                {
+                    dropConnection();
+                    juce::Component::SafePointer<FieldBase> self (this);
+                    connection = host->connect (boundVar, [self] (const juce::var& v)
+                                                {
+                                                    if (self != nullptr)
+                                                        self->hostChanged (v);
+                                                });
+
+                    if (connection != nullptr)
+                    {
+                        connectedTo = host;
+                        connectedName = boundVar;
+                        bound = std::move (described);
+                        return true;
+                    }
+
+                    return false;
+                }
+            }
+
+            if (connection == nullptr && ! bound)
+                return false;
+
+            dropConnection();
+            return true;
+        }
+
+        void dropConnection()
+        {
+            if (connection != nullptr)
+                connectionDropping();
+
+            connection.reset();
+            bound.reset();
+            connectedTo = nullptr;
+            connectedName = {};
+        }
+
+        juce::var currentIncoming() const
+        {
+            if (runtime != nullptr && boundVar.isNotEmpty())
+                return runtime->store().get (boundVar);
+
+            return runtime != nullptr ? incomingValue (lastProps) : juce::var();
+        }
+
         juce::var incomingValue (const juce::var& props) const
         {
             if (statementOpen)
@@ -291,6 +407,12 @@ namespace openui::render
 
         const juce::String componentType;
         lang::Runtime* runtime = nullptr;
+        PanelServices* services = nullptr;                 // for the binding hook; kept until this is destroyed (R11 rule 5)
+        std::optional<BoundValue> bound;                   // what the host says boundVar is, while connected
+        std::unique_ptr<BindingConnection> connection;
+        ValueBindings* connectedTo = nullptr;
+        juce::String connectedName;
+        juce::var lastProps;
         FormValidation* validation = nullptr;   // the group this field is registered with
         juce::String name, form, boundVar, registeredName, registeredRules, error, shownError;
         juce::var rules;

@@ -42,11 +42,13 @@ namespace openui::render
 
     Panel::Panel (const ComponentRegistry& registry, juce::var librarySpec, juce::StringArray unregistered, lang::FunctionMap functions, lang::ToolProvider& tools)
         : runtimeImpl (std::make_shared<lang::Runtime> (panelLibrary (librarySpec, unregistered), std::move (functions), tools)),
-          servicesImpl (std::make_shared<PanelServices> (PanelServices { &overlayHost, &imageLoader })),
+          servicesImpl (std::make_shared<PanelServices>()),
           reconcilerImpl (std::make_shared<Reconciler> (registry, librarySpec, unregistered)),
           vblank (this, [this] { if (dirty) reconcileNow(); })
     {
         JUCE_ASSERT_MESSAGE_THREAD
+        servicesImpl->overlay = &overlayHost;   // (not in the initialiser: the services hold a ListenerList, which cannot be copied in)
+        servicesImpl->images = &imageLoader;
 
         setLookAndFeel (&lookFor (currentTheme));   // light by default (decision 008)
         addAndMakeVisible (viewport);
@@ -68,11 +70,20 @@ namespace openui::render
         startTimer (panelTimerMs);
     }
 
+    void Panel::setValueBindings (ValueBindings* bindings)
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+        servicesImpl->bindings = bindings;
+        servicesImpl->bindingClients.call ([] (BindingClient& c) { c.bindingsChanged(); });   // each drops or remakes its connection now
+    }
+
     Panel::~Panel()
     {
         JUCE_ASSERT_MESSAGE_THREAD
         servicesImpl->overlay = nullptr;   // first: a pass still running, or a component destroyed after the overlay and the
         servicesImpl->images = nullptr;    // loader, finds no services instead of these members of a deleted panel
+        servicesImpl->bindings = nullptr;  // the controls keep their connections until they are destroyed just below, while the host's
+                                           // bindings (which outlive the panel) are still there
         runtimeImpl->onChange = nullptr;   // a control being destroyed must not reach a half-destroyed panel
         runtimeImpl->onEvent = nullptr;
         stopTimer();

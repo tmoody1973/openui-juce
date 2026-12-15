@@ -26,6 +26,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         NEEDS_CURL FALSE)
 
     target_sources(${target} PRIVATE
+        PadKeys.cpp
         SixteenProcessor.cpp
         SixteenEditor.cpp)
 

@@ -80,9 +80,98 @@ public:
         testRoundTrip (true);
         testInstrumentLayouts();
         testRestoreOffMessageThread();
+        testAnalysisDrainsWithNoEditor();
+        testPadsCapReachesStore();
+        testDrainSkipsWhileWritersHoldLock();
     }
 
 private:
+    /** 3 s of held synth note 60 plus a pad hit every 24 blocks; drain (or not) after every block, no editor.
+        The instrument clears its input, so the plumbing check uses the engine's own sound, not an injected sine. */
+    static dspcore::AnalysisReadout stateTestPlayAndDrain (SixteenProcessor& p, bool drain)
+    {
+        p.prepareToPlay (stateTestFs, stateTestBlock);
+        juce::AudioBuffer<float> buffer (2, stateTestBlock);
+
+        for (int b = 0; b < 3 * (int) stateTestFs / stateTestBlock; ++b)
+        {
+            juce::MidiBuffer midi;
+
+            if (b == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 110), 0);
+
+            if (b % 24 == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 120), 10);
+
+            buffer.clear();
+            p.processBlock (buffer, midi);
+
+            if (drain)
+                p.drainAnalysisForTesting();
+        }
+
+        return p.latestReadout();
+    }
+
+    void testAnalysisDrainsWithNoEditor()
+    {
+        beginTest ("analysis drains with no editor");
+
+        auto drained = std::unique_ptr<SixteenProcessor> (dynamic_cast<SixteenProcessor*> (createPluginFilter()));
+        const auto a = stateTestPlayAndDrain (*drained, true);
+        expect (std::isfinite (a.integrated) && a.integrated > -70.0, "integrated advanced: " + juce::String (a.integrated));
+
+        auto silent = std::unique_ptr<SixteenProcessor> (dynamic_cast<SixteenProcessor*> (createPluginFilter()));
+        const auto b = stateTestPlayAndDrain (*silent, false);
+        expect (std::isinf (b.integrated) && b.integrated < 0.0, "no drain, no integrated value: " + juce::String (b.integrated));
+    }
+
+    void testDrainSkipsWhileWritersHoldLock()
+    {
+        beginTest ("analysis drain never blocks or reads while another thread holds the engine writer lock (a re-prepare)");
+
+        auto p = std::unique_ptr<SixteenProcessor> (dynamic_cast<SixteenProcessor*> (createPluginFilter()));
+        const auto before = stateTestPlayAndDrain (*p, false);   // audio went through the tap, nothing drained yet
+        expect (std::isinf (before.integrated), "nothing drained yet");
+
+        juce::WaitableEvent held, release;
+        std::thread writer ([&]
+        {
+            const juce::ScopedLock lock (p->getEngine().writerLock());
+            held.signal();
+            release.wait (10000);
+        });
+
+        expect (held.wait (5000), "the writer thread holds the lock");
+        p->drainAnalysisForTesting();   // must return at once and not read
+        expect (std::isinf (p->latestReadout().integrated), "drain skipped while the lock is held");
+        release.signal();
+        writer.join();
+
+        p->drainAnalysisForTesting();
+        expect (std::isfinite (p->latestReadout().integrated), "drain advances once the lock is free");
+    }
+
+    void testPadsCapReachesStore()
+    {
+        beginTest ("pads_cap reaches the sample store");
+
+        auto p = std::unique_ptr<SixteenProcessor> (dynamic_cast<SixteenProcessor*> (createPluginFilter()));
+        auto* cap = dynamic_cast<juce::RangedAudioParameter*> (p->parameters().getParameter ("pads_cap"));
+        expect (cap != nullptr, "pads_cap exists");
+
+        if (cap == nullptr)
+            return;
+
+        expect (! p->getEngine().samples().isCapEnabled(), "off by default");
+        cap->setValueNotifyingHost (1.0f);
+        stateTestPump (200);
+        expect (p->getEngine().samples().isCapEnabled(), "on after the switch");
+        cap->setValueNotifyingHost (0.0f);
+        stateTestPump (200);
+        expect (! p->getEngine().samples().isCapEnabled(), "off again");
+    }
+
     void testInstrumentLayouts()
     {
         beginTest ("instrument layouts (spec 1): no input and stereo out only; mono out is refused");

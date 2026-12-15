@@ -78,7 +78,8 @@ namespace dspcore
 
         double secondsUsed() const;
         double secondsLeft() const;     // max (0, 26 - used), whether or not the limit is on
-        void setCapEnabled (bool);      // never unloads anything
+        void setCapEnabled (bool);      // never unloads anything; message thread (one atomic store; the loader reads it)
+        bool isCapEnabled() const noexcept { return capEnabled.load(); }
 
     private:
         struct Retired { SampleBuffer* buffer = nullptr; uint64_t epoch = 0; };

@@ -36,18 +36,34 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     dspcore::Engine& getEngine() noexcept { return engine; }
+    juce::AudioProcessorValueTreeState& parameters() noexcept { return apvts; }
+
+    /** Message thread: the readout from the most recent drain. Until the first drain nothing is measured:
+        integrated, momentary and short-term are -inf, peak and RMS -200 dB. */
+    dspcore::AnalysisReadout latestReadout() const { return latest; }
+
+    /** Message thread: runs the same drain the 30 Hz timer runs. */
+    void drainAnalysisForTesting() { drainAnalysis(); }
 
 private:
     static BusesProperties makeBuses();
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);
 
     void timerCallback() override;
+    void drainAnalysis();
+    void applyPadsCap();
     void loadKitReferences();
     void loadPadsInBackground();
 
     dspcore::ParamRefs params {};   // declared before apvts: makeLayout fills it while apvts is built
     juce::AudioProcessorValueTreeState apvts;
     dspcore::Engine engine;
+    std::atomic<float>* padsCapRaw = nullptr;   // apvts raw value of pads_cap; read on the message thread only
+    std::atomic<bool> tapPrepared { false };    // the tap is only read between prepareToPlay and releaseResources
+    int appliedPadsCap = -1;                    // last value sent to the sample store; -1 = not yet
+    dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;
+                                           r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
+                                           return r; }();
     juce::ThreadPool loader { juce::ThreadPoolOptions{}.withThreadName ("Sixteen loader").withNumberOfThreads (1) };   // after engine: destroyed first
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SixteenProcessor)

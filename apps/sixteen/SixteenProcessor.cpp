@@ -36,6 +36,8 @@ SixteenProcessor::SixteenProcessor()
       apvts (*this, nullptr, dspcore::savedstate::params, makeLayout (params)),
       engine (params, JucePlugin_IsSynth == 0, sixteenKitSound)
 {
+    padsCapRaw = apvts.getRawParameterValue ("pads_cap");
+    jassert (padsCapRaw != nullptr);
     loadKitReferences();
     loadPadsInBackground();
     startTimerHz (30);
@@ -73,20 +75,47 @@ void SixteenProcessor::loadPadsInBackground()
     });
 }
 
-/** Message thread: frees retired sample buffers. */
+/** Message thread, every tick: frees retired sample buffers, drains the analysis tap (so meters and loudness
+    advance with no editor open) and forwards the 26 s limit switch to the sample store. */
 void SixteenProcessor::timerCallback()
 {
     engine.samples().collectGarbage();
+    drainAnalysis();
+    applyPadsCap();
+}
+
+void SixteenProcessor::drainAnalysis()
+{
+    // Engine::prepare and releaseResources hold writerLock() around AnalysisTap::prepare (via graph.prepareToPlay), and
+    // the audio thread never takes it. Try, never block: a busy tick (a re-prepare in progress) is skipped.
+    const juce::ScopedTryLock tryLock (engine.writerLock());
+
+    if (tryLock.isLocked() && tapPrepared.load())
+        latest = engine.analysis().read();
+}
+
+/** The cap is an atomic flag the loader reads; the audio thread never sees the parameter for it. Applied on change. */
+void SixteenProcessor::applyPadsCap()
+{
+    const int on = padsCapRaw != nullptr && padsCapRaw->load() >= 0.5f ? 1 : 0;
+
+    if (on != appliedPadsCap)
+    {
+        appliedPadsCap = on;
+        engine.samples().setCapEnabled (on != 0);
+    }
 }
 
 void SixteenProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
+    tapPrepared.store (true);
     setLatencySamples (engine.latencySamples());
 }
 
 void SixteenProcessor::releaseResources()
 {
+    tapPrepared.store (false);
     engine.releaseResources();
 }
 

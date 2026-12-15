@@ -35,7 +35,12 @@ namespace dspcore
             b.clear();
 
         counts = {};
+        routeMore (in, start, length, activeSynths);
+    }
 
+    void MidiRouter::routeMore (const juce::MidiBuffer& in, int start, int length,
+                                const std::array<bool, numSynths>& activeSynths) noexcept DSPCORE_NONBLOCKING
+    {
         for (const auto event : in)
         {
             const auto sample = event.samplePosition - start;

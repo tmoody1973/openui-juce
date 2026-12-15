@@ -199,6 +199,9 @@ public:
         testMonoEffect();
         testLatency();
         testReleaseStopsTheEpoch();
+        testPostedNotePlaysAtSampleZero();
+        testPostedNotesRouteLikeMidi();
+        testInboxFullDropsNewest();
     }
 
 private:
@@ -641,6 +644,137 @@ private:
         rig.engine->releaseResources();
         rig.engine->samples().collectGarbage();
         expectEquals (dspcore::SampleBuffer::live().load(), live - 1, "after release: freed");
+    }
+
+    /** One block of `n` samples (left channel) with `midi` at block-relative positions. */
+    static std::vector<float> oneBlock (Engine& engine, int n, const juce::MidiBuffer& midi = {})
+    {
+        juce::AudioBuffer<float> audio (2, n);
+        audio.clear();
+        auto in = midi;
+        engine.process (audio, in, nullptr);
+        return { audio.getReadPointer (0), audio.getReadPointer (0) + n };
+    }
+
+    void testPostedNotePlaysAtSampleZero()
+    {
+        beginTest ("posted note plays at sample 0 of the next block");
+        EngineRig posted, incoming;
+
+        for (auto* rig : { &posted, &incoming })
+        {
+            rig->engine->prepare (engineTestFs, 512);
+            expect (rig->engine->loadFactory (0, "kick_deep").ok);
+        }
+
+        expectEquals (engineTestPeak (oneBlock (*posted.engine, 512)), 0.0f, "silent before the post");
+        expect (posted.engine->postNote (36, 100));
+        const auto a = oneBlock (*posted.engine, 512);
+        const auto b = oneBlock (*incoming.engine, 512, engineTestNote (1, 36, 0));
+        size_t firstSound = 0;
+        while (firstSound < a.size() && std::abs (a[firstSound]) == 0.0f) ++firstSound;
+        logMessage ("first non-zero sample " + juce::String ((int) firstSound) + ", latency " + juce::String (posted.engine->latencySamples()));
+        // The master limiter's lookahead delays every output by latencySamples() (spec 1), so "sample 0" shows up
+        // there: sound within 64 samples of the latency, and none before it.
+        const auto latency = (size_t) posted.engine->latencySamples();
+        expect (firstSound > latency && firstSound <= latency + 64, "onset is the note's sample 0 plus the latency");
+        expect (a == b, "same block as an incoming note-on at sample 0");
+
+        expectEquals (posted.engine->droppedNotes(), 0);
+        testPadNoteOffEndsTheHold();
+    }
+
+    /** A pad note-off only clears the held flag, which is audible only while note repeat runs (Sequencer.cpp:263).
+        Three rigs at 1/16 repeat: the note-off posted, the same note-off as incoming MIDI, and none (the repeats go on). */
+    void testPadNoteOffEndsTheHold()
+    {
+        EngineRig posted, incoming, never;
+
+        for (auto* rig : { &posted, &incoming, &never })
+        {
+            rig->refs.seq.repeat->setValueNotifyingHost (rig->refs.seq.repeat->convertTo0to1 (4.0f));   // 1/16
+            rig->engine->prepare (engineTestFs, 512);
+            rig->engine->loadFactory (0, "kick_deep");
+        }
+
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::noteOff (1, 36), 0);
+        std::vector<float> a, b, c;
+        const auto append = [] (std::vector<float>& to, const std::vector<float>& from) { to.insert (to.end(), from.begin(), from.end()); };
+
+        posted.engine->postNote (36, 100);
+        append (a, oneBlock (*posted.engine, 512));
+        append (b, oneBlock (*incoming.engine, 512, engineTestNote (1, 36, 0)));
+        append (c, oneBlock (*never.engine, 512, engineTestNote (1, 36, 0)));
+
+        for (int i = 0; i < 16; ++i)   // 8192 samples: past at least one 1/16 grid line at the default tempo
+            for (auto [rig, out] : { std::pair { &posted, &a }, std::pair { &incoming, &b }, std::pair { &never, &c } })
+                append (*out, oneBlock (*rig->engine, 512));
+
+        posted.engine->postNote (36, 0);
+        append (a, oneBlock (*posted.engine, 512));
+        append (b, oneBlock (*incoming.engine, 512, off));
+        append (c, oneBlock (*never.engine, 512));
+
+        for (int i = 0; i < 40; ++i)   // long enough for further repeats to sound if the hold were still on
+            for (auto [rig, out] : { std::pair { &posted, &a }, std::pair { &incoming, &b }, std::pair { &never, &c } })
+                append (*out, oneBlock (*rig->engine, 512));
+
+        beginTest ("posted pad note-off ends the hold like an incoming one (note repeat running)");
+        expect (a == b, "posted note-off routed like incoming");
+        expect (a != c, "the release is audible, so the comparison is not vacuous");
+    }
+
+    void testPostedNotesRouteLikeMidi()
+    {
+        beginTest ("posted notes route like incoming MIDI");
+        EngineRig posted, incoming;
+
+        for (auto* rig : { &posted, &incoming })
+            rig->engine->prepare (engineTestFs, 512);
+
+        expect (posted.engine->postNote (60, 100));
+        const auto a = oneBlock (*posted.engine, 512);
+        const auto b = oneBlock (*incoming.engine, 512, engineTestNote (1, 60, 0));
+        expectGreaterThan (engineTestPeak (a), 0.0f, "the synth sounds");
+        float worst = 0.0f;
+
+        for (size_t i = 0; i < a.size(); ++i)
+            worst = std::max (worst, std::abs (a[i] - b[i]));
+
+        expectEquals (worst, 0.0f, "max difference");
+
+        expect (posted.engine->postNote (60, 0));
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+        const auto c = oneBlock (*posted.engine, 512), d = oneBlock (*incoming.engine, 512, off);
+        expect (c == d, "synth note-off routed like incoming");
+
+        EngineRig held;
+        held.engine->prepare (engineTestFs, 512);
+        oneBlock (*held.engine, 512, engineTestNote (1, 60, 0));
+        expect (c != oneBlock (*held.engine, 512), "the release is audible, so the comparison is not vacuous");
+
+        expect (! posted.engine->postNote (128, 100) && ! posted.engine->postNote (60, 128) && ! posted.engine->postNote (-1, 1),
+                "out-of-range values are refused");
+        expectEquals (posted.engine->droppedNotes(), 0, "a refusal is not a drop");
+    }
+
+    void testInboxFullDropsNewest()
+    {
+        beginTest ("inbox full drops the newest and counts");
+        EngineRig rig;
+        rig.engine->prepare (engineTestFs, 512);
+        int accepted = 0;
+
+        for (int i = 0; i < Engine::noteInboxCapacity + 5; ++i)
+            accepted += rig.engine->postNote (36 + (i % 16), 100) ? 1 : 0;
+
+        expectEquals (accepted, Engine::noteInboxCapacity);
+        expectEquals (rig.engine->droppedNotes(), 5);
+        oneBlock (*rig.engine, 512);
+        expect (rig.engine->postNote (36, 100), "room again after a block");
+        expectEquals (rig.engine->droppedNotes(), 5, "the count stays");
     }
 };
 

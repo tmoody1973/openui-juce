@@ -43,6 +43,7 @@ namespace dspcore
         active[(size_t) DeviceId::synth1] = true;
         active[(size_t) DeviceId::master] = true;   // always last in the chain (CLAUDE.md 4.3)
         active[(size_t) DeviceId::input] = effectTarget;
+        inbox.resize (noteInboxCapacity);
         buildGraph();
         rebuildConnections();
     }
@@ -143,6 +144,7 @@ namespace dspcore
         blockCapacity = juce::jmax (1, maxBlock);
         router.prepare();
         monoScratch.setSize (2, blockCapacity);
+        postedMidi.ensureSize ((size_t) noteInboxCapacity * 16);   // a 3-byte event takes 9 bytes (juce_MidiBuffer.cpp)
 
         for (auto& stage : notes)
             stage.prepare();
@@ -182,6 +184,8 @@ namespace dspcore
         // juce_AudioPlayHead.h:537. The host's object; Position is a value, so nothing is allocated.
         const auto position = playHead != nullptr ? playHead->getPosition() : Position {};
 
+        drainInbox();
+
         for (int start = 0; start < total; start += blockCapacity)
             processChunk (audio, midi, start, juce::jmin (blockCapacity, total - start), position);
     }
@@ -202,7 +206,17 @@ namespace dspcore
             clearNonFinite (chunk);
 
         followPlayHead (position, start);
-        router.route (midi, start, length, { isActive (DeviceId::synth1), isActive (DeviceId::synth2), isActive (DeviceId::synth3) });
+        const std::array<bool, numSynths> activeSynths { isActive (DeviceId::synth1), isActive (DeviceId::synth2), isActive (DeviceId::synth3) };
+
+        if (start == 0 && postedMidi.getNumEvents() > 0)   // posted notes lead the first chunk, at its sample 0
+        {
+            router.route (postedMidi, 0, length, activeSynths);
+            router.routeMore (midi, start, length, activeSynths);
+        }
+        else
+        {
+            router.route (midi, start, length, activeSynths);
+        }
 
         for (size_t s = 0; s < numSynths; ++s)
             notes[s].process (router.synth ((int) s));
@@ -212,6 +226,32 @@ namespace dspcore
 
         if (mono)
             monoOut (audio, start, length);
+    }
+
+    bool Engine::postNote (int note, int velocity) noexcept
+    {
+        if (note < 0 || note > 127 || velocity < 0 || velocity > 127)
+            return false;
+
+        const auto written = inbox.write (1, [=] (int) { return PostedNote { (juce::uint8) note, (juce::uint8) velocity }; });
+
+        if (written == 0)
+            ++dropped;
+
+        return written == 1;
+    }
+
+    /** Once per process(): the posted notes become channel-1 events at sample 0, the same bytes the host would send
+        (a velocity-0 post is a note-off). Nothing allocates: postedMidi was sized in prepare(). */
+    void Engine::drainInbox() noexcept DSPCORE_NONBLOCKING
+    {
+        postedMidi.clear();
+
+        inbox.drain ([this] (const PostedNote& n)
+        {
+            const juce::uint8 bytes[3] { (juce::uint8) (n.velocity > 0 ? 0x90 : 0x80), n.note, n.velocity };
+            postedMidi.addEvent (bytes, 3, 0);
+        });
     }
 
     /** Spec 1: mono input feeds both channels. */

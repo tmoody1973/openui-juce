@@ -19,6 +19,11 @@ namespace dspcore
         void route (const juce::MidiBuffer& in, int start, int length,
                     const std::array<bool, numSynths>& activeSynths) noexcept DSPCORE_NONBLOCKING;
 
+        /** Like route(), but keeps what is already routed this block: the engine routes its posted notes first,
+            then the host's events. Each destination's event ceiling counts both. */
+        void routeMore (const juce::MidiBuffer& in, int start, int length,
+                        const std::array<bool, numSynths>& activeSynths) noexcept DSPCORE_NONBLOCKING;
+
         const juce::MidiBuffer& pads() const noexcept { return padsOut; }
         const juce::MidiBuffer& synth (int index) const noexcept { return synthOut[(size_t) index]; }   // 0-based
 

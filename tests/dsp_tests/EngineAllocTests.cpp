@@ -69,6 +69,24 @@ namespace
             return total;
         }
 
+        /** `blocks` blocks of 256 samples, 32 notes posted before each (pads, synth channel 1, note-offs). */
+        alloccounter::Counts runPosted (int blocks, int notesPerBlock)
+        {
+            alloccounter::Counts total;
+
+            for (int b = 0; b < blocks; ++b)
+            {
+                for (int i = 0; i < notesPerBlock; ++i)
+                    engine->postNote (36 + (i % 40), i % 3 == 0 ? 0 : 100);
+
+                const auto c = block (256);
+                total.allocs += c.allocs;
+                total.frees += c.frees;
+            }
+
+            return total;
+        }
+
         std::vector<std::unique_ptr<juce::RangedAudioParameter>> all;
         dspcore::ParamRefs refs;
         std::unique_ptr<Engine> engine;
@@ -114,6 +132,8 @@ public:
 
         expectNone ("(d) ten 4096-sample host blocks into an engine prepared for 512", rig.run (std::vector<int> (10, 4096)));
         expectNone ("(e) random again after the big blocks", rig.run (allocRandomSizes (100, 78)));
+
+        expectNone ("(j) 32 posted notes between blocks, 100 blocks", rig.runPosted (100, 32));
 
         AllocRig mono (true, 1);   // spec 1: the effect target's mono in and out (stereo scratch from prepare)
         expectNone ("(h) effect target, mono: 400 blocks of random size 1..512", mono.run (allocRandomSizes (400, 90)));

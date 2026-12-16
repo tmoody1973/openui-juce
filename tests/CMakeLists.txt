@@ -158,7 +158,8 @@ endif()
 openui_add_test_app(openui_audio_tests)
 target_sources(openui_audio_tests PRIVATE
     openui_audio_tests/Main.cpp
-    openui_audio_tests/BridgeTests.cpp)
+    openui_audio_tests/BridgeTests.cpp
+    openui_audio_tests/PadTests.cpp)
 target_include_directories(openui_audio_tests PRIVATE render_tests)
 target_link_libraries(openui_audio_tests PRIVATE openui_audio juce::juce_audio_processors)
 target_compile_definitions(openui_audio_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)   # runDispatchLoopUntil

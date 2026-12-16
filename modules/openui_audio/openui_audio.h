@@ -25,3 +25,4 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "bridge/ParameterBridge.h"
+#include "components/Pads.h"

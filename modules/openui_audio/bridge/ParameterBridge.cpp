@@ -32,6 +32,17 @@ namespace openui::audio
         }
 
         bool isNumber (const juce::var& v)  { return v.isInt() || v.isInt64() || v.isDouble(); }
+
+        /** A number, or text that is one whole finite number (an Input writes text, part 0 N1): the trimmed text parses
+            entirely, so "12abc", "nan", "inf" and "" are not numbers. Units ("1.2 kHz") are not read. */
+        std::optional<double> numberIn (const juce::var& v)
+        {
+            const auto d = isNumber (v) ? (double) v
+                         : v.isString() && v.toString().trim().isNotEmpty() ? lang::stringToNumber (v.toString())
+                         : std::numeric_limits<double>::quiet_NaN();
+
+            return std::isfinite (d) ? std::optional<double> (d) : std::nullopt;
+        }
     }
 
     /** One bound parameter: its kind, its store key, and the listener that tells the bridge it changed. */
@@ -86,11 +97,13 @@ namespace openui::audio
         float defaultValue() const { return param.convertFrom0to1 (param.getDefaultValue()); }
 
         /** A store value as a denormalised parameter value, or nothing (reported) when it is of the wrong kind. Out of
-            range is not wrong: the parameter clamps it. Not finite is wrong (final review m2): NaN passes jlimit. */
+            range is not wrong: the parameter clamps it. Not finite is wrong (final review m2): NaN passes jlimit. A
+            fraction is wrong for an int parameter: 3.5 is not rounded to a step the person did not ask for. */
         std::optional<float> accept (const juce::var& v) const
         {
-            if ((kind == Kind::number || kind == Kind::integer) && isNumber (v) && std::isfinite ((double) v))
-                return (float) (double) v;
+            if (kind == Kind::number || kind == Kind::integer)
+                if (const auto d = numberIn (v); d && (kind == Kind::number || juce::exactlyEqual (*d, std::round (*d))))
+                    return (float) *d;
 
             if (kind == Kind::toggle && v.isBool())
                 return (bool) v ? 1.0f : 0.0f;
@@ -114,7 +127,7 @@ namespace openui::audio
             {
                 case Kind::toggle:  return "true or false";
                 case Kind::choice:  return "one of " + choices.joinIntoString (", ");
-                case Kind::integer:
+                case Kind::integer: return "a whole number";
                 case Kind::number:  break;
             }
 

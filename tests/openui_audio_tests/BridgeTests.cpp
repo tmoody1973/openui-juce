@@ -537,14 +537,13 @@ struct BridgeTests : juce::UnitTest
             if (octave != nullptr)
             {
                 r.log.clear();
-                octave->setSelectedId (1, juce::sendNotificationSync);   // writes the text "1": the wrong kind for an int
+                octave->setSelectedId (1, juce::sendNotificationSync);   // writes the text "1": a whole number (part 0 N1)
                 fmPump();
                 r.h.panel.flushForTesting();
-                expectEquals (r.processor.octave->get(), 0, "octave unchanged");
-                expect (r.state ("$octave").isInt() && (int) r.state ("$octave") == 0, "the store goes back to the parameter");
-                expectEquals (r.log.begins.load(), 0);
-                const auto& errors = r.h.panel.runtime().actionErrors();
-                expect (! errors.empty() && errors.back().message == "$octave takes a number, not \"1\"", diagnosticsText (errors));
+                expectEquals (r.processor.octave->get(), 1, "a Select over an int parameter moves it");
+                expect (r.state ("$octave").isInt() && (int) r.state ("$octave") == 1, "the store shows the parameter's number");
+                expectEquals (r.log.begins.load(), 1, "as one complete gesture");
+                expectEquals (r.log.ends.load(), 1);
             }
         }
 
@@ -592,6 +591,78 @@ struct BridgeTests : juce::UnitTest
 
             expectEquals (r.log.changes.load(), 0, "nothing reached the host");
             expectEquals (r.log.begins.load(), 0);
+        }
+
+        beginTest ("numeric text reaches a number parameter (part 0 N1)");
+        {
+            // An Input is not binding-aware: it writes its text to the store, and the bridge reads the text as a number.
+            Rig r;
+            r.h.load ("root = Stack([c, o])\n"
+                      "c = Input(\"c\", \"\", \"text\", {}, $cutoff)\n"
+                      "o = Input(\"o\", \"\", \"text\", {}, $octave)\n");
+            auto* cutoff = fmEditor (r.h.at ("c"));
+            auto* octave = fmEditor (r.h.at ("o"));
+            expect (cutoff != nullptr && octave != nullptr);
+
+            const auto type = [&r] (juce::TextEditor& field, const juce::String& text)
+            {
+                field.selectAll();   // as a person replaces the field's text
+                fmType (r.h, field, text);
+            };
+
+            const auto lastError = [&r]
+            {
+                const auto& errors = r.h.panel.runtime().actionErrors();
+                return errors.empty() ? juce::String() : errors.back().message;
+            };
+
+            if (cutoff != nullptr && octave != nullptr)
+            {
+                r.log.clear();
+                type (*cutoff, "1200");
+                expectWithinAbsoluteError (r.processor.cutoff->get(), 1200.0f, 0.1f, "typed text moves the sound");
+                expectWithinAbsoluteError ((double) r.state ("$cutoff"), 1200.0, 0.1, "the store holds the parameter's number");
+                expectEquals (r.log.begins.load(), 1, "as one complete gesture");
+                expectEquals (r.log.ends.load(), 1);
+
+                for (auto* bad : { "12abc", "nan", "inf" })
+                {
+                    r.log.clear();
+                    type (*cutoff, bad);
+                    expectWithinAbsoluteError (r.processor.cutoff->get(), 1200.0f, 0.1f, juce::String (bad) + ": unchanged");
+                    expectEquals (r.log.changes.load(), 0, juce::String (bad) + ": nothing reached the host");
+                    expectEquals (lastError(), "$cutoff takes a number, not \"" + juce::String (bad) + "\"");
+                }
+
+                r.log.clear();
+                type (*octave, "1");
+                expectEquals (r.processor.octave->get(), 1, "a whole number reaches an int parameter");
+
+                type (*octave, "3.5");
+                expectEquals (r.processor.octave->get(), 1, "3.5 is not a whole number: unchanged");
+                expectEquals (lastError(), juce::String ("$octave takes a whole number, not \"3.5\""));
+            }
+        }
+
+        beginTest ("text that is not a whole number is ignored");
+        {
+            Rig r;
+            r.h.load ("root = Stack([e, s, t])\n"
+                      "e = Button(\"E\", @Set($cutoff, \"\"))\n"
+                      "s = Button(\"S\", @Set($cutoff, \"  \"))\n"
+                      "t = Button(\"T\", @Set($cutoff, \" 1300 \"))\n");
+            r.log.clear();
+
+            for (auto* statement : { "e", "s" })
+            {
+                r.click (statement);
+                expectEquals (r.processor.cutoff->get(), 1000.0f, juce::String (statement) + ": empty text is not a number");
+                expectEquals ((int) r.h.panel.runtime().actionErrors().size(), 1, diagnosticsText (r.h.panel.runtime().actionErrors()));
+            }
+
+            expectEquals (r.log.changes.load(), 0);
+            r.click ("t");
+            expectWithinAbsoluteError (r.processor.cutoff->get(), 1300.0f, 0.1f, "spaces around a number are trimmed");
         }
     }
 };

@@ -50,6 +50,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     bool keyStateChanged (bool isKeyDown) override;
     void focusLost (FocusChangeType) override;
+    void focusOfChildComponentChanged (FocusChangeType) override;
     void parentHierarchyChanged() override;
     void visibilityChanged() override;
 

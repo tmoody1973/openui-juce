@@ -278,6 +278,12 @@ if(CMAKE_CXX_FLAGS MATCHES "sanitize=realtime")
     set_tests_properties(openui_audio_rtsan_gate PROPERTIES LABELS dsp_rt)
 endif()
 
+# The bridge gate's sorting rule on hand-written reports (part 0 N2): runs in every build; skipped (77) without the venv.
+add_test(NAME rtsan_bridge_gate_selftest
+    COMMAND sh -c "test -x \"$0\" || exit 77; exec \"$0\" \"$@\"" "${DSP_PYTHON}"
+        "${CMAKE_SOURCE_DIR}/tests/rt/test_rtsan_bridge_gate.py")
+set_tests_properties(rtsan_bridge_gate_selftest PROPERTIES SKIP_RETURN_CODE 77)
+
 # Task 7: the editor is Sixteen's window. It owns the Panel, the request controller and the tools, so every target that
 # builds SixteenEditor.cpp builds these with it and links the two modules. Tests construct editors and never show them.
 set(sixteen_editor_sources

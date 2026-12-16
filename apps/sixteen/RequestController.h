@@ -44,6 +44,9 @@ namespace sixteen
         Mode mode() const      { return currentMode; }
         bool liveAvailable() const  { return config.has_value(); }
 
+        /** Why Live is unavailable, as the person reads it ("No key set. ..."); empty while it is available. */
+        juce::String liveUnavailableReason() const  { return liveAvailable() ? juce::String() : liveWhyNot; }
+
         void build (const juce::String& request);
 
         /** Stops the request running, keeps what arrived, and reports Idle. Does nothing when nothing runs. */

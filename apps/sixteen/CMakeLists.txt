@@ -46,7 +46,10 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         SixteenProcessor.cpp
         SixteenEditor.cpp
         SixteenPrompt.cpp
-        SixteenTools.cpp)
+        SixteenTools.cpp
+        ui/EmptyPanel.cpp
+        ui/RequestBar.cpp
+        ui/StatusStrip.cpp)
 
     target_compile_definitions(${target} PUBLIC
         JUCE_WEB_BROWSER=0

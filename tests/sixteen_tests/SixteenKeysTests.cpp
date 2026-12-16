@@ -20,7 +20,11 @@ namespace
 
     SixteenEditor::Seams seams (bool padKeys, bool textFocus, Posts& into)
     {
-        return { padKeys, [textFocus] { return textFocus; }, recorder (into) };
+        SixteenEditor::Seams s;   // the rest stays unset: no test here builds a request
+        s.padKeysActive = padKeys;
+        s.textFieldHasFocus = [textFocus] { return textFocus; };
+        s.post = recorder (into);
+        return s;
     }
 }
 

@@ -278,8 +278,28 @@ if(CMAKE_CXX_FLAGS MATCHES "sanitize=realtime")
     set_tests_properties(openui_audio_rtsan_gate PROPERTIES LABELS dsp_rt)
 endif()
 
+# Task 7: the editor is Sixteen's window. It owns the Panel, the request controller and the tools, so every target that
+# builds SixteenEditor.cpp builds these with it and links the two modules. Tests construct editors and never show them.
+set(sixteen_editor_sources
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/AnalysisFeed.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/Recordings.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/RequestController.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenPrompt.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenTools.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/ui/EmptyPanel.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/ui/RequestBar.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/ui/StatusStrip.cpp)
+
+function(sixteen_add_editor target)
+    target_sources(${target} PRIVATE ${sixteen_editor_sources})
+    target_compile_definitions(${target} PRIVATE SIXTEEN_HAS_RECORDINGS=0 OPENUI_IMAGE_LOADER_OFFLINE=1)
+    target_link_libraries(${target} PRIVATE openui_juce openui_audio)
+endfunction()
+
 # Row R2 through the product (Task 13 fix round 1): SixteenProcessor's own save and restore (apvts.replaceState),
-# built from the plugin's sources as the instrument. No window is opened: the editor is never created.
+# built from the plugin's sources as the instrument. No window is opened: the editor is never shown.
 juce_add_console_app(sixteen_state_tests PRODUCT_NAME sixteen_state_tests)
 target_compile_definitions(sixteen_state_tests PRIVATE
     JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
@@ -287,9 +307,7 @@ target_compile_definitions(sixteen_state_tests PRIVATE
 target_sources(sixteen_state_tests PRIVATE
     dsp_tests/Main.cpp
     sixteen_tests/SixteenStateTests.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp)
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp)
 target_link_libraries(sixteen_state_tests
     PRIVATE
         dsp_core
@@ -298,6 +316,7 @@ target_link_libraries(sixteen_state_tests
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+sixteen_add_editor(sixteen_state_tests)
 add_test(NAME sixteen_state_tests COMMAND sixteen_state_tests)
 set_tests_properties(sixteen_state_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
@@ -309,9 +328,7 @@ target_compile_definitions(sixteen_keys_tests PRIVATE
 target_sources(sixteen_keys_tests PRIVATE
     dsp_tests/Main.cpp
     sixteen_tests/SixteenKeysTests.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp)
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp)
 target_link_libraries(sixteen_keys_tests
     PRIVATE
         dsp_core
@@ -320,6 +337,7 @@ target_link_libraries(sixteen_keys_tests
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+sixteen_add_editor(sixteen_keys_tests)
 add_test(NAME sixteen_keys_tests COMMAND sixteen_keys_tests)
 set_tests_properties(sixteen_keys_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
@@ -331,10 +349,7 @@ target_compile_definitions(sixteen_binding_tests PRIVATE
 target_sources(sixteen_binding_tests PRIVATE
     openui_audio_tests/Main.cpp
     sixteen_tests/SixteenBindingTests.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/AnalysisFeed.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp)
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp)
 target_include_directories(sixteen_binding_tests PRIVATE render_tests)
 target_link_libraries(sixteen_binding_tests
     PRIVATE
@@ -342,6 +357,7 @@ target_link_libraries(sixteen_binding_tests
         dsp_core
         SixteenKit
         juce::juce_audio_utils)
+sixteen_add_editor(sixteen_binding_tests)
 add_test(NAME sixteen_binding_tests COMMAND sixteen_binding_tests)
 set_tests_properties(sixteen_binding_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
@@ -353,9 +369,7 @@ target_compile_definitions(sixteen_fx_tests PRIVATE
 target_sources(sixteen_fx_tests PRIVATE
     dsp_tests/Main.cpp
     sixteen_tests/SixteenFxTests.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp)
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp)
 target_link_libraries(sixteen_fx_tests
     PRIVATE
         dsp_core
@@ -364,6 +378,7 @@ target_link_libraries(sixteen_fx_tests
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+sixteen_add_editor(sixteen_fx_tests)
 add_test(NAME sixteen_fx_tests COMMAND sixteen_fx_tests)
 set_tests_properties(sixteen_fx_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
@@ -372,17 +387,13 @@ set_tests_properties(sixteen_fx_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EX
 # synthetic fixture through the controller's injected lookup, never from recordings/.
 openui_add_test_app(sixteen_request_tests)
 target_compile_definitions(sixteen_request_tests PRIVATE
-    JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_IsSynth=1 JucePlugin_Name="Sixteen" SIXTEEN_HAS_RECORDINGS=0
+    JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_IsSynth=1 JucePlugin_Name="Sixteen"
     SIXTEEN_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/sixteen_tests/fixtures")
 target_sources(sixteen_request_tests PRIVATE
     openui_audio_tests/Main.cpp
     sixteen_tests/RequestTests.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/Recordings.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/RequestController.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp
-    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenTools.cpp)
+    sixteen_tests/EditorTests.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp)
 target_include_directories(sixteen_request_tests PRIVATE render_tests transport_tests)
 target_link_libraries(sixteen_request_tests
     PRIVATE
@@ -390,6 +401,7 @@ target_link_libraries(sixteen_request_tests
         dsp_core
         SixteenKit
         juce::juce_audio_utils)
+sixteen_add_editor(sixteen_request_tests)
 add_test(NAME sixteen_request_tests COMMAND sixteen_request_tests)
 set_tests_properties(sixteen_request_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 

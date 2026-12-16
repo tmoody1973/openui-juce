@@ -62,3 +62,5 @@ namespace openui
 #include "components/IconSet.h"
 #include "components/Standard.h"
 #include "components/embedded/Embedded.h"
+#include "transport/SseParser.h"
+#include "transport/HttpStream.h"

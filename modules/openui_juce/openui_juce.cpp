@@ -23,6 +23,8 @@
 #include "lang/Store.cpp"
 #include "lang/Runtime.cpp"
 #include "lang/Queries.cpp"
+#include "transport/SseParser.cpp"
+#include "transport/HttpStream.cpp"
 #include "theme/Theme.cpp"
 #include "render/FormValidation.cpp"
 #include "render/ComponentRegistry.cpp"

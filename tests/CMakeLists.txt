@@ -365,3 +365,11 @@ target_link_libraries(sixteen_fx_tests
         juce::juce_recommended_warning_flags)
 add_test(NAME sixteen_fx_tests COMMAND sixteen_fx_tests)
 set_tests_properties(sixteen_fx_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
+# Streamed HTTP and SSE splitting, against a loopback server on 127.0.0.1 (the only connection any test opens).
+openui_add_test_app(transport_tests)
+target_sources(transport_tests PRIVATE
+    transport_tests/Main.cpp
+    transport_tests/HttpStreamTests.cpp)
+add_test(NAME transport_tests COMMAND transport_tests)
+set_tests_properties(transport_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")

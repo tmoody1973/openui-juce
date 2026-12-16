@@ -3,7 +3,8 @@
 // The output is written as-is, with no trailing newline, so it can be compared byte for byte with the C++ generator.
 import { readFileSync } from 'node:fs';
 
-// lang-core samples prompt generations to its telemetry endpoint unless one of these is set. Nothing leaves this machine.
+// lang-core 1.3.0's runtime telemetry is opt-in (off unless OPENUI_RUNTIME_TELEMETRY_ENABLED is set); these opt-outs keep it
+// off as a precaution, whatever the environment says.
 process.env.OPENUI_TELEMETRY_DISABLED = '1';
 process.env.DO_NOT_TRACK = '1';
 

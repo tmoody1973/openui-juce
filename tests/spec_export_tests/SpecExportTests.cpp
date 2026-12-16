@@ -38,6 +38,30 @@ public:
             expectEquals (spec["root"].toString(), juce::String ("Stack"));
             expectEquals (spec["schema"]["$defs"]["PadGrid"]["properties"]["pads"]["items"]["$ref"].toString(), juce::String ("#/$defs/Pad"));
             expect (spec["schema"]["$defs"].hasProperty ("Pad"));   // the $ref resolves inside the exported file
+
+            // spec/prompt.md 5.1: an integer prop prints as number, as the reference prints it.
+            expect (spec["components"]["Pad"]["signature"].toString().startsWith ("Pad(pad: number"), spec["components"]["Pad"]["signature"].toString());
+
+            // Ruling R9: Sixteen's own components are in no group; the generator lists them under "Other".
+            expectEquals (groupedNames (spec).size(), 82);
+            expect (! groupedNames (spec).contains ("Pad") && ! groupedNames (spec).contains ("PadGrid"));
+        }
+
+        beginTest ("the standard spec carries the vendored component groups and notes");
+        {
+            const auto spec = standard.librarySpec();
+            const auto* groups = spec["componentGroups"].getArray();
+            expect (groups != nullptr && groups->size() == 10);
+
+            int notes = 0;
+
+            if (groups != nullptr)
+                for (const auto& g : *groups)
+                    notes += g["notes"].isArray() ? g["notes"].getArray()->size() : 0;
+
+            expectEquals (notes, 49);
+            expectEquals (groupedNames (spec).size(), 82);
+            expectEquals (groups != nullptr ? (*groups)[0]["name"].toString() : juce::String(), juce::String ("Layout"));
         }
 
         beginTest ("standard prompt matches the reference");
@@ -75,6 +99,20 @@ private:
     static juce::File golden (const char* name)     { return juce::File (OPENUI_SPEC_EXPORT_GOLDEN_DIR).getChildFile (name); }
 
     static juce::String pretty (const juce::var& v)  { return juce::JSON::toString (v) + "\n"; }
+
+    /** Every component name the spec's componentGroups list. */
+    static juce::StringArray groupedNames (const juce::var& spec)
+    {
+        juce::StringArray names;
+
+        if (const auto* groups = spec["componentGroups"].getArray())
+            for (const auto& g : *groups)
+                if (const auto* components = g["components"].getArray())
+                    for (const auto& c : *components)
+                        names.add (c.toString());
+
+        return names;
+    }
     static juce::var readJson (const juce::File& f)  { return juce::JSON::parse (f.loadFileAsString()); }
 
     /** The first line where the two differ, for a readable failure. */

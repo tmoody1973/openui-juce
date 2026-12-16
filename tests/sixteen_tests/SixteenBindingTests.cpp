@@ -11,6 +11,22 @@
 // "Binding"), and the analysis feed that publishes the meter readings as read-only variables. Built as the effect so a
 // reference sine can go in at the input; the parameter list is the same for both targets. No window is opened.
 using namespace openui::formtest;
+
+namespace
+{
+    // A settle wait under a ~12x sanitizer slowdown, not a pass tolerance: the pass condition (every parameter agrees both ways) is unchanged.
+   #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    constexpr int kSettleWaitMs = 600000;
+   #elif defined(__has_feature)
+    #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    constexpr int kSettleWaitMs = 600000;
+    #else
+    constexpr int kSettleWaitMs = 60000;
+    #endif
+   #else
+    constexpr int kSettleWaitMs = 60000;
+   #endif
+}
 using openui::audio::ParameterBridge;
 
 namespace
@@ -179,7 +195,7 @@ struct SixteenBindingTests final : juce::UnitTest
             {
                 return std::all_of (plans.begin(), plans.end(), [] (const Plan& p)
                                     { return std::abs (realValue (*p.param) - p.viaAction) <= p.tolerance; });
-            }, 60000);
+            }, kSettleWaitMs);
             logMessage ("@Set landed everywhere: " + juce::String (landed ? "yes" : "no") + " after "
                         + juce::String (juce::Time::getMillisecondCounterHiRes() - t0, 0) + " ms");
             r.settle();
@@ -200,7 +216,7 @@ struct SixteenBindingTests final : juce::UnitTest
             {
                 return std::all_of (plans.begin(), plans.end(), [&] (const Plan& p)
                                     { return storeMatches (p, r.state (p.id), p.viaHost); });
-            }, 60000);
+            }, kSettleWaitMs);
             r.settle();
 
             for (const auto& plan : plans)

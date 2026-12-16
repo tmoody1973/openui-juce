@@ -41,6 +41,7 @@ namespace openui::transport
     {
         std::shared_ptr<Shared> shared;
         Format format;
+        juce::String key;   // redacted from anything the server says before it becomes an error message
         juce::uint64 generation;
         SseParser parser;
         int status = 0;
@@ -62,9 +63,13 @@ namespace openui::transport
             });
         }
 
-        void fail (const juce::String& plain)
+        void fail (juce::String plain)
         {
             finished = true;
+
+            if (key.isNotEmpty())
+                plain = plain.replace (key, "[key]");
+
             hand ([plain] (Shared& s) { if (s.events.onError) s.events.onError (plain); }, true);
         }
 
@@ -169,6 +174,7 @@ namespace openui::transport
         auto req = std::make_shared<Request>();
         req->shared = shared;
         req->format = config.format;
+        req->key = config.key;
         req->generation = shared->generation;
 
         HttpStream::Callbacks cb;

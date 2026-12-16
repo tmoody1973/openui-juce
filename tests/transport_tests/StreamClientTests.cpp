@@ -18,6 +18,23 @@ namespace
             return [this] (std::function<void()> f) { const std::scoped_lock l (lock); queue.push_back (std::move (f)); };
         }
 
+        size_t size()  { const std::scoped_lock l (lock); return queue.size(); }
+
+        void runOne()
+        {
+            std::function<void()> f;
+            {
+                const std::scoped_lock l (lock);
+
+                if (queue.empty())
+                    return;
+
+                f = std::move (queue.front());
+                queue.pop_front();
+            }
+            f();
+        }
+
         void run (const std::function<bool()>& until, int timeoutMs)
         {
             const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) timeoutMs;
@@ -215,42 +232,78 @@ public:
             expect (! everything.joinIntoString ("\n").contains ("test-key"), "no error text or log line holds the key");
         }
 
+        beginTest ("the server cannot put the key in an error");
+        {
+            {   // an HTTP error body that echoes the key
+                LoopbackServer server ({ { 0, "{\"error\":{\"message\":\"bad key test-key, try test-key again\"}}" } }, 429);
+                Pump pump;
+                Seen seen;
+                StreamClient client (configFor (server), seen.events(), pump.poster());
+                client.send ("SYS", "hello");
+                pump.run ([&] { return ! seen.errors.isEmpty(); }, 8000);
+                expectEquals (seen.errors.joinIntoString ("|"), juce::String ("Claude answered 429: bad key [key], try [key] again"));
+            }
+
+            {   // a stream error event that echoes the key
+                LoopbackServer server ({ { 0, "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"rejected test-key\"}}\n\n" } });
+                Pump pump;
+                Seen seen;
+                StreamClient client (configFor (server), seen.events(), pump.poster());
+                client.send ("SYS", "hello");
+                pump.run ([&] { return ! seen.errors.isEmpty(); }, 8000);
+                expectEquals (seen.errors.joinIntoString ("|"), juce::String ("Claude stopped: rejected [key]"));
+            }
+        }
+
+        const auto delta = [] (const char* t)
+        {
+            return std::string ("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"") + t + "\"}}\n\n";
+        };
+        const std::string stop = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+
         beginTest ("client destroyed mid-stream");
         {
-            LoopbackServer server ({ { 0, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"a\"}}\n\n" },
-                                     { 100, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"b\"}}\n\n" },
-                                     { 100, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n" } });
+            LoopbackServer server ({ { 0, delta ("a") }, { 0, delta ("b") }, { 3000, stop } });
             Pump pump;
             Seen seen;
             auto client = std::make_unique<StreamClient> (configFor (server), seen.events(), pump.poster());
             client->send ("SYS", "hello");
-            pump.run ([&] { return seen.pieces.size() > 0; }, 8000);
-            expect (seen.pieces.size() == 1);
 
+            // Let both texts reach the queue without running them, run only "a", then destroy the client with "b" still queued.
+            const auto end = juce::Time::getMillisecondCounter() + 8000;
+
+            while (pump.size() < 2 && juce::Time::getMillisecondCounter() < end)
+                juce::Thread::sleep (2);
+
+            expect (pump.size() >= 2, "both texts are queued");
+            pump.runOne();
             client.reset();
-            pump.run ({}, 500);   // whatever was already queued runs now
+            pump.run ({}, 500);
+
             expectEquals (seen.text(), juce::String ("a"));
             expect (seen.done == 0 && seen.errors.isEmpty(), "no callback after the client is gone");
         }
 
-        beginTest ("a new send replaces the old one");
+        beginTest ("a second send on one client drops the first's late text");
         {
-            LoopbackServer slow ({ { 0, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"old\"}}\n\n" },
-                                   { 3000, "" } });
-            LoopbackServer fast (playing ("claude-ok.sse"));
+            LoopbackServer server ({ { 0, delta ("x") }, { 200, delta ("y") }, { 0, stop } });
             Pump pump;
             Seen seen;
-            StreamClient client (configFor (slow), seen.events(), pump.poster());
+            StreamClient client (configFor (server), seen.events(), pump.poster());
             client.send ("SYS", "one");
-            pump.run ([&] { return seen.pieces.size() > 0; }, 8000);
 
-            const auto fastConfig = configFor (fast);
-            StreamClient second (fastConfig, seen.events(), pump.poster());
-            client.cancel();
-            expect (! client.isBusy());
-            second.send ("SYS", "two");
+            const auto end = juce::Time::getMillisecondCounter() + 8000;
+
+            while (pump.size() < 1 && juce::Time::getMillisecondCounter() < end)
+                juce::Thread::sleep (2);
+
+            expect (pump.size() >= 1, "the first request's text is queued, not yet run");
+            client.send ("SYS", "two");   // the queued text is now stale
             pump.run ([&] { return seen.done > 0; }, 8000);
-            expectEquals (seen.text(), "old" + streamfixtures::program);
+
+            expectEquals (seen.text(), juce::String ("xy"));   // only the second request's "x" and "y"
+            expectEquals (seen.done, 1);
+            expect (seen.errors.isEmpty());
         }
     }
 };

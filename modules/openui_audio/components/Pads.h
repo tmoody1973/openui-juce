@@ -42,7 +42,7 @@ namespace openui::audio
         PadActivity* activity = nullptr;
 
         /** How many pads the grid shows now. Called inside a reconcile pass, only when the number changes; it must not
-            write state. */
+            call into the Panel or the runtime (no push, end or set). */
         std::function<void (int padsShown)> onPadsShown;
     };
 
@@ -86,6 +86,7 @@ namespace openui::audio
         PadServices& services;
         int padNumber = 0;
         juce::String labelProp;
+        int heldNote = 0;   // the MIDI note the open mouse press started, 0 when none
         bool arriving = false, mouseHeld = false, activityHeld = false;
         double litSince = -1.0e9;   // ms, juce::Time::getMillisecondCounterHiRes
     };

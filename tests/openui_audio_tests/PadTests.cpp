@@ -201,6 +201,53 @@ struct PadTests : juce::UnitTest
             expectEquals ((int) r.posted.size(), 5, "down, up, down, down, up");
         }
 
+        beginTest ("note-off goes to the note that was started");
+        {
+            PadRig r;
+            r.push ("root = PadGrid([a])\na = Pad(3)\n");
+            r.finish();
+            auto* p = r.pad ("a");
+            PadRig::mouse (*p, 3.0f, true);
+            r.panel.applyPatch ("a = Pad(4)\n");
+            r.panel.flushForTesting();
+            expectEquals (r.pad ("a")->number(), 4, "the pad was renumbered while held");
+            PadRig::mouse (*r.pad ("a"), 3.0f, false);
+            expectEquals (r.posted.back().note, 38, "the note-off is for the original note");
+            expectEquals (r.posted.back().velocity, 0);
+            expectEquals ((int) r.posted.size(), 2);
+        }
+
+        beginTest ("a pad destroyed while held posts its note-off");
+        {
+            PadRig r;
+            auto pad = std::make_unique<Pad> (r.services);
+            render::ComponentProps props;
+            auto* obj = new juce::DynamicObject();
+            obj->setProperty ("pad", 3);
+            props.props = juce::var (obj);
+            pad->update (props, {});
+            pad->setSize (50, 50);
+            PadRig::mouse (*pad, 3.0f, true);
+            expectEquals ((int) r.posted.size(), 1);
+            pad.reset();
+            expectEquals ((int) r.posted.size(), 2);
+            expectEquals (r.posted.back().note, 38);
+            expectEquals (r.posted.back().velocity, 0);
+        }
+
+        beginTest ("out-of-range numbers from the model are dropped");
+        {
+            PadRig r;
+            r.push ("root = PadGrid([a, b, c, d])\na = Pad(4294967299)\nb = Pad(1e300)\nc = Pad(-3)\nd = Pad(2)\n");
+            r.finish();
+            expectEquals (r.pad ("a")->number(), 0, "4294967299 must not wrap to 3");
+            expectEquals (r.pad ("b")->number(), 0);
+            expectEquals (r.pad ("c")->number(), 0);
+            expectEquals (r.pad ("d")->number(), 2);
+            expectEquals (r.shownCounts.back(), 1);
+            expectEquals ((int) r.panel.runtime().actionErrors().size(), 3, "one diagnostic per dropped pad: " + problemText (r.panel.runtime().actionErrors()));
+        }
+
         beginTest ("label defaults to the sound name");
         {
             PadRig r;

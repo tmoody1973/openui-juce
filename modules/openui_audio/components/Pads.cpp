@@ -29,11 +29,18 @@ namespace openui::audio
         /** A whole number from 1 to 16 as the program wrote it, else 0. */
         int padNumberOf (const juce::var& v)
         {
+            // The value comes from the model: range-check before narrowing.
             if (v.isInt() || v.isInt64())
-                return (int) v;
+            {
+                const auto n = (juce::int64) v;
+                return n >= 1 && n <= padCount ? (int) n : 0;
+            }
 
-            if (v.isDouble() && (double) v == std::floor ((double) v))
-                return (int) (double) v;
+            if (v.isDouble())
+            {
+                const auto d = (double) v;
+                return std::isfinite (d) && d >= 1.0 && d <= (double) padCount && d == std::floor (d) ? (int) d : 0;
+            }
 
             return 0;
         }
@@ -48,6 +55,9 @@ namespace openui::audio
 
     Pad::~Pad()
     {
+        if (heldNote != 0 && services.post)
+            services.post (heldNote, 0);
+
         if (services.activity != nullptr)
             services.activity->removeListener (this);
     }
@@ -121,6 +131,7 @@ namespace openui::audio
         const auto velocity = juce::jlimit (1, 127, juce::roundToInt (1.0f + 126.0f * (1.0f - e.position.y / h)));
 
         mouseHeld = true;
+        heldNote = 35 + padNumber;   // latched: the note-off goes to this note even if the number changes
         light();
         services.post (35 + padNumber, velocity);
     }
@@ -130,11 +141,13 @@ namespace openui::audio
         if (! mouseHeld)
             return;
 
+        const auto note = heldNote;
         mouseHeld = false;
+        heldNote = 0;
         repaint();
 
         if (services.post)
-            services.post (35 + padNumber, 0);
+            services.post (note, 0);
     }
 
     void Pad::paint (juce::Graphics& g)

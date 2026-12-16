@@ -9,6 +9,29 @@ namespace sixteen::ui
         const juce::String askLabel { "ASK" };
     }
 
+    RequestField::Outline RequestField::outline (bool focused) const
+    {
+        const auto& t = openui::theme::themeOf (*this);
+        return focused ? Outline { t.accent, 1.5f, t.radiusMedium } : Outline { t.hairline, 1.0f, t.radiusMedium };
+    }
+
+    // The theme's own TextEditor background and outline are made transparent in RequestBar::lookAndFeelChanged; these
+    // draw the mockup's instead. TextEditor repaints itself on focus change, so the border follows focus.
+    void RequestField::paint (juce::Graphics& g)
+    {
+        g.setColour (openui::theme::themeOf (*this).field);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), outline (false).radius);
+    }
+
+    void RequestField::paintOverChildren (juce::Graphics& g)
+    {
+        juce::TextEditor::paintOverChildren (g);   // the placeholder, in `hint`
+
+        const auto o = outline (hasKeyboardFocus (true));
+        g.setColour (o.colour);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (o.thickness / 2.0f), o.radius, o.thickness);
+    }
+
     RequestBar::RequestBar()
     {
         request.setMultiLine (false);
@@ -33,13 +56,13 @@ namespace sixteen::ui
             onBuild (request.getText());
     }
 
-    // The field's colours from the tokens: --field ground, --hair outline, --accent while focused, --hint placeholder.
+    // The field's text colours from the tokens. Its fill and border are RequestField's own, so the look and feel draws none.
     void RequestBar::lookAndFeelChanged()
     {
         const auto& t = openui::theme::themeOf (*this);
-        request.setColour (juce::TextEditor::backgroundColourId, t.field);
-        request.setColour (juce::TextEditor::outlineColourId, t.hairline);
-        request.setColour (juce::TextEditor::focusedOutlineColourId, t.accent);
+        request.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+        request.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+        request.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
         request.setColour (juce::TextEditor::textColourId, t.ink);
         request.setColour (juce::TextEditor::highlightColourId, t.selection);
         request.setColour (juce::CaretComponent::caretColourId, t.ink);

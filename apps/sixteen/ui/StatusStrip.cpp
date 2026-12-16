@@ -1,5 +1,7 @@
 #include "StatusStrip.h"
 
+#include <SixteenBrandData.h>
+
 namespace sixteen::ui
 {
     namespace
@@ -9,17 +11,26 @@ namespace sixteen::ui
         constexpr int padX = 24, gap = 16, statusGap = 8, square = 8;
         constexpr int displayHeight = 32, displayPad = 10, displayGap = 12, meterWidth = 96, bar = 4, barGap = 3;
         constexpr int keyHeight = 28, keyGap = 2, keyPad = 12;
+        // NOTES.md (Sixteen logo): sixteen-mark.svg sits beside the word. 18 px square next to the 16 px word, 8 px apart.
+        constexpr int markSize = 18, markGap = 8;
         constexpr double meterFloorDb = -60.0;   // ponytail: linear in dB from -60 to 0; a ballistic meter if the bars look jumpy
 
         const juce::String wordmark { "Sixteen" };
         juce::Font markFont()   { return font (16.0f, 700, -0.2f); }
         juce::Font digitFont()  { return font (16.0f, 400, 0.0f, true); }
 
+        // JUCE 9 parses SVG text with createFromSVGString (createFromSVG(XmlElement) is gone); it never loads external files.
+        std::unique_ptr<juce::Drawable> loadMark()
+        {
+            return juce::Drawable::createFromSVGString (juce::String::fromUTF8 (SixteenBrandData::sixteenmark_svg, SixteenBrandData::sixteenmark_svgSize));
+        }
+
         int widthOf (const juce::Font& f, const juce::String& s)  { return (int) std::ceil (juce::GlyphArrangement::getStringWidth (f, s)); }
         int keyWidth (const juce::String& s)  { return widthOf (font (12.0f, 600), s) + 2 * keyPad; }
     }
 
     StatusStrip::StatusStrip()
+        : mark (loadMark())
     {
         status.setFont (font (12.0f));
         status.setJustificationType (juce::Justification::centredLeft);
@@ -93,6 +104,8 @@ namespace sixteen::ui
         return { right - width, (getHeight() - displayHeight) / 2, width, displayHeight };
     }
 
+    int StatusStrip::wordX() const  { return padX + markSize + markGap; }
+
     void StatusStrip::resized()
     {
         auto keys = getLocalBounds().withTrimmedRight (padX).withSizeKeepingCentre (getWidth() - 2 * padX, keyHeight);
@@ -100,7 +113,7 @@ namespace sixteen::ui
         keys.removeFromRight (keyGap);
         live.setBounds (keys.removeFromRight (keyWidth ("Live")));
 
-        const auto statusX = padX + widthOf (markFont(), wordmark) + gap + square + statusGap;
+        const auto statusX = wordX() + widthOf (markFont(), wordmark) + gap + square + statusGap;
         status.setBounds (statusX, 0, juce::jmax (0, displayArea().getX() - gap - statusX), getHeight());
     }
 
@@ -111,13 +124,17 @@ namespace sixteen::ui
         g.setColour (t.hairline);
         g.fillRect (0, getHeight() - 1, getWidth(), 1);   // border-bottom: 1px solid var(--hair)
 
+        if (mark != nullptr)
+            mark->drawWithin (g, juce::Rectangle<float> ((float) padX, (float) (getHeight() - markSize) / 2.0f, (float) markSize, (float) markSize),
+                              juce::RectanglePlacement::centred, 1.0f);
+
         g.setColour (t.ink);
         g.setFont (markFont());
         const auto markWidth = widthOf (markFont(), wordmark);
-        g.drawText (wordmark, padX, 0, markWidth, getHeight(), juce::Justification::centredLeft, false);
+        g.drawText (wordmark, wordX(), 0, markWidth, getHeight(), juce::Justification::centredLeft, false);
 
         // The status square: filled accent while streaming, else a 1.5 px muted outline (.led).
-        const auto led = juce::Rectangle<float> ((float) (padX + markWidth + gap), (float) (getHeight() - square) / 2.0f, (float) square, (float) square);
+        const auto led = juce::Rectangle<float> ((float) (wordX() + markWidth + gap), (float) (getHeight() - square) / 2.0f, (float) square, (float) square);
 
         if (streaming)
         {

@@ -295,7 +295,7 @@ set(sixteen_editor_sources
 function(sixteen_add_editor target)
     target_sources(${target} PRIVATE ${sixteen_editor_sources})
     target_compile_definitions(${target} PRIVATE SIXTEEN_HAS_RECORDINGS=0 OPENUI_IMAGE_LOADER_OFFLINE=1)
-    target_link_libraries(${target} PRIVATE openui_juce openui_audio)
+    target_link_libraries(${target} PRIVATE openui_juce openui_audio SixteenBrand)
 endfunction()
 
 # Row R2 through the product (Task 13 fix round 1): SixteenProcessor's own save and restore (apvts.replaceState),

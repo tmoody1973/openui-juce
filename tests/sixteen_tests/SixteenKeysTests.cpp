@@ -20,10 +20,11 @@ namespace
 
     SixteenEditor::Seams seams (bool padKeys, bool textFocus, Posts& into)
     {
-        SixteenEditor::Seams s;   // the rest stays unset: no test here builds a request
+        SixteenEditor::Seams s;   // no recordings: no test here builds a request
         s.padKeysActive = padKeys;
         s.textFieldHasFocus = [textFocus] { return textFocus; };
         s.post = recorder (into);
+        s.liveConfig = [] { return std::optional<openui::transport::TransportConfig>(); };   // never the shell's key
         return s;
     }
 }

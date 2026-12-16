@@ -97,6 +97,7 @@ public:
     {
         layout();
         enterBuilds();
+        suggestionBuilds();
         escapeCancels();
         reopenRestores();
         typingNeverPlaysAPad();
@@ -133,6 +134,22 @@ private:
         expectEquals (editor.requestBar().field().getTextToShowWhenEmpty(), juce::String ("Give me sixteen pads with a drum kit"));
         expectEquals (editor.statusStrip().statusText(), juce::String ("Idle"));
         expect (! editor.statusStrip().isStreaming(), "the square is hollow while idle");
+
+        // R14: the mark from apps/sixteen/brand/sixteen-mark.svg, parsed (a 1000 x 1000 grid of 16 pads).
+        if (const auto* mark = editor.statusStrip().brandMark())
+            expect (mark->getDrawableBounds() == juce::Rectangle<float> (0.0f, 0.0f, 1000.0f, 1000.0f), "the mark's bounds: " + mark->getDrawableBounds().toString());
+        else
+            expect (false, "the strip has the brand mark");
+
+        // R15: the request field's own border (.ask input), and no theme background or outline under it.
+        const auto& t = openui::theme::themeOf (editor.requestBar().field());
+        const auto idle = editor.requestBar().field().outline (false), focused = editor.requestBar().field().outline (true);
+        expect (idle.colour == t.hairline && idle.thickness == 1.0f && idle.radius == 3.0f, "1 px hairline, 3 px corners");
+        expect (focused.colour == t.accent && focused.thickness == 1.5f && focused.radius == 3.0f, "1.5 px accent when focused");
+        expect (editor.requestBar().field().findColour (juce::TextEditor::backgroundColourId).isTransparent()
+                && editor.requestBar().field().findColour (juce::TextEditor::outlineColourId).isTransparent()
+                && editor.requestBar().field().findColour (juce::TextEditor::focusedOutlineColourId).isTransparent(),
+                "the look and feel draws no fill or outline of its own");
 
         formtest::fmPump (100);   // a few 30 Hz ticks
         expectEquals (editor.statusStrip().tempoText(), juce::String ("92"), "the tempo from seq_tempo");
@@ -171,6 +188,22 @@ private:
         expect (! editor.statusStrip().isStreaming(), "the square is hollow again");
         expectEquals (pads (editor), 16);
         expect (! editor.emptyPanel().isVisible(), "the empty state is gone");
+    }
+
+    void suggestionBuilds()
+    {
+        beginTest ("the suggestion key fills the field and builds");
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts, theFixture()));
+        StripWatch watch (editor.statusStrip());
+
+        editor.emptyPanel().suggestionKey().triggerClick();
+        expect (formtest::fmWaitFor ([&] { return ! watch.seen.isEmpty(); }), "the strip moved");
+        expectEquals (editor.requestBar().field().getText(), juce::String ("Give me sixteen pads with a drum kit"));
+        expect (watch.seen[0].startsWith ("Streaming"), "Streaming: " + watch.seen.joinIntoString (" | "));
+        expect (formtest::fmWaitFor ([&] { return editor.statusStrip().statusText() == "Done"; }, 20000), "then Done");
+        expectEquals (pads (editor), 16);
     }
 
     void escapeCancels()

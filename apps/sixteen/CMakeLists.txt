@@ -8,6 +8,12 @@ juce_add_binary_data(SixteenKit
     NAMESPACE SixteenKitData
     HEADER_NAME SixteenKitData.h)
 
+# Sixteen's mark (apps/sixteen/brand/README.md), drawn beside the word in the status strip.
+juce_add_binary_data(SixteenBrand
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/brand/sixteen-mark.svg"
+    NAMESPACE SixteenBrandData
+    HEADER_NAME SixteenBrandData.h)
+
 # Recorded live replies for Replay (real Claude responses only; Task 9 records them). While none exist there is no
 # SixteenRecordings target and findRecording finds nothing.
 file(GLOB sixteen_recording_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/recordings/*.openui.txt")
@@ -67,6 +73,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
             openui_audio
             dsp_core
             SixteenKit
+            SixteenBrand
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 
 namespace sixteen::ui
 {
@@ -41,6 +42,9 @@ namespace sixteen::ui
         /** The status text is a juce::Label (a screen reader reads it); tests listen to it to see every status shown. */
         juce::Label& statusLabel()        { return status; }
 
+        /** Sixteen's mark (apps/sixteen/brand/sixteen-mark.svg), drawn beside the word; null only if the SVG failed to parse. */
+        const juce::Drawable* brandMark() const  { return mark.get(); }
+
         void paint (juce::Graphics&) override;
         void resized() override;
         void lookAndFeelChanged() override;
@@ -48,6 +52,9 @@ namespace sixteen::ui
     private:
         juce::Rectangle<int> displayArea() const;
 
+        int wordX() const;
+
+        std::unique_ptr<juce::Drawable> mark;
         juce::Label status;
         Key live { "Live", font (12.0f, 600), juce::Justification::centred, 12 },
             replay { "Replay", font (12.0f, 600), juce::Justification::centred, 12 };

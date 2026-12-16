@@ -24,6 +24,7 @@ message(STATUS "JUCE: building the patched copy at ${juce_patched_dir}")
 add_subdirectory("${juce_patched_dir}" "${CMAKE_BINARY_DIR}/_deps/juce-patched-build")
 
 juce_add_module("${CMAKE_SOURCE_DIR}/modules/openui_juce")
+juce_add_module("${CMAKE_SOURCE_DIR}/modules/openui_audio")
 juce_add_module("${CMAKE_SOURCE_DIR}/dsp_core")
 
 add_subdirectory(apps/sixteen)

@@ -154,6 +154,21 @@ if(APPLE)
     set_tests_properties(snapshots PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 endif()
 
+# openui_audio: the parameter bridge over a stub processor and a headless Panel (no window). Reuses the render tests' harness.
+openui_add_test_app(openui_audio_tests)
+target_sources(openui_audio_tests PRIVATE
+    openui_audio_tests/Main.cpp
+    openui_audio_tests/BridgeTests.cpp)
+target_include_directories(openui_audio_tests PRIVATE render_tests)
+target_link_libraries(openui_audio_tests PRIVATE openui_audio juce::juce_audio_processors)
+target_compile_definitions(openui_audio_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)   # runDispatchLoopUntil
+add_test(NAME openui_audio_tests COMMAND openui_audio_tests)
+set_tests_properties(openui_audio_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
+# modules/openui_audio/ binds any processor: no dsp_core include or dependency.
+add_test(NAME openui_audio_no_dsp_core
+    COMMAND ${CMAKE_COMMAND} -P "${CMAKE_SOURCE_DIR}/cmake/CheckOpenuiAudioNoDspCore.cmake")
+
 # dsp_core: the audio engine. Console app linking dsp_core only (no renderer, no GUI).
 juce_add_console_app(dsp_tests PRODUCT_NAME dsp_tests)
 target_compile_definitions(dsp_tests PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)   # runDispatchLoopUntil: message-thread time in tests

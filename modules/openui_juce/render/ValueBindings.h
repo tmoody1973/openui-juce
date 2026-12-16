@@ -11,8 +11,10 @@
 // takes its range and text from the host and reports a person's changes to it as gestures. The renderer knows nothing
 // of audio: this file has no audio include.
 //
-// The name handed to `describe` and `connect` is exactly the one the control's binding holds, with the `$` the language
-// store keeps ("$pad1_res"). The renderer neither strips nor adds it; the host's bridge does.
+// The name handed to `describe` and `connect` is exactly the one the control's binding holds, in one of two forms: a
+// Slider or Select passes its `$variable` with the `$` the language store keeps ("$pad1_res"); a toggle item passes its
+// bare item name ("pads_lofi"). The renderer neither strips nor adds a `$`; the host accepts both (openui_audio's
+// ParameterBridge strips one leading `$` to find the parameter ID).
 
 namespace openui::render
 {

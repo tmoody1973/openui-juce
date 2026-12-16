@@ -367,6 +367,32 @@ target_link_libraries(sixteen_fx_tests
 add_test(NAME sixteen_fx_tests COMMAND sixteen_fx_tests)
 set_tests_properties(sixteen_fx_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
+# Task 6: Sixteen's tools, the request controller (replay, and live against a 127.0.0.1 loopback server) and the saved
+# panel source, through the plugin's own sources as the instrument. Headless Panel; no window. Recordings come from the
+# synthetic fixture through the controller's injected lookup, never from recordings/.
+openui_add_test_app(sixteen_request_tests)
+target_compile_definitions(sixteen_request_tests PRIVATE
+    JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_IsSynth=1 JucePlugin_Name="Sixteen" SIXTEEN_HAS_RECORDINGS=0
+    SIXTEEN_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/sixteen_tests/fixtures")
+target_sources(sixteen_request_tests PRIVATE
+    openui_audio_tests/Main.cpp
+    sixteen_tests/RequestTests.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/Recordings.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/RequestController.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenTools.cpp)
+target_include_directories(sixteen_request_tests PRIVATE render_tests transport_tests)
+target_link_libraries(sixteen_request_tests
+    PRIVATE
+        openui_audio
+        dsp_core
+        SixteenKit
+        juce::juce_audio_utils)
+add_test(NAME sixteen_request_tests COMMAND sixteen_request_tests)
+set_tests_properties(sixteen_request_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
 # Streamed HTTP and SSE splitting, against a loopback server on 127.0.0.1 (the only connection any test opens).
 openui_add_test_app(transport_tests)
 target_sources(transport_tests PRIVATE

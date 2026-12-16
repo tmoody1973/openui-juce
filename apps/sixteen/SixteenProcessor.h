@@ -45,6 +45,12 @@ public:
     /** Message thread: runs the same drain the 30 Hz timer runs. */
     void drainAnalysisForTesting() { drainAnalysis(); }
 
+    /** The current panel as a stored message (its OpenUI Lang reply plus context), saved as the `source` of the saved
+        state's `Panel` node so a project reopens with its interface. Message thread and the host's save thread; never
+        the audio thread. */
+    void setPanelSource (const juce::String&);
+    juce::String panelSource() const;
+
 private:
     static BusesProperties makeBuses();
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);
@@ -61,6 +67,8 @@ private:
     std::atomic<float>* padsCapRaw = nullptr;   // apvts raw value of pads_cap; read on the message thread only
     std::atomic<bool> tapPrepared { false };    // the tap is only read between prepareToPlay and releaseResources
     int appliedPadsCap = -1;                    // last value sent to the sample store; -1 = not yet
+    juce::CriticalSection panelLock;            // guards panelText; never taken on the audio thread
+    juce::String panelText;
     dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;
                                            r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
                                            return r; }();

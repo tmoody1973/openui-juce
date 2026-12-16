@@ -1,0 +1,91 @@
+#pragma once
+
+#include "Recordings.h"
+
+#include <memory>
+#include <optional>
+
+class SixteenProcessor;
+
+namespace sixteen
+{
+    /** Turns one typed request into a streamed panel: live through the stream client, or replayed offline from a recording.
+        Message thread only. A new request stops the one running, ends the old program and starts a new one; text reaches the
+        Panel only here, on the message thread. Destroying the controller stops everything: no callback runs afterwards. */
+    class RequestController final
+    {
+    public:
+        enum class Mode { live, replay };
+
+        struct Status
+        {
+            enum class Kind { idle, streaming, done, error, restored } kind = Kind::idle;
+            int padsShown = 0;
+            juce::String message;   // "Idle", "Streaming", "Streaming, <n> of 16 pads", "Done", "Restored", or the error
+        };
+
+        using Recordings = std::function<std::optional<openui::transport::StoredMessage> (const juce::String& request)>;
+
+        /** The live config comes from the environment (configFromEnvironment); the mode starts live when it is there, else
+            replay. `panel`, `processor` and the callbacks must outlive the controller. */
+        RequestController (openui::render::Panel& panel, SixteenProcessor& processor, std::function<juce::String()> systemPrompt,
+                           std::function<void (const Status&)> onStatus, Recordings recordings = findRecording);
+        ~RequestController();
+
+        /** Replaces the live config (nothing: Live is unavailable). The request running keeps its own. */
+        void setTransportConfig (std::optional<openui::transport::TransportConfig>);
+
+        /** Where live replies are saved; default userApplicationDataDirectory/Sixteen/recordings. */
+        void setRecordingsFolder (juce::File);
+
+        void setMode (Mode m)  { currentMode = m; }
+        Mode mode() const      { return currentMode; }
+        bool liveAvailable() const  { return config.has_value(); }
+
+        void build (const juce::String& request);
+
+        /** Stops the request running, keeps what arrived, and reports Idle. Does nothing when nothing runs. */
+        void cancel();
+
+        /** Shows a saved panel (a stored message, as SixteenProcessor::panelSource keeps it) and reports Restored. */
+        void restore (const juce::String& storedMessage);
+
+        /** From PadServices::onPadsShown, inside a reconcile pass: records the count and reports it while streaming. */
+        void setPadsShown (int);
+
+        static constexpr double replayCharsPerSecond = 400.0;   // until Task 9 measures the live rate
+
+    private:
+        void stopRunning();
+        void begin (const juce::String& request);
+        void onText (const juce::String&);
+        void onLiveDone();
+        void onReplayDone();
+        void onError (const juce::String&);
+        void finishPanel();
+        void saveRecording (const juce::String& storedMessage) const;
+        void report (Status::Kind, const juce::String& message);
+
+        openui::render::Panel& panel;
+        SixteenProcessor& processor;
+        std::function<juce::String()> systemPrompt;
+        std::function<void (const Status&)> onStatus;
+        Recordings recordings;
+
+        std::optional<openui::transport::TransportConfig> config;
+        juce::String liveWhyNot;
+        juce::File recordingsFolder;
+        Mode currentMode = Mode::replay;
+
+        std::unique_ptr<openui::transport::StreamClient> client;   // only while a live request runs or until the next one
+        openui::render::ReplayPlayer replay;
+        openui::transport::StoredMessage replaying;
+
+        bool running = false;
+        int padsShown = 0;
+        juce::String request, received, model;
+        double startMs = 0, firstTextMs = -1;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RequestController)
+    };
+}

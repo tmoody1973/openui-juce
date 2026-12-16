@@ -145,7 +145,7 @@ juce::AudioProcessorEditor* SixteenProcessor::createEditor()
 }
 
 /** Saved state: the engine's Sixteen tree (Rack, Pads, Patterns, Panel, Connections) plus Params. Any thread; under
-    the engine's writer lock, so it never sees half of a restore. */
+    the engine's writer lock, so it never sees half of a restore. The Panel node's `source` is the panel source. */
 void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::ValueTree tree;
@@ -155,6 +155,8 @@ void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
         tree = engine.saveState();
         tree.addChild (apvts.copyState(), -1, nullptr);
     }
+
+    tree.getOrCreateChildWithName (dspcore::savedstate::panel, nullptr).setProperty ("source", panelSource(), nullptr);
 
     juce::MemoryOutputStream stream (destData, false);
     tree.writeToStream (stream);
@@ -179,7 +181,20 @@ void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
         engine.restoreState (restored);
     }
 
+    setPanelSource (restored.getChildWithName (dspcore::savedstate::panel)["source"].toString());   // none saved: no panel
     loadPadsInBackground();
+}
+
+void SixteenProcessor::setPanelSource (const juce::String& source)
+{
+    const juce::ScopedLock lock (panelLock);
+    panelText = source;
+}
+
+juce::String SixteenProcessor::panelSource() const
+{
+    const juce::ScopedLock lock (panelLock);
+    return panelText;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

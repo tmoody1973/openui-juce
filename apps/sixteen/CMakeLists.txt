@@ -8,6 +8,19 @@ juce_add_binary_data(SixteenKit
     NAMESPACE SixteenKitData
     HEADER_NAME SixteenKitData.h)
 
+# Recorded live replies for Replay (real Claude responses only; Task 9 records them). While none exist there is no
+# SixteenRecordings target and findRecording finds nothing.
+file(GLOB sixteen_recording_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/recordings/*.openui.txt")
+if(sixteen_recording_files)
+    juce_add_binary_data(SixteenRecordings
+        SOURCES ${sixteen_recording_files}
+        NAMESPACE SixteenRecordingsData
+        HEADER_NAME SixteenRecordingsData.h)
+    set(sixteen_has_recordings 1)
+else()
+    set(sixteen_has_recordings 0)
+endif()
+
 function(sixteen_add_plugin target product_name plugin_code is_synth)
     juce_add_plugin(${target}
         PRODUCT_NAME "${product_name}"
@@ -28,13 +41,22 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
     target_sources(${target} PRIVATE
         AnalysisFeed.cpp
         PadKeys.cpp
+        Recordings.cpp
+        RequestController.cpp
         SixteenProcessor.cpp
-        SixteenEditor.cpp)
+        SixteenEditor.cpp
+        SixteenPrompt.cpp
+        SixteenTools.cpp)
 
     target_compile_definitions(${target} PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_compile_definitions(${target} PRIVATE SIXTEEN_HAS_RECORDINGS=${sixteen_has_recordings})
+
+    if(sixteen_has_recordings)
+        target_link_libraries(${target} PRIVATE SixteenRecordings)
+    endif()
 
     target_link_libraries(${target}
         PRIVATE

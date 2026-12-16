@@ -1,0 +1,18 @@
+#pragma once
+
+#include <openui_juce/openui_juce.h>
+
+/** What Sixteen tells the model (R12): its LibrarySpec, its prompt options and the system prompt built from both. */
+
+/** `registry`'s LibrarySpec with Sixteen's identity: `id "sixteen"`, `version "0.7.0"`, root `Stack`. */
+juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry);
+
+/** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, then `trigger_pad`. */
+juce::var sixteenToolDescriptors();
+
+/** `toolCalls` and `bindings` on, `editMode` off, the tools above and Sixteen's preamble, which names the loaded kit
+    by pad from `kitManifest` (the parsed samples/factory/manifest.json). */
+juce::var sixteenPromptOptions (const juce::var& kitManifest);
+
+/** `generateSystemPrompt (sixteenLibrarySpec (registry), sixteenPromptOptions (kitManifest))`. */
+juce::String sixteenSystemPrompt (const openui::render::ComponentRegistry& registry, const juce::var& kitManifest);

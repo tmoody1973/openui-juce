@@ -23,6 +23,7 @@
 #include "lang/Store.cpp"
 #include "lang/Runtime.cpp"
 #include "lang/Queries.cpp"
+#include "lang/SystemPrompt.cpp"
 #include "transport/SseParser.cpp"
 #include "transport/HttpStream.cpp"
 #include "transport/StreamFormats.cpp"

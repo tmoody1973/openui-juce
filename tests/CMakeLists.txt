@@ -379,3 +379,17 @@ target_sources(transport_tests PRIVATE
 target_compile_definitions(transport_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 OPENUI_STREAM_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/transport_tests/fixtures")
 add_test(NAME transport_tests COMMAND transport_tests)
 set_tests_properties(transport_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
+# R12: the exported LibrarySpecs (openui-spec.json, apps/sixteen/openui-spec.json) are current and the C++ system prompt
+# matches the reference generator's goldens byte for byte. Links the kit for the manifest Sixteen's preamble names. No window.
+openui_add_test_app(spec_export_tests)
+target_sources(spec_export_tests PRIVATE
+    openui_audio_tests/Main.cpp
+    spec_export_tests/SpecExportTests.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenPrompt.cpp)
+target_compile_definitions(spec_export_tests PRIVATE
+    OPENUI_REPO_ROOT="${CMAKE_SOURCE_DIR}"
+    OPENUI_SPEC_EXPORT_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/spec_export_tests/golden")
+target_link_libraries(spec_export_tests PRIVATE openui_audio SixteenKit juce::juce_audio_processors)
+add_test(NAME spec_export_tests COMMAND spec_export_tests)
+set_tests_properties(spec_export_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")

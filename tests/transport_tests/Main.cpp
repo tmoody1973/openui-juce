@@ -5,7 +5,9 @@
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;   // ReplayPlayer is a Timer: it needs the message loop
+   #ifdef SIGPIPE   // POSIX only: MSVC has no SIGPIPE
     std::signal (SIGPIPE, SIG_IGN);   // the loopback server writes to peers that cancelled on purpose
+   #endif
 
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);

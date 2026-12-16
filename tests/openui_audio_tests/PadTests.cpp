@@ -157,6 +157,18 @@ struct PadTests : juce::UnitTest
             expect (! seen[15]->isArriving(), "nothing arrives once the reply ends");
         }
 
+        beginTest ("a wide panel keeps the grid 452 px, top-left");
+        {
+            PadRig r;
+            r.panel.setSize (1200, 900);   // the Panel stretches its root to the full width
+            r.push ("root = PadGrid([a, b])\na = Pad(1)\nb = Pad(16)\n");
+            r.finish();
+            const auto a = r.bounds ("a"), b = r.bounds ("b");
+            expect (a.getWidth() == 111 && a.getHeight() == 111, "2-pads.html: (452 - 3 x 2) / 4 px pads: " + a.toString());
+            expect (b.getTopLeft() == juce::Point<int> (3 * 113, 0), "pad 16 top-right of the 452 px grid: " + b.toString());
+            expect (a.getBottom() == 4 * 111 + 3 * 2, "pad 1 bottom-left: " + a.toString());
+        }
+
         beginTest ("empty cells stay empty");
         {
             PadRig r;

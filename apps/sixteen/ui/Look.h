@@ -2,6 +2,7 @@
 
 #include <openui_juce/openui_juce.h>
 
+#include <cmath>
 #include <memory>
 
 /** What Sixteen's window draws with, from the light mockups (docs/mockups/light/1-empty.html): the system faces at CSS
@@ -50,27 +51,45 @@ namespace sixteen::ui
             g.fillRoundedRectangle (bounds, radius);
 
             const auto ink = dark ? t.keyInk : t.ink;
-            const auto text = getButtonText();
-            const auto textWidth = juce::GlyphArrangement::getStringWidth (face, text);
-            const auto iconSize = icon != nullptr ? 16.0f : 0.0f, iconGap = icon != nullptr ? 8.0f : 0.0f;
-            auto area = bounds.reduced ((float) padding, 0.0f);
-
-            if (justification.testFlags (juce::Justification::horizontallyCentred))
-                area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), textWidth + iconGap + iconSize), area.getHeight());
+            const auto area = contentArea();
 
             g.setColour (ink);
             g.setFont (face);
-            g.drawText (text, area.withTrimmedRight (iconGap + iconSize), juce::Justification::centredLeft, true);
+            g.drawText (getButtonText(), textArea(), juce::Justification::centredLeft, true);
 
             if (icon != nullptr)
             {
                 openui::render::IconSet::tint (*icon, ink);
-                const auto box = juce::Rectangle<float> (iconSize, iconSize).withCentre ({ area.getRight() - iconSize / 2, area.getCentreY() });
+                const auto box = juce::Rectangle<float> (iconSize(), iconSize()).withCentre ({ area.getRight() - iconSize() / 2, area.getCentreY() });
                 icon->drawWithin (g, box, juce::RectanglePlacement::centred, 1.0f);
             }
         }
 
+        /** Where the text is drawn: inside the padding, left of the icon and its gap. Narrower than the text = an ellipsis. */
+        juce::Rectangle<float> textArea() const  { return contentArea().withTrimmedRight (iconGap() + iconSize()); }
+
+        /** The width that shows the text and icon whole: padding, text, gap, icon, padding. */
+        int idealWidth() const
+        {
+            return (int) std::ceil (juce::GlyphArrangement::getStringWidth (face, getButtonText()) + iconGap() + iconSize()) + 2 * padding;
+        }
+
     private:
+        float iconSize() const  { return icon != nullptr ? 16.0f : 0.0f; }
+        float iconGap() const   { return icon != nullptr ? 8.0f : 0.0f; }
+
+        /** Text and icon together: centred inside the padding when the key is centred, else from its left edge. */
+        juce::Rectangle<float> contentArea() const
+        {
+            auto area = getLocalBounds().toFloat().reduced ((float) padding, 0.0f);
+            const auto content = juce::GlyphArrangement::getStringWidth (face, getButtonText()) + iconGap() + iconSize();
+
+            if (justification.testFlags (juce::Justification::horizontallyCentred))
+                area = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), content), area.getHeight());
+
+            return area;
+        }
+
         juce::Font face;
         juce::Justification justification;
         int padding;

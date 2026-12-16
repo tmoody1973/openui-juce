@@ -74,8 +74,7 @@ namespace sixteen::ui
     {
         auto row = getLocalBounds().reduced (padX, 0).withSizeKeepingCentre (getWidth() - 2 * padX, controlHeight);
         row.removeFromLeft (juce::roundToInt (juce::GlyphArrangement::getStringWidth (tinyFont(), askLabel)) + gap);
-        const auto buildWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (14.0f, 600), "Build")) + 8 + 16 + 2 * 16;
-        build.setBounds (row.removeFromRight (buildWidth));
+        build.setBounds (row.removeFromRight (build.idealWidth()));   // .build: text, 8 px gap, 16 px icon, 16 px padding
         row.removeFromRight (gap);
         request.setBounds (row);
     }

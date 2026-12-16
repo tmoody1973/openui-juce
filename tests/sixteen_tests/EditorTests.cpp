@@ -60,6 +60,33 @@ namespace
         return n;
     }
 
+    void collectPads (juce::Component& c, std::vector<audio::Pad*>& out)
+    {
+        if (auto* p = dynamic_cast<audio::Pad*> (&c))
+            out.push_back (p);
+
+        for (auto* child : c.getChildren())
+            collectPads (*child, out);
+    }
+
+    /** Pixels in `area` of `image` that are visibly not `fill` (any channel more than 40 away). */
+    int pixelsUnlike (const juce::Image& image, juce::Rectangle<int> area, juce::Colour fill)
+    {
+        int n = 0;
+
+        for (int y = area.getY(); y < area.getBottom(); ++y)
+            for (int x = area.getX(); x < area.getRight(); ++x)
+            {
+                const auto c = image.getPixelAt (x, y);
+
+                if (std::abs (c.getRed() - fill.getRed()) > 40 || std::abs (c.getGreen() - fill.getGreen()) > 40
+                    || std::abs (c.getBlue() - fill.getBlue()) > 40)
+                    ++n;
+            }
+
+        return n;
+    }
+
     int pads (SixteenEditor& e)  { e.panel().flushForTesting(); return countPads (e.panel()); }
 
     /** As JUCE's peer delivers a key: to the focused component, then up its parents until one uses it. */
@@ -102,6 +129,8 @@ public:
         reopenRestores();
         typingNeverPlaysAPad();
         liveWithoutAKey();
+        padsFollowTheMockup();
+        buildKeyFitsItsText();
     }
 
 private:
@@ -320,6 +349,79 @@ private:
             expect (editor.requestController().mode() == RequestController::Mode::replay, "Replay chosen");
             expect (editor.statusStrip().replayKey().getToggleState() && ! editor.statusStrip().liveKey().getToggleState(), "Replay lit");
         }
+    }
+    void padsFollowTheMockup()
+    {
+        beginTest ("pads follow the mockup: 452 px grid, sound names drawn");
+        SixteenProcessor processor;
+        processor.setPanelSource (fixture());   // the 16 Pad(n) statements, no labels: every name comes from the kit
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        editor.panel().flushForTesting();
+
+        const auto check = [&] (const juce::String& size)
+        {
+            std::vector<audio::Pad*> found;
+            collectPads (editor.panel(), found);
+            expectEquals ((int) found.size(), 16, size);
+            juce::Rectangle<int> span;
+
+            for (auto* pad : found)
+            {
+                const auto r = editor.getLocalArea (pad, pad->getLocalBounds());
+                expect (r.getWidth() == r.getHeight() && r.getWidth() >= 111 && r.getWidth() <= 112,
+                        size + ": pad " + juce::String (pad->number()) + " is " + r.toString());
+                expect (editor.panel().getBounds().contains (r), size + ": pad " + juce::String (pad->number()) + " is in view: " + r.toString());
+                span = span.isEmpty() ? r : span.getUnion (r);
+            }
+
+            // 2-pads.html: width 452 px, 2 px gaps, top-left of the panel (whole pixels: 4 x 111 + 3 x 2 = 450).
+            expect (span.getWidth() >= 450 && span.getWidth() <= 452 && span.getHeight() == span.getWidth(), size + ": the grid spans " + span.toString());
+            expect (span.getTopLeft() == editor.panel().getPosition(), size + ": top-left: " + span.toString());
+        };
+
+        check ("960 x 640");
+        editor.setSize (1400, 900);
+        editor.panel().flushForTesting();
+        check ("1400 x 900");
+
+        std::vector<audio::Pad*> found;
+        collectPads (editor.panel(), found);
+        audio::Pad* one = nullptr;
+
+        for (auto* p : found)
+            if (p->number() == 1)
+                one = p;
+
+        if (one == nullptr)
+        {
+            expect (false, "pad 1 is shown");
+            return;
+        }
+
+        expectEquals (one->labelText(), juce::String ("Kick deep"), "pad 1's name from the kit manifest");
+
+        // Drawn, not just stored: the label's band (.pl, bottom-left inside 9 x 10 px padding) differs from the pad fill.
+        const auto image = one->createComponentSnapshot (one->getLocalBounds(), false, 1.0f);
+        const auto band = juce::Rectangle<int> (10, one->getHeight() - 9 - 16, 80, 16);
+        const auto fill = theme::themeOf (*one).key;
+        expect (image.getPixelAt (one->getWidth() / 2, one->getHeight() / 2) == fill, "the snapshot is the pad's fill");
+        expect (pixelsUnlike (image, band, fill) > 20, "the name is painted: " + juce::String (pixelsUnlike (image, band, fill)) + " pixels");
+    }
+
+    void buildKeyFitsItsText()
+    {
+        beginTest ("the Build key fits its text and icon");
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        const auto text = juce::GlyphArrangement::getStringWidth (sixteen::ui::font (14.0f, 600), "Build");
+        auto& key = editor.requestBar().buildKey();
+        expect ((float) key.getWidth() >= text + 16.0f + 8.0f + 32.0f, "Build is " + juce::String (key.getWidth()) + " px for " + juce::String (text) + " px of text");
+
+        // Drawn whole: the space the key leaves its text (after padding, gap and icon) holds the whole word, so JUCE
+        // draws it without an ellipsis.
+        expect (key.textArea().getWidth() >= text, "text area " + juce::String (key.textArea().getWidth()) + " px for " + juce::String (text) + " px");
     }
 };
 

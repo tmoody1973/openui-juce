@@ -35,7 +35,7 @@ namespace sixteen::ui
         std::function<void()> onCancel;
 
         RequestField& field()       { return request; }
-        juce::Button& buildKey()    { return build; }
+        Key& buildKey()             { return build; }
 
         void paint (juce::Graphics&) override;
         void resized() override;

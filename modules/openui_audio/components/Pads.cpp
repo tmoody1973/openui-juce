@@ -26,6 +26,10 @@ namespace openui::audio
     {
         constexpr int padCount = 16, gridColumns = 4, gapPx = 2;
 
+        // docs/mockups/light/2-pads.html: the grid is `width: 452px; flex: none`, top-left, so pads stay about 111 px
+        // square whatever room the panel gives it. ponytail: fixed 452 px; scale with the window if large screens want it.
+        constexpr int gridWidthPx = 452;
+
         /** A whole number from 1 to 16 as the program wrote it, else 0. */
         int padNumberOf (const juce::var& v)
         {
@@ -231,8 +235,10 @@ namespace openui::audio
                 return cell * gridColumns + gapPx * (gridColumns - 1);
             }
 
-            int getPreferredWidth (int maxWidth) override  { return maxWidth; }
+            int getPreferredWidth (int maxWidth) override  { return std::min (maxWidth, gridWidthPx); }
 
+            // A parent may stretch the grid to its full width (the Panel's root, a stretching Stack); the pads still
+            // take only the 452 px at the top-left, as the mockup's `flex: none` grid does.
             void resized() override
             {
                 const auto cell = cellSize (getWidth());
@@ -247,7 +253,10 @@ namespace openui::audio
             }
 
         private:
-            static int cellSize (int width)  { return juce::jmax (1, (width - gapPx * (gridColumns - 1)) / gridColumns); }
+            static int cellSize (int width)
+            {
+                return juce::jmax (1, (std::min (width, gridWidthPx) - gapPx * (gridColumns - 1)) / gridColumns);
+            }
 
             void rebuild()
             {

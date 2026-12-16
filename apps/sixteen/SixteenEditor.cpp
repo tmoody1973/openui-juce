@@ -24,8 +24,9 @@ namespace
     std::array<juce::String, 17> padSoundNames()
     {
         std::array<juce::String, 17> names;
+        const auto manifest = kitManifest();   // held: getArray() points into it, so a temporary here would dangle
 
-        if (const auto* files = kitManifest()["files"].getArray())
+        if (const auto* files = manifest["files"].getArray())
             for (const auto& file : *files)
                 if (const auto pad = file["pad"]; ! pad.isVoid() && (int) pad >= 0 && (int) pad < 16)
                     names[(size_t) (int) pad + 1] = openui::audio::kitDisplayName (file["name"].toString());

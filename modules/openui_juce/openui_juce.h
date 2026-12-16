@@ -59,6 +59,7 @@ namespace openui
 #include "render/ComponentRegistry.h"
 #include "render/Reconciler.h"
 #include "render/Panel.h"
+#include "render/ReplayPlayer.h"
 #include "components/IconSet.h"
 #include "components/Standard.h"
 #include "components/embedded/Embedded.h"
@@ -67,3 +68,4 @@ namespace openui
 #include "transport/StreamFormats.h"
 #include "transport/TransportConfig.h"
 #include "transport/StreamClient.h"
+#include "transport/StoredMessage.h"

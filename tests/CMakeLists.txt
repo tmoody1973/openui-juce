@@ -372,7 +372,9 @@ target_sources(transport_tests PRIVATE
     transport_tests/Main.cpp
     transport_tests/HttpStreamTests.cpp
     transport_tests/FormatTests.cpp
-    transport_tests/StreamClientTests.cpp)
-target_compile_definitions(transport_tests PRIVATE OPENUI_STREAM_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/transport_tests/fixtures")
+    transport_tests/StreamClientTests.cpp
+    transport_tests/StoredMessageTests.cpp
+    transport_tests/ReplayTests.cpp)
+target_compile_definitions(transport_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 OPENUI_STREAM_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/transport_tests/fixtures")
 add_test(NAME transport_tests COMMAND transport_tests)
 set_tests_properties(transport_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")

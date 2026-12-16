@@ -1,9 +1,10 @@
-#include <juce_core/juce_core.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 #include <csignal>
 
 // Runs every registered juce::UnitTest; exits non-zero if any expectation failed.
 int main()
 {
+    juce::ScopedJuceInitialiser_GUI gui;   // ReplayPlayer is a Timer: it needs the message loop
     std::signal (SIGPIPE, SIG_IGN);   // the loopback server writes to peers that cancelled on purpose
 
     juce::UnitTestRunner runner;

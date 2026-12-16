@@ -209,14 +209,18 @@ struct SixteenBindingTests final : juce::UnitTest
             }
 
             // Host to control: the host moves every parameter; the store follows on the message thread.
+            const auto t1 = juce::Time::getMillisecondCounterHiRes();
+
             for (const auto& plan : plans)
                 plan.param->setValueNotifyingHost (plan.param->convertTo0to1 (plan.viaHost));
 
-            fmWaitFor ([&]
+            const auto followed = fmWaitFor ([&]
             {
                 return std::all_of (plans.begin(), plans.end(), [&] (const Plan& p)
                                     { return storeMatches (p, r.state (p.id), p.viaHost); });
             }, kSettleWaitMs);
+            logMessage ("host moves followed everywhere: " + juce::String (followed ? "yes" : "no") + " after "
+                        + juce::String (juce::Time::getMillisecondCounterHiRes() - t1, 0) + " ms");
             r.settle();
 
             for (const auto& plan : plans)
@@ -234,7 +238,14 @@ struct SixteenBindingTests final : juce::UnitTest
             r.bridge.addReadOnly (sixteen::analysisNames());
             renderSine (r.processor, fs, block, 1.0);
             r.processor.drainAnalysisForTesting();
+
+            auto& rt = r.h.panel.runtime();
+            int evaluations = 0;
+            const auto previous = rt.onChange;
+            rt.onChange = [&] { ++evaluations; if (previous) previous(); };
             sixteen::publishAnalysis (r.bridge, r.processor.latestReadout());
+            rt.onChange = previous;
+            expectEquals (evaluations, 1, "nine changed readings, one evaluation (final review I1)");
             r.settle();
 
             const auto peak = r.h.state ("$meter_peak_l");

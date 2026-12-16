@@ -8,6 +8,8 @@
 #include <deque>
 #include <memory>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace openui::lang
 {
@@ -85,6 +87,10 @@ namespace openui::lang
 
         /** As setState, but the write is the host's (source `host`). */
         void setHostState (const juce::String& name, const juce::var&);
+
+        /** Many host writes as one task: each name as setHostState (an unchanged value fires nothing), then one evaluation
+            if any changed, not one per name (final review I1: a preset recall, a frame of meters). */
+        void setHostStates (std::vector<std::pair<juce::String, juce::var>>);
 
         /** Adds a diagnostic the host can read with actionErrors() (a wrong-kind write, say). Cleared by the next trigger. */
         void reportHostDiagnostic (const Diagnostic&);

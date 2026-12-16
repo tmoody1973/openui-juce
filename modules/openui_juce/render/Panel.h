@@ -121,12 +121,12 @@ namespace openui::render
             - No address is blocked: an https URL on a private or LAN address (10.x, 192.168.x, localhost) is fetched like
               any other. A host that shows untrusted programs and cares should turn web images off, or filter in a
               fetcher of its own (setImageFetcher). */
+        void setWebImagesEnabled (bool shouldBeEnabled)  { imageLoader.setEnabled (shouldBeEnabled); }
+
         /** The host's external values (audio parameters). Not owned: it must outlive the Panel, or be removed first with
             `setValueBindings (nullptr)`, which drops every control's connection before it returns. Controls whose `$variable`
             the host describes then take their range and text from it (see ValueBindings.h). */
         void setValueBindings (ValueBindings*);
-
-        void setWebImagesEnabled (bool shouldBeEnabled)  { imageLoader.setEnabled (shouldBeEnabled); }
 
         /** Replaces the network fetch for images requested after the call (tests feed bytes without the network).
             The fetch runs on an image worker and is handed no cancel signal: ~Panel waits for a fetch in progress

@@ -126,6 +126,12 @@ Amendment 13, 2026-12-14, Tarik's decision at the Milestone 6 final review:
   is reported (the Standalone app, or a host that gives no position). This replaces "Otherwise it runs on an internal
   clock at `seq_tempo`, started by `seq_play`."
 
+Amendment 14, 2026-12-16, Tarik's decision at the Milestone 7 part 0 final review (decision 018):
+- Real-time rules (6): a second lock is allowed on the audio thread: the `listenerLock` that JUCE's
+  `AudioProcessorParameter::sendValueChangedMessageToListeners` takes on every parameter change, whatever the thread
+  (juce_AudioProcessorParameter.cpp:113). A host that automates a parameter reaches it from the audio thread. Nothing
+  else is relaxed: no other lock, wait or allocation is allowed, including inside a listener that lock calls.
+
 ## Decisions for the owner
 
 Each item is a judgement call made in this draft. Strike through or change any of them
@@ -671,7 +677,7 @@ The audio thread runs `processBlock` and everything it calls. It must never:
 | Forbidden | How it is checked |
 | --- | --- |
 | Allocate or free memory (`new`, `delete`, `malloc`, `std::vector` growth, `std::string`, `juce::String`, copying a `std::function`, `ValueTree`, `var`) | RealtimeSanitizer (`-fsanitize=realtime`, `[[clang::nonblocking]]` on our process path). A test build also replaces global `operator new`/`delete` and `malloc`/`free` and counts calls made on the audio thread. The count must be 0 over a full replay of the nine requests. |
-| Lock or wait (mutex, `CriticalSection`, `SpinLock` that blocks, condition variable, sleep, join) | RealtimeSanitizer. One allowed exception: the node callback lock inside `AudioProcessorGraph` (juce_AudioProcessorGraph.cpp:922), suppressed by function name only. The render-sequence swap is a try-lock and does not block. |
+| Lock or wait (mutex, `CriticalSection`, `SpinLock` that blocks, condition variable, sleep, join) | RealtimeSanitizer. One allowed exception: the node callback lock inside `AudioProcessorGraph` (juce_AudioProcessorGraph.cpp:922), suppressed by function name only. A second (Amendment 14): JUCE's parameter `listenerLock` (juce_AudioProcessorParameter.cpp:113), taken when a host automates a parameter; the bridge gate (`tests/rt/rtsan_bridge_gate.py`) accepts only that lock and fails on any lock or allocation a listener takes itself. The render-sequence swap is a try-lock and does not block. |
 | System calls and I/O (files, network, logging, `DBG`, `printf`, `std::cout`) | RealtimeSanitizer |
 | Message-thread calls (`MessageManager`, `AsyncUpdater::triggerAsyncUpdate`, timers, any `Component`) | Code review checklist, plus RealtimeSanitizer catches the system calls these make |
 | Touch the parser, evaluator, state store or parameter bridge | Dependency rule: `dsp_core` does not link `openui_juce`, enforced by CMake |

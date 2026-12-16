@@ -14,3 +14,4 @@ node_modules/
 
 # Owner's local file, not part of the project
 /images.jpeg
+__pycache__/

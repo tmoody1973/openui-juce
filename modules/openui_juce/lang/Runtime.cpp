@@ -244,6 +244,26 @@ namespace openui::lang
         });
     }
 
+    void Runtime::setHostStates (std::vector<std::pair<juce::String, juce::var>> values)
+    {
+        post ([this, batch = std::move (values)]
+        {
+            auto changed = false;
+
+            for (const auto& [name, value] : batch)
+                if (name.isNotEmpty() && state.set (name, value))   // juce::Identifier asserts on an empty name
+                {
+                    if (! notifyWrite (name, value, WriteSource::host))
+                        return;   // destroyed by the callback
+
+                    changed = true;
+                }
+
+            if (changed)
+                refresh();
+        });
+    }
+
     void Runtime::reportHostDiagnostic (const Diagnostic& d)
     {
         post ([this, d] { actionFailures.push_back (d); });

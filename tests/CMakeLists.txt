@@ -269,6 +269,12 @@ if(CMAKE_CXX_FLAGS MATCHES "sanitize=realtime")
         COMMAND "${DSP_PYTHON}" "${CMAKE_SOURCE_DIR}/tests/rt/rtsan_gate.py"
             $<TARGET_FILE:dsp_tests> $<TARGET_FILE:dsp_render>)
     set_tests_properties(dsp_rtsan_gate PROPERTIES LABELS dsp_rt)
+
+    # Final review C1: host automation from the audio thread with a ParameterBridge alive. Only JUCE's own parameter
+    # listener lock (juce_AudioProcessorParameter.cpp:113/:121) may be reported; see the script.
+    add_test(NAME openui_audio_rtsan_gate
+        COMMAND "${DSP_PYTHON}" "${CMAKE_SOURCE_DIR}/tests/rt/rtsan_bridge_gate.py" $<TARGET_FILE:openui_audio_tests>)
+    set_tests_properties(openui_audio_rtsan_gate PROPERTIES LABELS dsp_rt)
 endif()
 
 # Row R2 through the product (Task 13 fix round 1): SixteenProcessor's own save and restore (apvts.replaceState),

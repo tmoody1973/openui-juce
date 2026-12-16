@@ -34,14 +34,39 @@ namespace openui::audio
         bool isNumber (const juce::var& v)  { return v.isInt() || v.isInt64() || v.isDouble(); }
     }
 
-    /** One bound parameter: its kind, its store key, and the attachment that mirrors it into the store. */
-    struct ParameterBridge::Bound
+    /** One bound parameter: its kind, its store key, and the listener that tells the bridge it changed. */
+    struct ParameterBridge::Bound final : juce::AudioProcessorParameter::Listener
     {
-        Bound (juce::RangedAudioParameter& p, juce::String k, lang::Runtime& r)
+        Bound (juce::RangedAudioParameter& p, juce::String k, lang::Runtime& r, juce::AsyncUpdater& flushSoon)
             : param (p), key (std::move (k)), kind (kindOf (p)), runtime (r),
               choices (kind == Kind::choice ? static_cast<juce::AudioParameterChoice&> (p).choices : juce::StringArray()),
-              mirror (p, [this] (float f) { runtime.setHostState (key, toStore (f)); })
-        {}
+              soon (flushSoon)
+        {
+            param.addListener (this);
+        }
+
+        ~Bound() override  { param.removeListener (this); }   // under the parameter's listener lock: no call is left in flight
+
+        /** Any thread: a host delivers automation on its audio thread (final review C1). Off the message thread this is one
+            atomic store and nothing else; the bridge's timer stores the value. On the message thread, a change the bridge
+            did not make (a preset, the host's editor) is flagged too and the batch posted now, so a preset recall of every
+            parameter is one evaluation, not one per parameter (final review I1). */
+        void parameterValueChanged (int, float) override
+        {
+            if (! juce::MessageManager::existsAndIsCurrentThread())
+            {
+                dirty = true;
+                return;
+            }
+
+            if (writing)
+                return;   // the bridge's own write: the writer stores it and tells the controls
+
+            dirty = true;
+            soon.triggerAsyncUpdate();
+        }
+
+        void parameterGestureChanged (int, bool) override {}
 
         /** A denormalised parameter value in store units. */
         juce::var toStore (float f) const
@@ -61,10 +86,10 @@ namespace openui::audio
         float defaultValue() const { return param.convertFrom0to1 (param.getDefaultValue()); }
 
         /** A store value as a denormalised parameter value, or nothing (reported) when it is of the wrong kind. Out of
-            range is not wrong: the parameter clamps it. */
+            range is not wrong: the parameter clamps it. Not finite is wrong (final review m2): NaN passes jlimit. */
         std::optional<float> accept (const juce::var& v) const
         {
-            if ((kind == Kind::number || kind == Kind::integer) && isNumber (v))
+            if ((kind == Kind::number || kind == Kind::integer) && isNumber (v) && std::isfinite ((double) v))
                 return (float) (double) v;
 
             if (kind == Kind::toggle && v.isBool())
@@ -96,72 +121,113 @@ namespace openui::audio
             return "a number";
         }
 
+        /** Moves the parameter (message thread); false when it already holds the value. `asGesture`: a complete gesture
+            of its own, unless a drag on this parameter is open, which the value then joins (final review m1). */
+        bool write (float denormalised, bool asGesture)
+        {
+            const auto normalised = param.convertTo0to1 (denormalised);
+
+            if (juce::approximatelyEqual (param.getValue(), normalised))
+                return false;
+
+            const auto own = asGesture && gestures == 0;
+            const juce::ScopedValueSetter<bool> mine (writing, true);
+
+            if (own)
+                param.beginChangeGesture();
+
+            param.setValueNotifyingHost (normalised);
+
+            if (own)
+                param.endChangeGesture();
+
+            return true;
+        }
+
         juce::RangedAudioParameter& param;
         const juce::String key;
         const Kind kind;
         lang::Runtime& runtime;
         const juce::StringArray choices;
-        juce::ParameterAttachment mirror;   // last: its callback reads the members above
+        juce::AsyncUpdater& soon;
+        std::atomic<bool> dirty { false };   // set on any thread, cleared by ParameterBridge::flush
+        bool writing = false;                // message thread: inside the bridge's own setValueNotifyingHost
+        int gestures = 0;                    // message thread: connections with a drag open on this parameter
+        juce::ListenerList<Connection> links;
     };
 
-    /** One control's link. Its own attachment tells the control of every change, after storing it: JUCE calls a
-        parameter's listeners newest first, so this one runs before the bridge's mirror and must not count on it (T5-b). */
+    /** One control's link. Its drags open the parameter's gesture (shared with other controls' drags); it is told of
+        every change after the store holds it (T5-b). Ends its own open drag when destroyed. */
     class ParameterBridge::Connection final : public render::BindingConnection
     {
     public:
-        Connection (Bound& b, std::function<void (const juce::var&)> changed)
-            : bound (b), onChanged (std::move (changed)),
-              attachment (b.param, [this] (float f) { show (bound.toStore (f)); })
-        {}
-
-        void begin() override  { attachment.beginGesture(); }
-        void end() override    { attachment.endGesture(); }
-
-        void move (const juce::var& v) override
+        Connection (ParameterBridge& o, Bound& b, std::function<void (const juce::var&)> changed)
+            : owner (o), bound (b), onChanged (std::move (changed))
         {
-            if (const auto f = bound.accept (v))
-                attachment.setValueAsPartOfGesture (*f);
-            else
-                show (bound.current());   // the control goes back to the parameter
+            bound.links.add (this);
         }
 
-        void complete (const juce::var& v) override
+        ~Connection() override
         {
-            if (const auto f = bound.accept (v))
-                attachment.setValueAsCompleteGesture (*f);
-            else
-                show (bound.current());
+            end();
+            bound.links.remove (this);
         }
 
-        juce::var current() const override  { return bound.current(); }
-
-    private:
-        void show (const juce::var& v)
+        void begin() override
         {
-            bound.runtime.setHostState (bound.key, v);
+            if (! std::exchange (open, true) && bound.gestures++ == 0)
+                bound.param.beginChangeGesture();
+        }
 
+        void end() override
+        {
+            if (std::exchange (open, false) && --bound.gestures == 0)
+                bound.param.endChangeGesture();
+        }
+
+        void move (const juce::var& v) override      { set (v, false); }
+        void complete (const juce::var& v) override  { set (v, true); }
+        juce::var current() const override            { return bound.current(); }
+
+        void changed (const juce::var& v)
+        {
             if (onChanged)
                 onChanged (v);
         }
 
+    private:
+        void set (const juce::var& v, bool asGesture)
+        {
+            const auto f = bound.accept (v);
+
+            if (! f || bound.write (*f, asGesture))
+                owner.deliver (bound);   // moved; or the wrong kind, and the control goes back to the parameter
+        }
+
+        ParameterBridge& owner;
         Bound& bound;
         std::function<void (const juce::var&)> onChanged;
-        juce::ParameterAttachment attachment;   // last: its callback uses the members above
+        bool open = false;
     };
 
     ParameterBridge::ParameterBridge (juce::AudioProcessor& processor, render::Panel& p) : panel (p)
     {
         auto& runtime = panel.runtime();
+        juce::AsyncUpdater& soon = *this;   // a private base: converted here, where it is accessible
 
         for (auto* any : processor.getParameters())
             if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (any))
                 if (const auto id = param->getParameterID(); isVariableName (id))
-                    bound.emplace ("$" + id, std::make_unique<Bound> (*param, "$" + id, runtime));
+                    bound.emplace ("$" + id, std::make_unique<Bound> (*param, "$" + id, runtime, soon));
 
         ownNames();
 
+        std::vector<std::pair<juce::String, juce::var>> initial;
+
         for (const auto& [key, b] : bound)
-            runtime.setHostState (key, b->current());   // applyDefaults skips host-owned names (T4-c)
+            initial.emplace_back (key, b->current());
+
+        runtime.setHostStates (std::move (initial));   // applyDefaults skips host-owned names (T4-c)
 
         runtime.onStateWrite = [this] (const juce::String& name, const juce::var& value, lang::WriteSource source)
         {
@@ -169,11 +235,14 @@ namespace openui::audio
         };
 
         panel.setValueBindings (this);
+        startTimerHz (60);
     }
 
     ParameterBridge::~ParameterBridge()
     {
-        panel.setValueBindings (nullptr);   // drops every connection before the attachments they hold go (T5-c)
+        stopTimer();
+        cancelPendingUpdate();
+        panel.setValueBindings (nullptr);   // drops every connection, each ending its open drag, before the Bounds go (T5-c)
 
         auto& runtime = panel.runtime();
         runtime.onStateWrite = nullptr;
@@ -182,8 +251,10 @@ namespace openui::audio
 
     void ParameterBridge::stateWritten (const juce::String& name, const juce::var& value, lang::WriteSource source)
     {
-        // control: the connection already moved the parameter. host: the bridge's own mirroring, never echoed.
-        if (source != lang::WriteSource::action && source != lang::WriteSource::reset)
+        // host: the bridge's own mirroring, never echoed. control, action and reset move the parameter. A control that is
+        // not binding-aware writes only the store, so this is how its value reaches the sound (final review I2); a
+        // binding-aware control has already moved the parameter, so write() finds the value equal and does nothing.
+        if (source == lang::WriteSource::host)
             return;
 
         auto* b = find (name);
@@ -193,22 +264,67 @@ namespace openui::audio
 
         const auto target = source == lang::WriteSource::reset ? std::optional<float> (b->defaultValue()) : b->accept (value);
 
-        if (target)
-            b->mirror.setValueAsCompleteGesture (*target);
+        if (target && b->write (*target, true))
+            deliver (*b);
 
         // The store shows the parameter's own value: "saw" becomes "Saw", an out-of-range value its clamp, a wrong kind is undone.
         panel.runtime().setHostState (b->key, b->current());
     }
 
+    void ParameterBridge::deliver (Bound& b)
+    {
+        const auto v = b.current();
+        panel.runtime().setHostState (b.key, v);   // first (queued while the runtime drains, as before), then each control
+        b.links.call ([&v] (Connection& c) { c.changed (v); });
+    }
+
+    void ParameterBridge::flush()
+    {
+        // ponytail: every bound parameter's flag is polled (298 in Sixteen), 60 times a second, and automation shows up
+        // to one tick late. A lock-free FIFO of changed indices if the poll ever shows in a profile.
+        std::vector<std::pair<juce::String, juce::var>> values;
+        std::vector<Bound*> moved;
+
+        for (const auto& [key, b] : bound)
+            if (b->dirty.exchange (false))
+            {
+                moved.push_back (b.get());
+                values.emplace_back (key, b->current());
+            }
+
+        if (moved.empty())
+            return;
+
+        panel.runtime().setHostStates (values);   // one evaluation for the lot (final review I1)
+
+        for (size_t i = 0; i < moved.size(); ++i)
+        {
+            const auto& v = values[i].second;
+            moved[i]->links.call ([&v] (Connection& c) { c.changed (v); });
+        }
+    }
+
     void ParameterBridge::publish (const juce::String& name, const juce::var& value)
     {
-        const auto key = storeKey (name);
-        jassert (readOnly.contains (key));   // publish is for addReadOnly names only
+        publish ({ { name, value } });
+    }
 
+    void ParameterBridge::publish (const std::vector<std::pair<juce::String, juce::var>>& values)
+    {
         auto& runtime = panel.runtime();
+        std::vector<std::pair<juce::String, juce::var>> changed;
 
-        if (readOnly.contains (key) && runtime.store().get (key) != value)   // ponytail: compare first, so a meter's frame posts nothing
-            runtime.setHostState (key, value);
+        for (const auto& [name, value] : values)
+        {
+            const auto key = storeKey (name);
+            jassert (readOnly.contains (key));   // publish is for addReadOnly names only
+
+            if (readOnly.contains (key) && runtime.store().get (key) != value)   // ponytail: compare first, so a meter's frame posts nothing
+                changed.emplace_back (key, value);
+        }
+
+        if (! changed.empty())
+            runtime.setHostStates (std::move (changed));
     }
 
     void ParameterBridge::addReadOnly (const juce::StringArray& names)
@@ -273,7 +389,7 @@ namespace openui::audio
                                                                          std::function<void (const juce::var&)> onChanged)
     {
         auto* b = find (name);
-        return b == nullptr ? nullptr : std::make_unique<Connection> (*b, std::move (onChanged));
+        return b == nullptr ? nullptr : std::make_unique<Connection> (*this, *b, std::move (onChanged));
     }
 
     ParameterBridge::Bound* ParameterBridge::find (const juce::String& name) const

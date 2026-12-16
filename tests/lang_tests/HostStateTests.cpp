@@ -104,6 +104,37 @@ public:
             expectEquals (fired, 0);
         }
 
+        beginTest ("a host batch evaluates once (final review I1)");
+        {
+            RecordingProvider tools;
+            Runtime rt (*lib, {}, tools);
+            rt.setHostOwned ({ "$a", "$b", "$c" });
+            rt.push ("root = Stack([])\n");
+            rt.end();
+
+            int changes = 0;
+            std::vector<Write> writes;
+            rt.onChange = [&] { ++changes; };
+            rt.onStateWrite = [&] (const juce::String& n, const juce::var& v, WriteSource s) { writes.push_back ({ n, v, s }); };
+
+            rt.setHostStates ({ { "$a", 1 }, { "$b", 2 }, { "$c", 3 } });
+            expectEquals (changes, 1, "three names, one evaluation");
+            expectEquals ((int) writes.size(), 3, "each changed name still fires once");
+            check (writes, 0, "$a", 1, WriteSource::host);
+            check (writes, 2, "$c", 3, WriteSource::host);
+            expectEquals ((int) rt.store().get ("$b"), 2);
+
+            changes = 0;
+            writes.clear();
+            rt.setHostStates ({ { "$a", 1 }, { "$b", 2 } });
+            expectEquals (changes, 0, "an unchanged batch evaluates nothing");
+            expect (writes.empty());
+
+            rt.setHostStates ({ { "$a", 1 }, { "$b", 5 } });
+            expectEquals (changes, 1, "one changed name in a batch: one evaluation");
+            expectEquals ((int) writes.size(), 1);
+        }
+
         beginTest ("reportHostDiagnostic joins the diagnostics the host can read");
         {
             RecordingProvider tools;

@@ -3,7 +3,18 @@
 #include "FormTestHarness.h"
 #include "StubProcessor.h"
 
+#include <cmath>
 #include <thread>
+
+#if defined (__has_cpp_attribute)
+ #if __has_cpp_attribute (clang::nonblocking)
+  #define OPENUI_TEST_NONBLOCKING [[clang::nonblocking]]
+ #endif
+#endif
+
+#ifndef OPENUI_TEST_NONBLOCKING
+ #define OPENUI_TEST_NONBLOCKING
+#endif
 
 using namespace openui::formtest;
 using openui::audio::ParameterBridge;
@@ -37,6 +48,42 @@ namespace
 
     const char* const sliderProgram =
         "root = Slider(\"c\", \"continuous\", 20, 20000, 1, [1000], \"Cutoff\", {}, $cutoff)\n";
+
+    /** What a host's audio thread does with automation: the VST3 wrapper's processParameterChanges ends in
+        setValueNotifyingHost. Built with -fsanitize=realtime this is a realtime region, so whatever a parameter's
+        listeners do that blocks or allocates is reported; tests/rt/rtsan_bridge_gate.py reads the reports. */
+    void automateOnAudioThread (juce::RangedAudioParameter& p, int steps) noexcept OPENUI_TEST_NONBLOCKING
+    {
+        for (int i = 1; i <= steps; ++i)
+            p.setValueNotifyingHost ((float) i / (float) steps);
+    }
+
+    void allButtons (juce::Component* c, std::vector<juce::Button*>& out)
+    {
+        if (c == nullptr)
+            return;
+
+        if (auto* b = dynamic_cast<juce::Button*> (c))
+            out.push_back (b);
+
+        for (auto* child : c->getChildren())
+            allButtons (child, out);
+    }
+
+    /** Counts the Runtime's evaluations (onChange) while alive, keeping the Panel's own onChange working. */
+    struct ChangeCounter
+    {
+        explicit ChangeCounter (openui::lang::Runtime& r) : rt (r), previous (r.onChange)
+        {
+            rt.onChange = [this] { ++count; if (previous) previous(); };
+        }
+
+        ~ChangeCounter()  { rt.onChange = previous; }
+
+        openui::lang::Runtime& rt;
+        std::function<void()> previous;
+        int count = 0;
+    };
 
     juce::String diagnosticsText (const std::vector<openui::lang::Diagnostic>& ds)
     {
@@ -225,34 +272,75 @@ struct BridgeTests : juce::UnitTest
             }
         }
 
-        beginTest ("host automation is not echoed");
+        beginTest ("host automation from the audio thread is not echoed (final review C1)");
         {
             Rig r;
-            r.h.load (sliderProgram);
+            r.h.load ("$modes = {}\n"
+                      "root = Stack([c, m])\n"
+                      "c = Slider(\"c\", \"continuous\", 20, 20000, 1, [1000], \"Cutoff\", {}, $cutoff)\n"
+                      "m = SwitchGroup(\"modes\", [SwitchItem(\"Mute\", \"\", \"mute\")], \"clear\", $modes)\n");
             r.log.clear();
 
             std::atomic<bool> done { false };
-            std::thread automation ([&]
+            std::thread audio ([&]
             {
-                for (int i = 1; i <= 1000; ++i)
-                    r.processor.cutoff->setValueNotifyingHost ((float) i / 1000.0f);
-
+                automateOnAudioThread (*r.processor.cutoff, 1000);
+                automateOnAudioThread (*r.processor.mute, 1);
                 done = true;
             });
 
             fmWaitFor ([&] { return done.load(); }, 30000);
-            automation.join();
-            fmPump();
-            r.h.panel.flushForTesting();
-            fmPump();
+            audio.join();
 
+            auto* slider = fmFind<juce::Slider> (r.h.at ("c"));
+            expect (slider != nullptr);
+            const auto followed = fmWaitFor ([&]
+            {
+                r.h.panel.flushForTesting();
+                return std::abs ((double) r.state ("$cutoff") - 20000.0) < 1.0e-3 && r.state ("$mute").isBool()
+                         && (bool) r.state ("$mute") && slider != nullptr && std::abs (slider->getValue() - 20000.0) < 0.1;
+            }, 30000);
+
+            expect (followed, "the store and the control follow on the message thread");
             expectEquals (r.log.begins.load(), 0, "no gesture");
             expectEquals (r.log.ends.load(), 0);
-            expectEquals (r.log.changes.load(), 1000, "only the host's own changes");
-            expectWithinAbsoluteError ((double) r.state ("$cutoff"), 20000.0, 1.0e-3, "the store ends at the last value");
+            expectEquals (r.log.changes.load(), 1001, "only the host's own changes");
+        }
 
-            if (auto* slider = fmFind<juce::Slider> (r.h.at ("root")))
-                expectWithinAbsoluteError (slider->getValue(), 20000.0, 0.1);
+        beginTest ("a host batch evaluates once (final review I1)");
+        {
+            Rig r;
+            r.h.load (sliderProgram);
+            auto& p = r.processor;
+            auto storeFollows = [&]
+            {
+                return std::abs ((double) r.state ("$cutoff") - 3000.0) < 0.1 && (int) r.state ("$octave") == 1
+                         && (bool) r.state ("$mute") && r.state ("$wave").toString() == "Square";
+            };
+
+            {
+                ChangeCounter counted (r.h.panel.runtime());
+                p.cutoff->setValueNotifyingHost (p.cutoff->convertTo0to1 (3000.0f));   // a preset recall, on the message thread
+                p.octave->setValueNotifyingHost (p.octave->convertTo0to1 (1.0f));
+                p.mute->setValueNotifyingHost (1.0f);
+                p.wave->setValueNotifyingHost (p.wave->convertTo0to1 (1.0f));
+                expect (fmWaitFor (storeFollows), "the store follows the recall");
+                expectEquals (counted.count, 1, "four parameters from the message thread, one evaluation");
+            }
+
+            std::thread audio ([&]
+            {
+                automateOnAudioThread (*p.cutoff, 1);   // every parameter to its end
+                automateOnAudioThread (*p.octave, 1);
+                automateOnAudioThread (*p.wave, 1);
+            });
+            audio.join();
+
+            ChangeCounter counted (r.h.panel.runtime());
+            expect (fmWaitFor ([&] { return std::abs ((double) r.state ("$cutoff") - 20000.0) < 0.1 && (int) r.state ("$octave") == 2
+                                              && r.state ("$wave").toString() == "Sine"; }),
+                    "the store follows the audio thread");
+            expectEquals (counted.count, 1, "three parameters from the audio thread, one evaluation");
         }
 
         beginTest ("read-only publish");
@@ -279,6 +367,15 @@ struct BridgeTests : juce::UnitTest
             r.bridge.publish ("meter_peak_l", -3.0);
             expectEquals (changes, 1, "a changed value does");
             rt.onChange = previous;
+
+            r.bridge.addReadOnly ({ "meter_peak_r", "true_peak" });
+            ChangeCounter counted (rt);
+            r.bridge.publish ({ { "meter_peak_l", -1.0 }, { "meter_peak_r", -2.0 }, { "true_peak", -0.5 } });
+            expectEquals (counted.count, 1, "a batch of three changed values: one evaluation (final review I1)");
+            expectEquals ((double) r.state ("$meter_peak_r"), -2.0);
+            expectEquals ((double) r.state ("$true_peak"), -0.5);
+            r.bridge.publish ({ { "meter_peak_l", -1.0 }, { "meter_peak_r", -2.0 } });
+            expectEquals (counted.count, 1, "an unchanged batch: none");
         }
 
         beginTest ("bound names, kinds and current values");
@@ -394,6 +491,107 @@ struct BridgeTests : juce::UnitTest
 
                 expectWithinAbsoluteError ((double) r.state ("$cutoff"), (double) moved, 1.0e-3, "the store holds it");
             }
+        }
+
+        beginTest ("a control that is not binding-aware moves the parameter (final review I2)");
+        {
+            Rig r;
+            r.h.load ("root = Stack([w, o, s])\n"
+                      "w = RadioGroup(\"w\", [RadioItem(\"Saw\", \"\", \"Saw\"), RadioItem(\"Square\", \"\", \"Square\")], \"Sine\", {}, $wave)\n"
+                      "o = Select(\"o\", [SelectItem(\"1\", \"One\")], \"\", {}, $octave)\n"
+                      "s = Select(\"s\", [SelectItem(\"Saw\", \"Saw\"), SelectItem(\"Square\", \"Square\"), SelectItem(\"Sine\", \"Sine\")], \"\", {}, $wave)\n");
+
+            std::vector<juce::Button*> radios;
+            allButtons (r.h.at ("w"), radios);
+            expectEquals ((int) radios.size(), 2);
+
+            if (radios.size() == 2)
+            {
+                r.log.clear();
+                radios[1]->triggerClick();   // Square
+                fmPump();
+                r.h.panel.flushForTesting();
+                expectEquals (r.processor.wave->getIndex(), 1, "a RadioGroup pick moves the oscillator");
+                expectEquals (r.log.begins.load(), 1, "as one complete gesture");
+                expectEquals (r.log.ends.load(), 1);
+                expectEquals (r.state ("$wave").toString(), juce::String ("Square"), "the store agrees with the sound");
+            }
+
+            auto* select = fmFind<juce::ComboBox> (r.h.at ("s"));
+            expect (select != nullptr);
+
+            if (select != nullptr)
+            {
+                r.log.clear();
+                select->setSelectedId (1, juce::sendNotificationSync);   // Saw, through the binding-aware Select
+                fmPump();
+                r.h.panel.flushForTesting();
+                expectEquals (r.processor.wave->getIndex(), 0);
+                expectEquals (r.log.begins.load(), 1, "a binding-aware control: still exactly one gesture");
+                expectEquals (r.log.ends.load(), 1);
+            }
+
+            auto* octave = fmFind<juce::ComboBox> (r.h.at ("o"));
+            expect (octave != nullptr);
+
+            if (octave != nullptr)
+            {
+                r.log.clear();
+                octave->setSelectedId (1, juce::sendNotificationSync);   // writes the text "1": the wrong kind for an int
+                fmPump();
+                r.h.panel.flushForTesting();
+                expectEquals (r.processor.octave->get(), 0, "octave unchanged");
+                expect (r.state ("$octave").isInt() && (int) r.state ("$octave") == 0, "the store goes back to the parameter");
+                expectEquals (r.log.begins.load(), 0);
+                const auto& errors = r.h.panel.runtime().actionErrors();
+                expect (! errors.empty() && errors.back().message == "$octave takes a number, not \"1\"", diagnosticsText (errors));
+            }
+        }
+
+        beginTest ("an action during a drag joins the open gesture (final review m1)");
+        {
+            Rig r;
+            r.h.load ("root = Stack([c, s])\n"
+                      "c = Slider(\"c\", \"continuous\", 20, 20000, 1, [1000], \"Cutoff\", {}, $cutoff)\n"
+                      "s = Button(\"S\", @Set($cutoff, 5000))\n");
+            auto* slider = fmFind<juce::Slider> (r.h.at ("c"));
+            expect (slider != nullptr);
+
+            if (slider != nullptr)
+            {
+                r.log.clear();
+                slider->onDragStart();
+                slider->setValue (2000.0, juce::sendNotificationSync);
+                r.click ("s");
+                expectWithinAbsoluteError (r.processor.cutoff->get(), 5000.0f, 0.1f, "the action moves the sound");
+                expectEquals (r.log.begins.load(), 1, "no second begin inside the drag");
+                expectEquals (r.log.ends.load(), 0, "the drag's gesture is still open");
+
+                slider->onDragEnd();
+                fmPump();
+                expectEquals (r.log.begins.load(), 1);
+                expectEquals (r.log.ends.load(), 1, "the drag ends it, once");
+            }
+        }
+
+        beginTest ("a value that is not finite is the wrong kind (final review m2)");
+        {
+            Rig r;
+            r.h.load ("root = Stack([n, i])\n"
+                      "n = Button(\"N\", @Set($cutoff, 1e999 - 1e999))\n"
+                      "i = Button(\"I\", @Set($cutoff, 1e999))\n");
+            r.log.clear();
+
+            for (auto* statement : { "n", "i" })
+            {
+                r.click (statement);
+                expectEquals (r.processor.cutoff->get(), 1000.0f, juce::String (statement) + ": the parameter is unchanged");
+                expect (std::isfinite ((double) r.state ("$cutoff")), "the store shows the parameter again");
+                expectEquals ((int) r.h.panel.runtime().actionErrors().size(), 1, diagnosticsText (r.h.panel.runtime().actionErrors()));
+            }
+
+            expectEquals (r.log.changes.load(), 0, "nothing reached the host");
+            expectEquals (r.log.begins.load(), 0);
         }
     }
 };

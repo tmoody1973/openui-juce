@@ -12,20 +12,21 @@ namespace sixteen
 
     void publishAnalysis (openui::audio::ParameterBridge& bridge, const dspcore::AnalysisReadout& r)
     {
-        bridge.publish ("meter_peak_l", r.peakDb[0]);
-        bridge.publish ("meter_peak_r", r.peakDb[1]);
-        bridge.publish ("meter_rms_l", r.rmsDb[0]);
-        bridge.publish ("meter_rms_r", r.rmsDb[1]);
-        bridge.publish ("loudness_momentary", r.momentary);
-        bridge.publish ("loudness_shortterm", r.shortTerm);
-        bridge.publish ("loudness_integrated", r.integrated);
-        bridge.publish ("true_peak", r.truePeakDb);
-
         juce::Array<juce::var> bands;
 
         for (const auto band : r.spectrum)
             bands.add ((double) band);
 
-        bridge.publish ("spectrum", bands);   // juce::var's != compares arrays element by element: unchanged posts nothing
+        // One batch, one evaluation (final review I1). juce::var's != compares arrays element by element: an unchanged
+        // $spectrum posts nothing.
+        bridge.publish ({ { "meter_peak_l", r.peakDb[0] },
+                          { "meter_peak_r", r.peakDb[1] },
+                          { "meter_rms_l", r.rmsDb[0] },
+                          { "meter_rms_r", r.rmsDb[1] },
+                          { "loudness_momentary", r.momentary },
+                          { "loudness_shortterm", r.shortTerm },
+                          { "loudness_integrated", r.integrated },
+                          { "true_peak", r.truePeakDb },
+                          { "spectrum", bands } });
     }
 }

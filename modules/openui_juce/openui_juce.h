@@ -64,3 +64,6 @@ namespace openui
 #include "components/embedded/Embedded.h"
 #include "transport/SseParser.h"
 #include "transport/HttpStream.h"
+#include "transport/StreamFormats.h"
+#include "transport/TransportConfig.h"
+#include "transport/StreamClient.h"

@@ -4,6 +4,7 @@
 #include "StubProcessor.h"
 
 #include <cmath>
+#include <functional>
 #include <thread>
 
 #if defined (__has_cpp_attribute)
@@ -84,6 +85,29 @@ namespace
         std::function<void()> previous;
         int count = 0;
     };
+
+    /** Types as a person does, one key at a time, each key's change message and the Panel's pass run before the next
+        (fmType inserts a whole string as one change, which hides what each keystroke's write does). Replaces the text. */
+    void typeKeys (FmHarness& h, juce::TextEditor& field, const juce::String& text, std::function<void (const juce::String&)> afterKey = {})
+    {
+        field.selectAll();
+
+        for (int i = 0; i < text.length(); ++i)
+        {
+            fmType (h, field, text.substring (i, i + 1));
+
+            if (afterKey)
+                afterKey (text.substring (0, i + 1));
+        }
+    }
+
+    /** The person leaves the field. No window: JUCE's own focusLost, then its posted blur. */
+    void blur (FmHarness& h, juce::TextEditor& field)
+    {
+        static_cast<juce::Component&> (field).focusLost (juce::Component::focusChangedByMouseClick);
+        fmPump();
+        h.panel.flushForTesting();
+    }
 
     juce::String diagnosticsText (const std::vector<openui::lang::Diagnostic>& ds)
     {
@@ -381,7 +405,7 @@ struct BridgeTests : juce::UnitTest
         beginTest ("bound names, kinds and current values");
         {
             Rig r;
-            expectEquals (r.bridge.boundNames().joinIntoString (","), juce::String ("$cutoff,$mute,$octave,$wave"),
+            expectEquals (r.bridge.boundNames().joinIntoString (","), juce::String ("$cutoff,$mix,$mute,$octave,$wave"),
                           "gain-db is not a legal variable name");
 
             const auto cutoff = r.bridge.describe ("$cutoff");
@@ -644,16 +668,20 @@ struct BridgeTests : juce::UnitTest
             }
         }
 
-        beginTest ("text that is not a whole number is ignored");
+        beginTest ("empty or whitespace text is not a number; spaces around a number are trimmed");
         {
             Rig r;
-            r.h.load ("root = Stack([e, s, t])\n"
+            const auto nbsp = juce::String::charToString ((juce::juce_wchar) 0x00A0);
+            const auto ideographic = juce::String::charToString ((juce::juce_wchar) 0x3000);
+            r.h.load ("root = Stack([e, s, n, i, t])\n"
                       "e = Button(\"E\", @Set($cutoff, \"\"))\n"
                       "s = Button(\"S\", @Set($cutoff, \"  \"))\n"
-                      "t = Button(\"T\", @Set($cutoff, \" 1300 \"))\n");
+                      "n = Button(\"N\", @Set($cutoff, \"" + nbsp + "\"))\n"
+                      "i = Button(\"I\", @Set($cutoff, \"" + ideographic + nbsp + "\"))\n"
+                      "t = Button(\"T\", @Set($cutoff, \"" + nbsp + "1300 \"))\n");
             r.log.clear();
 
-            for (auto* statement : { "e", "s" })
+            for (auto* statement : { "e", "s", "n", "i" })
             {
                 r.click (statement);
                 expectEquals (r.processor.cutoff->get(), 1000.0f, juce::String (statement) + ": empty text is not a number");
@@ -663,6 +691,70 @@ struct BridgeTests : juce::UnitTest
             expectEquals (r.log.changes.load(), 0);
             r.click ("t");
             expectWithinAbsoluteError (r.processor.cutoff->get(), 1300.0f, 0.1f, "spaces around a number are trimmed");
+        }
+
+        beginTest ("a number beyond float range is clamped, not cast (1e39)");
+        {
+            Rig r;
+            r.h.load ("root = Stack([t, n, m])\n"
+                      "t = Button(\"T\", @Set($cutoff, \"1e39\"))\n"
+                      "n = Button(\"N\", @Set($cutoff, -1e39))\n"
+                      "m = Button(\"M\", @Set($octave, 1e39))\n");
+            r.click ("t");
+            expectEquals (r.processor.cutoff->get(), 20000.0f, "clamped to the top of the range");
+            r.click ("n");
+            expectEquals (r.processor.cutoff->get(), 20.0f, "and the bottom");
+            r.click ("m");
+            expectEquals (r.processor.octave->get(), 2, "an int parameter too");
+        }
+
+        beginTest ("typing one key at a time into a bound Input (R16)");
+        {
+            Rig r;
+            r.h.load ("root = Stack([c, x])\n"
+                      "c = Input(\"c\", \"\", \"text\", {}, $cutoff)\n"
+                      "x = Input(\"x\", \"\", \"text\", {}, $mix)\n");
+            auto* cutoff = fmEditor (r.h.at ("c"));
+            auto* mix = fmEditor (r.h.at ("x"));
+            expect (cutoff != nullptr && mix != nullptr);
+
+            if (cutoff != nullptr && mix != nullptr)
+            {
+                // "1" is below the range (20): the parameter clamps, and the field must keep what the person typed.
+                typeKeys (r.h, *cutoff, "1200", [this, cutoff] (const juce::String& typed)
+                {
+                    expectEquals (cutoff->getText(), typed, "the field keeps each key");
+                });
+                expectWithinAbsoluteError (r.processor.cutoff->get(), 1200.0f, 0.1f, "1200, not 20000");
+                expectEquals (cutoff->getText(), juce::String ("1200"));
+                blur (r.h, *cutoff);
+                expectEquals (cutoff->getText(), openui::lang::toJsString (r.state ("$cutoff")), "after blur: the store's value");
+
+                typeKeys (r.h, *mix, "0.5", [this, mix] (const juce::String& typed)
+                {
+                    expectEquals (mix->getText(), typed, "the decimal point stays");
+                });
+                expectWithinAbsoluteError (r.processor.mix->get(), 0.5f, 1.0e-6f);
+                blur (r.h, *mix);
+                expectEquals (mix->getText(), juce::String ("0.5"));
+
+                // A host change while the person is typing waits for the blur.
+                typeKeys (r.h, *cutoff, "15");
+                r.processor.cutoff->setValueNotifyingHost (r.processor.cutoff->convertTo0to1 (500.0f));
+                fmPump();
+                r.h.panel.flushForTesting();
+                expectWithinAbsoluteError ((double) r.state ("$cutoff"), 500.0, 0.1, "the store follows the host");
+                expectEquals (cutoff->getText(), juce::String ("15"), "the typed text stays while the person is in the field");
+                blur (r.h, *cutoff);
+                expectEquals (cutoff->getText(), openui::lang::toJsString (r.state ("$cutoff")), "after blur: the host's value");
+
+                // Enter ends the edit too.
+                typeKeys (r.h, *cutoff, "abc");
+                cutoff->keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+                fmPump();
+                r.h.panel.flushForTesting();
+                expectEquals (cutoff->getText(), openui::lang::toJsString (r.state ("$cutoff")), "after Enter: the store's value");
+            }
         }
     }
 };

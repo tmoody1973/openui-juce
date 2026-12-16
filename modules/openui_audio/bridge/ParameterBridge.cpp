@@ -33,12 +33,13 @@ namespace openui::audio
 
         bool isNumber (const juce::var& v)  { return v.isInt() || v.isInt64() || v.isDouble(); }
 
-        /** A number, or text that is one whole finite number (an Input writes text, part 0 N1): the trimmed text parses
-            entirely, so "12abc", "nan", "inf" and "" are not numbers. Units ("1.2 kHz") are not read. */
+        /** A number, or text that is one whole finite number (an Input writes text, part 0 N1): the JS-trimmed text parses
+            entirely, so "12abc", "nan", "inf" and "" are not numbers. Units ("1.2 kHz") are not read. Text with no digit
+            is not a number either: stringToNumber reads JS-whitespace-only text (NBSP, U+3000) as 0. */
         std::optional<double> numberIn (const juce::var& v)
         {
             const auto d = isNumber (v) ? (double) v
-                         : v.isString() && v.toString().trim().isNotEmpty() ? lang::stringToNumber (v.toString())
+                         : v.isString() && v.toString().containsAnyOf ("0123456789") ? lang::stringToNumber (v.toString())
                          : std::numeric_limits<double>::quiet_NaN();
 
             return std::isfinite (d) ? std::optional<double> (d) : std::nullopt;
@@ -103,7 +104,10 @@ namespace openui::audio
         {
             if (kind == Kind::number || kind == Kind::integer)
                 if (const auto d = numberIn (v); d && (kind == Kind::number || juce::exactlyEqual (*d, std::round (*d))))
-                    return (float) *d;
+                {
+                    const auto& r = param.getNormalisableRange();
+                    return (float) juce::jlimit ((double) r.start, (double) r.end, *d);   // in double: 1e39 as float is UB
+                }
 
             if (kind == Kind::toggle && v.isBool())
                 return (bool) v ? 1.0f : 0.0f;

@@ -45,6 +45,9 @@ struct FormTests : juce::UnitTest
             {
                 fmType (h, *ed, "Tarik");
                 expectEquals (h.state ("$name").toString(), juce::String ("Tarik"));
+                // A real click on the Button takes the focus first (JUCE Buttons want it); a typed field holds its
+                // text until it is left (Ruling R16), so the blur is part of the click.
+                static_cast<juce::Component&> (*ed).focusLost (juce::Component::focusChangedByMouseClick);
                 fmClick (h, h.at ("root/children/1"));
                 expectEquals (ed->getText(), juce::String ("z"), "the store's new value is shown");
                 expectEquals (h.state ("$name").toString(), juce::String ("z"));

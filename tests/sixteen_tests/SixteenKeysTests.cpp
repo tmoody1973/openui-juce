@@ -39,7 +39,7 @@ public:
         testMapping();
         testPressAndRelease();
         testFocusLoss();
-        testFocusMovesToAChild();
+        testFocusLeavesFromAChild();
         testKeysReachTheEngine();
         testNotStandalone();
         testTextFieldFocus();
@@ -119,12 +119,15 @@ private:
         expect (editorPosts == Posts { { 36, 0 }, { 39, 0 } }, "editor focusLost releases both keys and nothing else");
     }
 
-    // Part 0 Task 2 minor: a focused child swallows keyStateChanged, so a key held while focus moves into one (the
-    // request field) would stay on. Real focus needs a window on the desktop and no test shows one, so this calls the
-    // editor's own handler, as JUCE does when hasKeyboardFocus (true) changes (Component::internalChildKeyboardFocusChange).
-    void testFocusMovesToAChild()
+    // Part 0 Task 2 minor. While a child (the request field) holds the focus, the editor's own focusLost never runs, so
+    // focus leaving the window from there would leave a held pad on. JUCE calls focusOfChildComponentChanged when
+    // hasKeyboardFocus (true) flips, that is when focus enters or leaves the editor's subtree
+    // (Component::internalChildKeyboardFocusChange); it does not call it for a move from the editor to a child (the
+    // editor's focusLost covers that, and key-ups bubble from a TextEditor to the editor's keyStateChanged). Real focus
+    // needs a window on the desktop and no test shows one, so this calls the handler as JUCE would.
+    void testFocusLeavesFromAChild()
     {
-        beginTest ("focus moving to a child releases held keys");
+        beginTest ("focus leaving the editor from a focused child releases held keys");
         SixteenProcessor processor;
         Posts posts;
         SixteenEditor editor (processor, seams (true, false, posts));
@@ -133,7 +136,7 @@ private:
 
         juce::Component& field = editor.requestBar().field();
         expect (editor.isParentOf (&field), "the request field is the editor's child");
-        editor.focusOfChildComponentChanged (juce::Component::focusChangedByMouseClick);
+        editor.focusOfChildComponentChanged (juce::Component::focusChangedDirectly);   // the subtree lost the focus
         expect (posts == Posts { { 36, 0 } }, "the held pad's note-off, and nothing else");
     }
 

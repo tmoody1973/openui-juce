@@ -219,10 +219,10 @@ void SixteenEditor::focusLost (FocusChangeType)
         padKeys->releaseAll();
 }
 
-// Focus moving into a child (the request field, a Panel control) or out of one: a focused child takes the key-down
-// state changes, so a key held now would never see its release here (part 0 Task 2 minor).
-// ponytail: JUCE does not call this when focus moves from one child to another; a Desktop FocusChangeListener if
-// keys ever stick that way.
+// JUCE calls this when focus enters or leaves the editor's subtree (hasKeyboardFocus (true) flips). The case it covers:
+// a child (the request field, a Panel control) holds the focus and the focus then leaves the window, where the editor's
+// own focusLost does not run (part 0 Task 2 minor). A move from the editor to a child runs focusLost instead, and a
+// key-up in a TextEditor bubbles to keyStateChanged here, so neither leaves a pad on.
 void SixteenEditor::focusOfChildComponentChanged (FocusChangeType cause)
 {
     focusLost (cause);

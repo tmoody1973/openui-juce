@@ -198,10 +198,18 @@ namespace openui::render
         virtual void bindingChanged()
         {
             applyProps (lastProps);
+            showStoredValue();
+        }
 
+        /** Shows the store's current value again, unless a held edit is waiting for its statement to close. */
+        void showStoredValue()
+        {
             if (runtime != nullptr && ! (held && statementOpen))
                 applyIncoming (currentIncoming());
         }
+
+        /** Where the value comes from: form, name and bound variable. A change means a different value, not an echo. */
+        juce::String valueSource() const  { return form + "\n" + name + "\n" + boundVar; }
         /** About to drop the connection (a gesture left open must be closed on it). Not called from the destructor. */
         virtual void connectionDropping() {}
         /** The host's value changed (message thread). Show it; write nothing back. */

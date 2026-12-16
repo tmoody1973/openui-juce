@@ -151,6 +151,7 @@ namespace openui::render
                 editor.setJustification (area ? juce::Justification::topLeft : juce::Justification::centredLeft);
                 editor.onTextChange = [this] { textEdited(); };
                 editor.onFocusLost = [this] { blurred(); };
+                editor.onReturnKey = [this] { endEdit(); };   // Input only: a TextArea's Return is a new line
                 editor.onRealFocus = [this] { clearError(); };   // Input:43
                 // The editor consumes Escape (juce_TextEditor.cpp:1914-1919), so it never reaches the Panel: an open
                 // Modal around this field is closed from here (design 6.3, reference section 16.2). Return stays consumed.
@@ -219,6 +220,15 @@ namespace openui::render
                 if (editor.getText() != synced)
                     return;   // a person's edit is still on its way to the store: never undo it (design 6.7)
 
+                // Ruling R16: while the person is typing here, what the store says back (a bound parameter's clamp or
+                // snap of each keystroke, the host's automation) waits for blur or Enter, so "1" in a 20-20000 cutoff
+                // stays "1" and "1200" can be typed. A new source (rebound, renamed) is a different value: it shows.
+                // ponytail: "typing" is a flag set by the person's edit, not keyboard focus, so it works without a
+                // window; a field never blurred keeps the hold.
+                if (editing && editingSource == valueSource())
+                    return;
+
+                editing = false;
                 synced = value;
 
                 if (editor.getText() == value)
@@ -241,6 +251,8 @@ namespace openui::render
                     return;
 
                 synced = text;
+                editing = true;
+                editingSource = valueSource();
 
                 if (hasRules())
                     clearError();   // Input:44-50
@@ -253,13 +265,22 @@ namespace openui::render
                 if (! std::exchange (editor.blurPending, false) || editor.hasKeyboardFocus (true))
                     return;   // focus came back (a move between parents): no blur
 
+                endEdit();
                 validateNow();   // Input:51-55
+            }
+
+            /** The person left the field or pressed Enter: it shows the store's value again. */
+            void endEdit()
+            {
+                if (std::exchange (editing, false))
+                    showStoredValue();
             }
 
             const bool area;
             FieldEditor editor;
             juce::Component::SafePointer<OverlayHost> overlay;
-            juce::String synced, shownType = "text";
+            juce::String synced, shownType = "text", editingSource;
+            bool editing = false;   // the person has typed since the last blur or Enter (R16)
             int rows = fieldDefaultRows;
         };
 

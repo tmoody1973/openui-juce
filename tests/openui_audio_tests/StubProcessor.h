@@ -25,6 +25,7 @@ namespace openui::audiotest
             addParameter (wave = new juce::AudioParameterChoice (juce::ParameterID { "wave", 1 }, "Wave",
                                                                  juce::StringArray { "Saw", "Square", "Sine" }, 2));
             addParameter (new juce::AudioParameterFloat (juce::ParameterID { "gain-db", 1 }, "Gain", -60.0f, 0.0f, 0.0f));
+            addParameter (mix = new juce::AudioParameterFloat (juce::ParameterID { "mix", 1 }, "Mix", 0.0f, 1.0f, 1.0f));   // 0.5 is typeable
         }
 
         const juce::String getName() const override                    { return "Stub"; }
@@ -48,6 +49,7 @@ namespace openui::audiotest
         juce::AudioParameterInt* octave = nullptr;
         juce::AudioParameterBool* mute = nullptr;
         juce::AudioParameterChoice* wave = nullptr;
+        juce::AudioParameterFloat* mix = nullptr;
     };
 
     /** What a host sees: gestures and value changes, counted from any thread. */

@@ -14,7 +14,7 @@ juce_add_binary_data(SixteenBrand
     NAMESPACE SixteenBrandData
     HEADER_NAME SixteenBrandData.h)
 
-# Recorded live replies for Replay (real Claude responses only; Task 9 records them). While none exist there is no
+# Recorded live replies for Replay (real Claude responses only; recordings/README.md). While none exist there is no
 # SixteenRecordings target and findRecording finds nothing.
 file(GLOB sixteen_recording_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/recordings/*.openui.txt")
 if(sixteen_recording_files)

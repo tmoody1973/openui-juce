@@ -256,6 +256,37 @@ private:
             expect (r.saved().isEmpty(), "a replay writes no recording");
         }
 
+        // The real reply in recordings/, through the lookup the app uses (embedded by apps/sixteen/CMakeLists.txt).
+        beginTest ("the committed recording replays");
+        {
+            const juce::String request ("Give me sixteen pads with a drum kit");
+            const auto recording = sixteen::findRecording (request);
+            expect (recording.has_value(), "recordings/01-sixteen-pads.openui.txt is embedded and found");
+
+            if (recording.has_value())
+            {
+                const auto& context = recording->context;
+                const auto liveMs = (double) context["totalMs"] - (double) context["firstTextMs"];
+                const auto liveRate = recording->content.length() * 1000.0 / liveMs;   // 314 parsed chars (315 in the file)
+                expect (std::abs (RequestController::replayCharsPerSecond - liveRate) <= liveRate * 0.01,
+                        "replay paces within 1% of the rate the live reply streamed: " + juce::String (liveRate, 1)
+                            + " chars/s live, " + juce::String (RequestController::replayCharsPerSecond, 1) + " in replay");
+            }
+
+            LoopbackServer network (claudeReply (padsProgram()));   // Live is available, so replay must not use it
+            Rig r (sixteen::findRecording);
+            r.controller->setTransportConfig (configFor (network));
+            r.controller->setMode (RequestController::Mode::replay);
+            r.controller->build (request);
+            expect (r.waitForEnd(), "the replay ended");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done && r.statuses.back().message == "Done",
+                    "Done: " + (r.statuses.empty() ? juce::String() : r.statuses.back().message));
+            expectEquals (r.pads(), 16);
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (network.lastRequest().empty(), "no network: nothing connected to the transport");
+            expect (r.saved().isEmpty(), "a replay writes no recording");
+        }
+
         beginTest ("no recording for this request");
         {
             Rig r (theFixture());

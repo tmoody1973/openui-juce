@@ -10,7 +10,7 @@ namespace sixteen
     std::optional<openui::transport::StoredMessage> findRecordingIn (const juce::StringArray& storedMessages,
                                                                      const juce::String& request);
 
-    /** The same over the recordings embedded from the repo's recordings folder (every .openui.txt in it; none until Task 9,
-        and then this finds nothing). */
+    /** The same over the recordings embedded from the repo's recordings folder (every .openui.txt in it); finds nothing
+        in a tree whose recordings folder is empty. */
     std::optional<openui::transport::StoredMessage> findRecording (const juce::String& request);
 }

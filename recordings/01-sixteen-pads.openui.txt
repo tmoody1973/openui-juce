@@ -1,0 +1,22 @@
+]]>openui:content?library=sixteen%400.7.0
+root = Stack([grid])
+grid = PadGrid([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16])
+p1 = Pad(1)
+p2 = Pad(2)
+p3 = Pad(3)
+p4 = Pad(4)
+p5 = Pad(5)
+p6 = Pad(6)
+p7 = Pad(7)
+p8 = Pad(8)
+p9 = Pad(9)
+p10 = Pad(10)
+p11 = Pad(11)
+p12 = Pad(12)
+p13 = Pad(13)
+p14 = Pad(14)
+p15 = Pad(15)
+p16 = Pad(16)
+]]>openui:context
+{"request": "Give me sixteen pads with a drum kit", "model": "claude-sonnet-5-5", "firstTextMs": 610, "totalMs": 1752}
+]]>openui:end

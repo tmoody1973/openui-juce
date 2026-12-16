@@ -344,6 +344,24 @@ private:
             }
         }
 
+        beginTest ("a reply that cannot be saved says so");
+        {
+            LoopbackServer server (claudeReply (padsProgram()));
+            Rig r;
+            const auto blocker = r.folder.getChildFile ("not-a-folder");
+            expect (blocker.replaceWithText ("x"), "a regular file to block the folder");
+            r.controller->setRecordingsFolder (blocker.getChildFile ("recordings"));   // under a file: cannot be created
+            r.controller->setTransportConfig (configFor (server));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("Give me sixteen pads with a drum kit");
+            expect (r.waitForEnd(), "the reply ended");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done, "still done");
+            expectEquals (r.statuses.empty() ? juce::String() : r.statuses.back().message,
+                          juce::String ("Done. The reply was not saved: could not create the recordings folder"));
+            expectEquals (r.pads(), 16, "the panel itself is fine");
+            expect (transport::parseStoredMessage (r.processor.panelSource()).content == padsProgram(), "the panel source is still kept");
+        }
+
         beginTest ("a new request cancels the old one");
         {
             // The first reply sends its start, then holds the connection and sends more much later.

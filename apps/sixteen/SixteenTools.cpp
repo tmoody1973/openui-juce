@@ -112,7 +112,7 @@ namespace sixteen
         if (post == nullptr || ! post (note, *velocity))
             return toolError ("Pad " + juce::String (*pad) + " could not play: the note queue is full.");
 
-        post (note, 0);   // one-shot: the hit, then its note-off at once
+        post (note, 0);   // ponytail: result ignored; pad voices are one-shot, so a dropped note-off is harmless. Check it if pads get gated voices.
 
         openui::lang::ToolResult r;
         r.data = object ({ { "pad", *pad }, { "velocity", *velocity } });

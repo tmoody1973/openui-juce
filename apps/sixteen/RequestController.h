@@ -27,7 +27,9 @@ namespace sixteen
         using Recordings = std::function<std::optional<openui::transport::StoredMessage> (const juce::String& request)>;
 
         /** The live config comes from the environment (configFromEnvironment); the mode starts live when it is there, else
-            replay. `panel`, `processor` and the callbacks must outlive the controller. */
+            replay. `panel`, `processor` and the callbacks must outlive the controller. onStatus may run inside a reconcile
+            pass (setPadsShown is called from PadServices::onPadsShown); it must not call back into this controller or the
+            Panel. */
         RequestController (openui::render::Panel& panel, SixteenProcessor& processor, std::function<juce::String()> systemPrompt,
                            std::function<void (const Status&)> onStatus, Recordings recordings = findRecording);
         ~RequestController();
@@ -63,7 +65,7 @@ namespace sixteen
         void onReplayDone();
         void onError (const juce::String&);
         void finishPanel();
-        void saveRecording (const juce::String& storedMessage) const;
+        juce::String saveRecording (const juce::String& storedMessage) const;
         void report (Status::Kind, const juce::String& message);
 
         openui::render::Panel& panel;

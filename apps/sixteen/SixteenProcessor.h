@@ -46,8 +46,9 @@ public:
     void drainAnalysisForTesting() { drainAnalysis(); }
 
     /** The current panel as a stored message (its OpenUI Lang reply plus context), saved as the `source` of the saved
-        state's `Panel` node so a project reopens with its interface. Message thread and the host's save thread; never
-        the audio thread. */
+        state's `Panel` node so a project reopens with its interface. It holds the last COMPLETED panel: after a cancel or
+        an error the screen may show a partial new panel while this keeps the previous one. Message thread and the host's
+        save thread; never the audio thread. */
     void setPanelSource (const juce::String&);
     juce::String panelSource() const;
 

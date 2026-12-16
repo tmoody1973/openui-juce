@@ -161,9 +161,9 @@ namespace sixteen
         context->setProperty ("totalMs", juce::roundToInt (nowMs() - startMs));
 
         const auto stored = openui::transport::writeStoredMessage (received, juce::var (context), library);
-        saveRecording (stored);
+        const auto notSaved = saveRecording (stored);
         processor.setPanelSource (stored);
-        report (Status::Kind::done, "Done");
+        report (Status::Kind::done, notSaved.isEmpty() ? juce::String ("Done") : "Done. The reply was not saved: " + notSaved);
     }
 
     void RequestController::onReplayDone()
@@ -193,18 +193,14 @@ namespace sixteen
             panel.end();
     }
 
-    void RequestController::saveRecording (const juce::String& storedMessage) const
+    // Empty when saved, else a plain reason with no path in it (it is shown to the person).
+    juce::String RequestController::saveRecording (const juce::String& storedMessage) const
     {
-        if (const auto made = recordingsFolder.createDirectory(); made.failed())
-        {
-            DBG ("Sixteen: recording not saved: " << made.getErrorMessage());
-            return;
-        }
+        if (recordingsFolder.createDirectory().failed())
+            return "could not create the recordings folder";
 
         const auto file = recordingsFolder.getNonexistentChildFile (juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S"), ".openui.txt");
-
-        if (! file.replaceWithText (storedMessage, false, false, "\n"))
-            DBG ("Sixteen: recording not saved to " << file.getFullPathName());
+        return file.replaceWithText (storedMessage, false, false, "\n") ? juce::String() : juce::String ("could not write the recording file");
     }
 
     void RequestController::report (Status::Kind k, const juce::String& message)

@@ -26,6 +26,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         NEEDS_CURL FALSE)
 
     target_sources(${target} PRIVATE
+        AnalysisFeed.cpp
         PadKeys.cpp
         SixteenProcessor.cpp
         SixteenEditor.cpp)
@@ -38,6 +39,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
     target_link_libraries(${target}
         PRIVATE
             openui_juce
+            openui_audio
             dsp_core
             SixteenKit
             juce::juce_audio_utils

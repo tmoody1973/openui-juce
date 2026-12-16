@@ -316,6 +316,28 @@ target_link_libraries(sixteen_keys_tests
 add_test(NAME sixteen_keys_tests COMMAND sixteen_keys_tests)
 set_tests_properties(sixteen_keys_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
+# Task 7: Sixteen's real processor through the parameter bridge (every parameter both ways) and the analysis feed. Built as
+# the effect so a reference sine can enter at the input; the parameter list is the same for both targets. No window.
+openui_add_test_app(sixteen_binding_tests)
+target_compile_definitions(sixteen_binding_tests PRIVATE
+    JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_IsSynth=0 JucePlugin_Name="Sixteen FX")
+target_sources(sixteen_binding_tests PRIVATE
+    openui_audio_tests/Main.cpp
+    sixteen_tests/SixteenBindingTests.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/AnalysisFeed.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp)
+target_include_directories(sixteen_binding_tests PRIVATE render_tests)
+target_link_libraries(sixteen_binding_tests
+    PRIVATE
+        openui_audio
+        dsp_core
+        SixteenKit
+        juce::juce_audio_utils)
+add_test(NAME sixteen_binding_tests COMMAND sixteen_binding_tests)
+set_tests_properties(sixteen_binding_tests PROPERTIES LABELS dsp_unit FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+
 # Spec 1's effect layouts (stereo/stereo, mono/mono) through the product: the same sources built as the effect.
 juce_add_console_app(sixteen_fx_tests PRODUCT_NAME sixteen_fx_tests)
 target_compile_definitions(sixteen_fx_tests PRIVATE

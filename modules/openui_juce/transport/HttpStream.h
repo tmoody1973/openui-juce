@@ -26,7 +26,8 @@ namespace openui::transport
             std::function<void (int status)> onStatus;
             std::function<void (const char*, size_t)> onBytes;
             std::function<void (juce::String error)> onFailed;   // not called after cancel()
-            std::function<void()> onFinished;                    // the body ended normally
+            std::function<void()> onFinished;                    // the body ended; on macOS a dropped connection cannot be told apart from a clean end,
+                                                                 // so callers must require the protocol's own terminal event
         };
 
         HttpStream (HttpRequest, Callbacks);

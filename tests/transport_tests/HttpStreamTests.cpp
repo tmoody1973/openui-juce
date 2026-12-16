@@ -104,8 +104,11 @@ public:
 
             SseParser cut;
             cut.push ("data: tail", 10);
-            const auto flushed = cut.finish();
-            expectEquals ((int) flushed.size(), 1);
+            expectEquals ((int) cut.finish().size(), 0, "an unterminated line is discarded at the end of the stream");
+
+            SseParser half;
+            half.push ("data: x\n", 8);
+            expectEquals ((int) half.finish().size(), 0, "an event without its blank line is discarded");
         }
 
         beginTest ("bytes arrive before the body ends");

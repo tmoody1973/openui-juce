@@ -24,17 +24,13 @@ namespace openui::transport
 
     std::vector<SseEvent> SseParser::finish()
     {
-        std::vector<SseEvent> out;
-
-        if (! pending.empty())
-            line (pending, out);
-
+        // The stream ended: an unterminated line and an event without its closing blank line are dropped (the WHATWG rule),
+        // so a connection cut mid-event never yields half an event.
         pending.clear();
-
-        if (haveData)   // an event the stream cut off before its blank line
-            line ({}, out);
-
-        return out;
+        eventName = {};
+        dataText = {};
+        haveData = false;
+        return {};
     }
 
     void SseParser::line (const std::string& raw, std::vector<SseEvent>& out)

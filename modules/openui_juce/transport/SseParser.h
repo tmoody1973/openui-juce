@@ -21,7 +21,8 @@ namespace openui::transport
         /** Appends bytes and returns every event they completed. */
         std::vector<SseEvent> push (const char* bytes, size_t n);
 
-        /** The stream ended: handles an unterminated last line and returns the event it completes, if any. */
+        /** The stream ended: discards an unterminated line and an event without its closing blank line (returns no events), so a
+            cut-off stream never yields half an event. */
         std::vector<SseEvent> finish();
 
     private:

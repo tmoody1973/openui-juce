@@ -198,8 +198,13 @@ namespace openui::audio
             void update (const render::ComponentProps&, const render::RenderContext& ctx) override
             {
                 runtime = ctx.runtime;
+
+                if (ctx.streaming && ! streaming)
+                    reported.clear();   // a new reply: its problems are its own, even when an earlier reply had the same
+
                 streaming = ctx.streaming;
                 markNewest();
+                queueReport();
             }
 
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
@@ -248,7 +253,7 @@ namespace openui::audio
             {
                 std::array<Pad*, padCount> seen {};
                 std::vector<Pad*> shown;
-                juce::StringArray problems;
+                problems.clear();
 
                 for (auto& c : candidates)
                 {
@@ -280,7 +285,7 @@ namespace openui::audio
 
                 markNewest();
                 resized();
-                reportNew (problems);
+                queueReport();
 
                 if (services.onPadsShown && (int) shown.size() != lastShown)
                 {
@@ -299,9 +304,21 @@ namespace openui::audio
                         s->setArriving (streaming && s.getComponent() == last);
             }
 
-            /** Each problem is reported once until it goes away. */
-            void reportNew (const juce::StringArray& problems)
+            /** While a reply streams, a half-written statement can read as a real problem (`p10 = Pad(1` is a second
+                pad 1), so problems are held back and reported after the first pass that is not streaming, as that pass
+                left them. */
+            void queueReport()
             {
+                if (! streaming && runtime != nullptr)
+                    render::afterPass (*this, [this] { reportNew(); });
+            }
+
+            /** Each problem is reported once until it goes away. */
+            void reportNew()
+            {
+                if (streaming)
+                    return;
+
                 juce::StringArray fresh;
 
                 for (auto& p : problems)
@@ -310,21 +327,15 @@ namespace openui::audio
 
                 reported = problems;
 
-                if (fresh.isEmpty() || runtime == nullptr)
-                    return;
-
-                render::afterPass (*this, [this, fresh]
+                for (auto& message : fresh)
                 {
-                    for (auto& message : fresh)
-                    {
-                        lang::Diagnostic d;
-                        d.source = "host";
-                        d.code = "runtime-error";
-                        d.component = "Pad";
-                        d.message = message;
-                        runtime->reportHostDiagnostic (d);
-                    }
-                });
+                    lang::Diagnostic d;
+                    d.source = "host";
+                    d.code = "runtime-error";
+                    d.component = "Pad";
+                    d.message = message;
+                    runtime->reportHostDiagnostic (d);
+                }
             }
 
             PadServices& services;
@@ -333,7 +344,7 @@ namespace openui::audio
             int lastShown = -1;
             std::vector<juce::Component::SafePointer<Pad>> candidates, slots;
             std::vector<juce::Component::SafePointer<juce::Component>> mounted;
-            juce::StringArray reported;
+            juce::StringArray problems, reported;   // as the last rebuild found them; as last reported
         };
     }
 

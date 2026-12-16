@@ -179,6 +179,48 @@ struct PadTests : juce::UnitTest
             expectEquals (r.shownCounts.back(), 2);
         }
 
+        // Ruling R10: a half-written statement (`p10 = Pad(1`) is not a problem; the grid reports only once the reply ends.
+        const auto sixteenPads = [] (bool duplicateThree)
+        {
+            juce::String program = "root = PadGrid([";
+
+            for (int n = 1; n <= 16; ++n)
+                program << "p" << n << (n < 16 ? ", " : (duplicateThree ? ", again])\n" : "])\n"));
+
+            for (int n = 1; n <= 16; ++n)
+                program << "p" << n << " = Pad(" << n << ")\n";
+
+            return duplicateThree ? program + "again = Pad(3)\n" : program;
+        };
+
+        beginTest ("streamed a character at a time, a full grid reports nothing");
+        {
+            PadRig r;
+
+            for (auto c : sixteenPads (false))
+                r.push (juce::String::charToString (c));
+
+            r.finish();
+            expectEquals (r.shownCounts.back(), 16);
+            expectEquals ((int) r.panel.runtime().actionErrors().size(), 0, problemText (r.panel.runtime().actionErrors()));
+        }
+
+        beginTest ("streamed a character at a time, a real duplicate reports once");
+        {
+            PadRig r;
+
+            for (auto c : sixteenPads (true))
+                r.push (juce::String::charToString (c));
+
+            expectEquals ((int) r.panel.runtime().actionErrors().size(), 0, "nothing while the reply streams");
+            r.finish();
+            expectEquals (r.shownCounts.back(), 16);
+            expectEquals ((int) r.panel.runtime().actionErrors().size(), 1, problemText (r.panel.runtime().actionErrors()));
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals ((int) r.panel.runtime().actionErrors().size(), 1, "still once");
+        }
+
         beginTest ("click posts note and velocity");
         {
             PadRig r;

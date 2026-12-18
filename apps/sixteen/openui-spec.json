@@ -338,6 +338,10 @@
     "PadGrid": {
       "signature": "PadGrid(pads: Pad[])",
       "description": "A four-by-four grid of Pads, placed by each Pad's number: 13 to 16 on the top row, 1 to 4 on the bottom."
+    },
+    "Knob": {
+      "signature": "Knob(value: $binding<number>, label?: string, min?: number, max?: number)",
+      "description": "A rotary knob with its label under it and its value under that. value is a $variable. When the variable is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and ignores min and max; otherwise it runs from min to max (0 to 1 by default)."
     }
   },
   "componentGroups": [
@@ -796,6 +800,9 @@
       },
       "PadGrid": {
         "$ref": "#/$defs/PadGrid"
+      },
+      "Knob": {
+        "$ref": "#/$defs/Knob"
       }
     },
     "required": [
@@ -882,7 +889,8 @@
       "CompositeCardBlock",
       "VisualCardBlock",
       "Pad",
-      "PadGrid"
+      "PadGrid",
+      "Knob"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4352,6 +4360,27 @@
         },
         "required": [
           "pads"
+        ],
+        "additionalProperties": false
+      },
+      "Knob": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "value"
         ],
         "additionalProperties": false
       },

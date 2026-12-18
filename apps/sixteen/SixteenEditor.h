@@ -78,7 +78,7 @@ private:
     std::unique_ptr<sixteen::PadKeys> padKeys;   // null unless padKeysActive; its posts also light PadActivity
 
     // Declared in this order, destroyed in reverse: nothing outlives what it references.
-    openui::render::ComponentRegistry registry;   // standard components, Pad and PadGrid
+    openui::render::ComponentRegistry registry;   // standard components, Pad, PadGrid and Knob
     openui::audio::PadActivity activity;
     openui::audio::PadServices services;
     sixteen::SixteenTools tools;

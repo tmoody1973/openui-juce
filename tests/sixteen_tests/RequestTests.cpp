@@ -203,6 +203,7 @@ namespace
             render::ComponentRegistry r;
             render::registerStandardComponents (r);
             audio::registerPadComponents (r, services);
+            audio::registerKnob (r);
             return r;
         }
     };
@@ -234,7 +235,7 @@ private:
         {
             std::vector<std::pair<int, int>> posted;
             sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
-            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad"));
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern"));
 
             const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
             expect (hit.ok, hit.message);
@@ -259,6 +260,54 @@ private:
             sixteen::SixteenTools full ([] (int, int) { return false; }, kitManifest());
             const auto refused = callTool (full, "trigger_pad", "{\"pad\": 1}");
             expect (! refused.ok && refused.code == "tool-error", "a full note inbox is a tool error");
+        }
+
+        beginTest ("set_pattern writes the pattern");
+        {
+            int seenPad = 0;
+            std::array<int, 16> seen {};
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(),
+                                     [&] (int pad, const std::array<int, 16>& v) { seenPad = pad; seen = v; return true; });
+
+            const auto ok = callTool (t, "set_pattern", "{\"pad\": 3, \"steps\": [0,0,0,0,112,0,0,0,0,0,0,0,112,0,0,127]}");
+            expect (ok.ok, ok.message);
+            expectEquals (seenPad, 3);
+            expectEquals (seen[4], 112);
+            expectEquals (seen[15], 127);
+            expectEquals (seen[0], 0);
+            expect ((int) ok.data["pad"] == 3 && (int) ok.data["steps"] == 3, "answers { pad, steps: the count on }");
+
+            const auto bools = callTool (t, "set_pattern", "{\"pad\": 1, \"steps\": [true,false,true,false,true,false,true,false,true,false,true,false,true,false,true,false]}");
+            expect (bools.ok && (int) bools.data["steps"] == 8 && seen[0] == 100 && seen[1] == 0, "true plays at 100, false is off");
+
+            for (const auto* bad : { "{\"pad\": 0, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}",
+                                     "{\"pad\": 17, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}",
+                                     "{\"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}",
+                                     "{\"pad\": 1}",
+                                     "{\"pad\": 1, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128]}",
+                                     "{\"pad\": 1, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1]}",
+                                     "{\"pad\": 1, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\"x\"]}",
+                                     "{\"pad\": 1, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1.5]}",
+                                     "{\"pad\": 1, \"steps\": \"x\"}",
+                                     "{\"pad\": 1, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], \"swing\": 1}" })
+            {
+                const auto r = callTool (t, "set_pattern", bad);
+                expect (! r.ok && r.code == "tool-error" && r.message.isNotEmpty() && ! r.message.contains ("/"), juce::String ("tool-error for ") + bad);
+            }
+
+            sixteen::SixteenTools none ([] (int, int) { return true; }, kitManifest());
+            const auto refused = callTool (none, "set_pattern", "{\"pad\": 1, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}");
+            expect (! refused.ok && refused.code == "tool-error", "a host with no sequencer is a tool error");
+        }
+
+        beginTest ("set_pattern refuses 15 steps");
+        {
+            bool called = false;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(),
+                                     [&] (int, const std::array<int, 16>&) { called = true; return true; });
+            const auto r = callTool (t, "set_pattern", "{\"pad\": 1, \"steps\": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}");
+            expect (! r.ok && r.code == "tool-error" && r.message.isNotEmpty(), "15 steps is a tool error");
+            expect (! called, "and nothing is written");
         }
 
         beginTest ("list_samples lists the kit");

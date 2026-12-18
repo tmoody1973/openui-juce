@@ -42,7 +42,21 @@ namespace
                "grid = PadGrid([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16])\n"
                "p1 = Pad(1)\n"
                "A label is optional; leave it out to show the loaded sound's name. The loaded kit, by pad: "
-             + kitByPad (kitManifest) + ".";
+             + kitByPad (kitManifest) + ".\n"
+               "A parameter's ID is its own $variable and needs no declaration: Knob($seq_swing, \"Swing\") is the swing, "
+               "Knob($pad3_cutoff, \"Cutoff\") pad 3's filter cutoff (every pad has pad1_cutoff to pad16_cutoff; also pad{n}_level, pad{n}_pan, pad{n}_pitch). "
+               "A bound Knob takes its range and unit from the parameter, so write no min or max for it. "
+               "For a filter on every pad write sixteen Knobs, one per pad, each bound to its own pad{n}_cutoff, in one wrapping row Stack so they sit compactly.\n"
+               "A Mutation runs only from a click (@Run in a Button's action), never on load. "
+               "For a groove or swing request, keep the pads already on the panel and add two things. "
+               "First a play control bound to $seq_play: `$transport = {}` and `play = SwitchGroup(\"transport\", [SwitchItem(\"Play\", \"\", \"seq_play\")], \"clear\", $transport)`; "
+               "in a DAW the host's transport starts and stops play and this switch does nothing, so label it \"Play (in a DAW, the host plays)\". "
+               "Second a Button that writes a basic groove with set_pattern, one @Run per pad in an ordered Action, using the kit's kick (pad 1), snare (pad 3) and closed hat (pad 7). "
+               "Swing moves the even steps, so give the hat every step:\n"
+               "kick = Mutation(\"set_pattern\", {pad: 1, steps: [112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0]})\n"
+               "snare = Mutation(\"set_pattern\", {pad: 3, steps: [0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0]})\n"
+               "hat = Mutation(\"set_pattern\", {pad: 7, steps: [90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60]})\n"
+               "groove = Button(\"Basic groove\", Action([@Run(kick), @Run(snare), @Run(hat)]))";
     }
 }
 
@@ -82,7 +96,19 @@ juce::var sixteenToolDescriptors()
                                        { "required", juce::Array<juce::var> { "pad" } },
                                        { "additionalProperties", false } }) } });
 
-    return juce::Array<juce::var> { listSamples, triggerPad };
+    auto steps = jsonObject ({ { "type", "array" }, { "minItems", 16 }, { "maxItems", 16 },
+                               { "items", jsonObject ({ { "oneOf", juce::Array<juce::var> { integer (0, 127), jsonObject ({ { "type", "boolean" } }) } } }) } });
+
+    const auto setPattern = jsonObject ({
+        { "name", "set_pattern" },
+        { "description", "Write one pad's sixteen-step pattern. Each step is a velocity from 1 to 127, or 0 for off (true plays at 100, false is off). "
+                         "It plays when the sequencer runs; the sequencer starts with seq_play." },
+        { "inputSchema", jsonObject ({ { "type", "object" },
+                                       { "properties", jsonObject ({ { "pad", integer (1, 16) }, { "steps", steps } }) },
+                                       { "required", juce::Array<juce::var> { "pad", "steps" } },
+                                       { "additionalProperties", false } }) } });
+
+    return juce::Array<juce::var> { listSamples, triggerPad, setPattern };
 }
 
 juce::var sixteenPromptOptions (const juce::var& kitManifest)

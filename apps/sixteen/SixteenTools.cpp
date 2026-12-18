@@ -60,10 +60,10 @@ namespace sixteen
         }
     }
 
-    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest)
-        : post (std::move (p)), manifest (std::move (kitManifest)) {}
+    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s)
+        : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)) {}
 
-    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad" }; }
+    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern" }; }
 
     void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
     {
@@ -71,6 +71,8 @@ namespace sixteen
             done (listSamples (args));
         else if (tool == "trigger_pad")
             done (triggerPad (args));
+        else if (tool == "set_pattern")
+            done (setPatternTool (args));
         else
             done (toolError ("Sixteen has no tool named " + tool + "."));
     }
@@ -116,6 +118,44 @@ namespace sixteen
 
         openui::lang::ToolResult r;
         r.data = object ({ { "pad", *pad }, { "velocity", *velocity } });
+        return r;
+    }
+
+    openui::lang::ToolResult SixteenTools::setPatternTool (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("set_pattern", args, { "pad", "steps" }); why.isNotEmpty())
+            return toolError (why);
+
+        const auto pad = wholeIn (args["pad"], 1, 16);
+
+        if (! pad)
+            return toolError ("set_pattern needs pad, a whole number from 1 to 16.");
+
+        const auto* list = args["steps"].getArray();
+
+        if (list == nullptr || list->size() != 16)
+            return toolError ("set_pattern needs steps, a list of exactly 16 values.");
+
+        std::array<int, 16> velocities {};
+        int on = 0;
+
+        for (int i = 0; i < 16; ++i)
+        {
+            const auto& step = (*list)[i];
+            const auto v = step.isBool() ? std::optional<int> ((bool) step ? 100 : 0) : wholeIn (step, 0, 127);
+
+            if (! v)
+                return toolError ("set_pattern steps are whole numbers from 0 (off) to 127, or true and false.");
+
+            velocities[(size_t) i] = *v;
+            on += *v > 0 ? 1 : 0;
+        }
+
+        if (setPattern == nullptr || ! setPattern (*pad, velocities))
+            return toolError ("Pad " + juce::String (*pad) + " could not take a pattern.");
+
+        openui::lang::ToolResult r;
+        r.data = object ({ { "pad", *pad }, { "steps", on } });
         return r;
     }
 }

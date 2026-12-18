@@ -1,5 +1,5 @@
 {
-  "preamble": "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\nFor a drum kit, write one PadGrid holding all sixteen Pads, the grid first and then one statement per pad in pad order:\nroot = Stack([grid])\ngrid = PadGrid([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16])\np1 = Pad(1)\nA label is optional; leave it out to show the loaded sound's name. The loaded kit, by pad: 1 Kick deep, 2 Kick punch, 3 Snare body, 4 Snare crack, 5 Clap, 6 Rim, 7 Hat closed, 8 Hat open, 9 Hat pedal, 10 Tom low, 11 Tom mid, 12 Tom high, 13 Crash, 14 Ride, 15 Cowbell, 16 Blip.",
+  "preamble": "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\nFor a drum kit, write one PadGrid holding all sixteen Pads, the grid first and then one statement per pad in pad order:\nroot = Stack([grid])\ngrid = PadGrid([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16])\np1 = Pad(1)\nA label is optional; leave it out to show the loaded sound's name. The loaded kit, by pad: 1 Kick deep, 2 Kick punch, 3 Snare body, 4 Snare crack, 5 Clap, 6 Rim, 7 Hat closed, 8 Hat open, 9 Hat pedal, 10 Tom low, 11 Tom mid, 12 Tom high, 13 Crash, 14 Ride, 15 Cowbell, 16 Blip.\nA parameter's ID is its own $variable and needs no declaration: Knob($seq_swing, \"Swing\") is the swing, Knob($pad3_cutoff, \"Cutoff\") pad 3's filter cutoff (every pad has pad1_cutoff to pad16_cutoff; also pad{n}_level, pad{n}_pan, pad{n}_pitch). A bound Knob takes its range and unit from the parameter, so write no min or max for it. For a filter on every pad write sixteen Knobs, one per pad, each bound to its own pad{n}_cutoff, in one wrapping row Stack so they sit compactly.\nA Mutation runs only from a click (@Run in a Button's action), never on load. For a groove or swing request, keep the pads already on the panel and add two things. First a play control bound to $seq_play: `$transport = {}` and `play = SwitchGroup(\"transport\", [SwitchItem(\"Play\", \"\", \"seq_play\")], \"clear\", $transport)`; in a DAW the host's transport starts and stops play and this switch does nothing, so label it \"Play (in a DAW, the host plays)\". Second a Button that writes a basic groove with set_pattern, one @Run per pad in an ordered Action, using the kit's kick (pad 1), snare (pad 3) and closed hat (pad 7). Swing moves the even steps, so give the hat every step:\nkick = Mutation(\"set_pattern\", {pad: 1, steps: [112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0]})\nsnare = Mutation(\"set_pattern\", {pad: 3, steps: [0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0]})\nhat = Mutation(\"set_pattern\", {pad: 7, steps: [90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60]})\ngroove = Button(\"Basic groove\", Action([@Run(kick), @Run(snare), @Run(hat)]))",
   "toolCalls": true,
   "bindings": true,
   "editMode": true,
@@ -34,6 +34,42 @@
         },
         "required": [
           "pad"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_pattern",
+      "description": "Write one pad's sixteen-step pattern. Each step is a velocity from 1 to 127, or 0 for off (true plays at 100, false is off). It plays when the sequencer runs; the sequencer starts with seq_play.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pad": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 16,
+            "maxItems": 16,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 127
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "pad",
+          "steps"
         ],
         "additionalProperties": false
       }

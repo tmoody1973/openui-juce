@@ -7,7 +7,7 @@
 /** `registry`'s LibrarySpec with Sixteen's identity: `id "sixteen"`, `version "0.8.0"`, root `Stack`. */
 juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry);
 
-/** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, then `trigger_pad`. */
+/** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, `trigger_pad`, then `set_pattern`. */
 juce::var sixteenToolDescriptors();
 
 /** `toolCalls` and `bindings` on, `editMode` off, the tools above and Sixteen's preamble, which names the loaded kit

@@ -8,7 +8,7 @@
 
 namespace sixteen::ui
 {
-    /** The 48 px strip across the top (docs/mockups/light/1-empty.html `.strip`): the wordmark, the status square and text,
+    /** The 48 px strip across the top (docs/mockups/light/1-empty.html `.strip`): the Sixteen lockup, the status square and text,
         the black display (tempo and the OUT meter) and the Live | Replay keys. It only shows what it is told; the editor
         decides. Message thread only. */
     class StatusStrip final : public juce::Component
@@ -42,8 +42,11 @@ namespace sixteen::ui
         /** The status text is a juce::Label (a screen reader reads it); tests listen to it to see every status shown. */
         juce::Label& statusLabel()        { return status; }
 
-        /** Sixteen's mark (apps/sixteen/brand/sixteen-mark.svg), drawn beside the word; null only if the SVG failed to parse. */
-        const juce::Drawable* brandMark() const  { return mark.get(); }
+        /** Sixteen's lockup (apps/sixteen/brand/sixteen-lockup.svg, mark plus wordmark), drawn as one drawable; null only if the SVG failed to parse. */
+        const juce::Drawable* brandLockup() const  { return lockup.get(); }
+
+        /** Where the lockup's content box (not its light ground border) is drawn, in this component's coordinates. */
+        juce::Rectangle<float> lockupArea() const;
 
         void paint (juce::Graphics&) override;
         void resized() override;
@@ -52,9 +55,9 @@ namespace sixteen::ui
     private:
         juce::Rectangle<int> displayArea() const;
 
-        int wordX() const;
+        int ledX() const;
 
-        std::unique_ptr<juce::Drawable> mark;
+        std::unique_ptr<juce::Drawable> lockup;
         juce::Label status;
         Key live { "Live", font (12.0f, 600), juce::Justification::centred, 12 },
             replay { "Replay", font (12.0f, 600), juce::Justification::centred, 12 };

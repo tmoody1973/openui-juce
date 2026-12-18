@@ -8,9 +8,9 @@ juce_add_binary_data(SixteenKit
     NAMESPACE SixteenKitData
     HEADER_NAME SixteenKitData.h)
 
-# Sixteen's mark (apps/sixteen/brand/README.md), drawn beside the word in the status strip.
+# Sixteen's lockup (apps/sixteen/brand/README.md), drawn at the left of the status strip.
 juce_add_binary_data(SixteenBrand
-    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/brand/sixteen-mark.svg"
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/brand/sixteen-lockup.svg"
     NAMESPACE SixteenBrandData
     HEADER_NAME SixteenBrandData.h)
 

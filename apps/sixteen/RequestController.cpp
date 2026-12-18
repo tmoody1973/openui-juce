@@ -44,7 +44,10 @@ namespace sixteen
         const auto text = requestText.trim();
 
         if (text.isEmpty())
+        {
+            report (Status::Kind::idle, "Type a request first, or use the suggestion.");   // no stopRunning(): a running reply is untouched
             return;
+        }
 
         stopRunning();
 

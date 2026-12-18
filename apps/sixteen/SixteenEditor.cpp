@@ -159,6 +159,12 @@ void SixteenEditor::statusChanged (const sixteen::RequestController::Status& sta
 {
     strip.setStatus (status.kind == Kind::streaming, status.message);
     hasProgram = hasProgram || status.kind == Kind::streaming || status.kind == Kind::done || status.kind == Kind::restored;
+
+    // A request that fails before its first text leaves nothing to show: bring the empty state back (R/I3). The error is
+    // reported from a posted callback, never inside a reconcile pass, so reading the program text here is safe.
+    if (status.kind == Kind::error && panelView.runtime().programText().isEmpty())
+        hasProgram = false;
+
     empty.setVisible (! hasProgram);
 }
 

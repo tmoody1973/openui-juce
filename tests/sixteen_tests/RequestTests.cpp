@@ -315,7 +315,7 @@ private:
 
     void live()
     {
-        beginTest ("empty request sends nothing");
+        beginTest ("empty request sends nothing and says why");
         {
             LoopbackServer server (claudeReply (padsProgram()));
             Rig r;
@@ -324,7 +324,9 @@ private:
             r.controller->build ("  ");
             r.controller->build ("");
             formtest::fmPump (300);
-            expect (r.statuses.empty(), "no status change");
+            expect (r.statuses.size() == 2, "one status per empty build");
+            expect (r.statuses[0].kind == Kind::idle && r.statuses[0].message == "Type a request first, or use the suggestion.", "the strip says why");
+            expect (r.statuses[1].kind == Kind::idle && r.statuses[1].message == r.statuses[0].message, "the same for an empty string");
             expect (server.lastRequest().empty(), "the server saw no request");
         }
 

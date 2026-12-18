@@ -230,3 +230,5 @@ rotate-ccw, chevron-right, x, arrow-right, corner-down-left.
 ## Sixteen logo (added December 13, 2026)
 
 Tarik supplied the logo files, now in `apps/sixteen/brand/`. In every mockup the plain-text `Sixteen` mark in the status strip stands for `sixteen-mark.svg` beside the word; the native app uses the mark there. The mockup HTML is not redrawn for this.
+
+Dec 18, Tarik's call: the app strip shows sixteen-lockup.svg (mark + wordmark) in place of the typed word.

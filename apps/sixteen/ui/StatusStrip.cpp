@@ -11,20 +11,19 @@ namespace sixteen::ui
         constexpr int padX = 24, gap = 16, statusGap = 8, square = 8;
         constexpr int displayHeight = 32, displayPad = 10, displayGap = 12, meterWidth = 96, bar = 4, barGap = 3;
         constexpr int keyHeight = 28, keyGap = 2, keyPad = 12;
-        // NOTES.md (Sixteen logo): sixteen-mark.svg sits beside the word. The SVG's own light ground fills ~18% each side
-        // and blends into the strip, so only the pad grid (~64% of the square) shows. Tarik (Dec 18): 18 px, then 28 px, read
-        // too small. A 36 px square shows an ~23 px grid; a 2 px gap plus the ~6.5 px ground border reads as ~8 px from the word.
-        constexpr int markSize = 36, markGap = 2;
+        // NOTES.md (Sixteen logo, Dec 18): sixteen-lockup.svg (mark + wordmark) replaces the typed word. The SVG is 3000 x 1000
+        // with a light ground; only its content box (x 250..2750, y 254..715) is drawn, and the 4 x 4 grid inside is 430 units
+        // tall, shown 29 px tall (Tarik).
+        constexpr float lockupX = 250.0f, lockupY = 254.0f, lockupW = 2500.0f, lockupH = 461.0f, gridUnits = 430.0f, gridPx = 29.0f;
+        constexpr float lockupScale = gridPx / gridUnits;
         constexpr double meterFloorDb = -60.0;   // ponytail: linear in dB from -60 to 0; a ballistic meter if the bars look jumpy
 
-        const juce::String wordmark { "Sixteen" };
-        juce::Font markFont()   { return font (16.0f, 700, -0.2f); }
         juce::Font digitFont()  { return font (16.0f, 400, 0.0f, true); }
 
         // JUCE 9 parses SVG text with createFromSVGString (createFromSVG(XmlElement) is gone); it never loads external files.
-        std::unique_ptr<juce::Drawable> loadMark()
+        std::unique_ptr<juce::Drawable> loadLockup()
         {
-            return juce::Drawable::createFromSVGString (juce::String::fromUTF8 (SixteenBrandData::sixteenmark_svg, SixteenBrandData::sixteenmark_svgSize));
+            return juce::Drawable::createFromSVGString (juce::String::fromUTF8 (SixteenBrandData::sixteenlockup_svg, SixteenBrandData::sixteenlockup_svgSize));
         }
 
         int widthOf (const juce::Font& f, const juce::String& s)  { return (int) std::ceil (juce::GlyphArrangement::getStringWidth (f, s)); }
@@ -32,7 +31,7 @@ namespace sixteen::ui
     }
 
     StatusStrip::StatusStrip()
-        : mark (loadMark())
+        : lockup (loadLockup())
     {
         status.setFont (font (12.0f));
         status.setJustificationType (juce::Justification::centredLeft);
@@ -106,7 +105,13 @@ namespace sixteen::ui
         return { right - width, (getHeight() - displayHeight) / 2, width, displayHeight };
     }
 
-    int StatusStrip::wordX() const  { return padX + markSize + markGap; }
+    juce::Rectangle<float> StatusStrip::lockupArea() const
+    {
+        const auto w = lockupW * lockupScale, h = lockupH * lockupScale;
+        return { (float) padX, ((float) getHeight() - h) / 2.0f, w, h };
+    }
+
+    int StatusStrip::ledX() const  { return (int) std::ceil (lockupArea().getRight()) + gap; }
 
     void StatusStrip::resized()
     {
@@ -115,7 +120,7 @@ namespace sixteen::ui
         keys.removeFromRight (keyGap);
         live.setBounds (keys.removeFromRight (keyWidth ("Live")));
 
-        const auto statusX = wordX() + widthOf (markFont(), wordmark) + gap + square + statusGap;
+        const auto statusX = ledX() + square + statusGap;
         status.setBounds (statusX, 0, juce::jmax (0, displayArea().getX() - gap - statusX), getHeight());
     }
 
@@ -126,17 +131,18 @@ namespace sixteen::ui
         g.setColour (t.hairline);
         g.fillRect (0, getHeight() - 1, getWidth(), 1);   // border-bottom: 1px solid var(--hair)
 
-        if (mark != nullptr)
-            mark->drawWithin (g, juce::Rectangle<float> ((float) padX, (float) (getHeight() - markSize) / 2.0f, (float) markSize, (float) markSize),
-                              juce::RectanglePlacement::centred, 1.0f);
-
-        g.setColour (t.ink);
-        g.setFont (markFont());
-        const auto markWidth = widthOf (markFont(), wordmark);
-        g.drawText (wordmark, wordX(), 0, markWidth, getHeight(), juce::Justification::centredLeft, false);
+        if (lockup != nullptr)
+        {
+            // Map the content box (not the whole viewBox) onto lockupArea() and clip to it, so the ground border is not drawn.
+            const auto area = lockupArea();
+            juce::Graphics::ScopedSaveState saved (g);
+            g.reduceClipRegion (area.getSmallestIntegerContainer());
+            lockup->draw (g, 1.0f, juce::AffineTransform::translation (-lockupX, -lockupY)
+                                       .scaled (lockupScale).translated (area.getX(), area.getY()));
+        }
 
         // The status square: filled accent while streaming, else a 1.5 px muted outline (.led).
-        const auto led = juce::Rectangle<float> ((float) (wordX() + markWidth + gap), (float) (getHeight() - square) / 2.0f, (float) square, (float) square);
+        const auto led = juce::Rectangle<float> ((float) ledX(), (float) (getHeight() - square) / 2.0f, (float) square, (float) square);
 
         if (streaming)
         {

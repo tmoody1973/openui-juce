@@ -58,7 +58,7 @@ namespace sixteen
         /** From PadServices::onPadsShown, inside a reconcile pass: records the count and reports it while streaming. */
         void setPadsShown (int);
 
-        static constexpr double replayCharsPerSecond = 276.0;   // measured: request 1, live, 2026-12-16 (315 chars in 1142 ms)
+        static constexpr double replayCharsPerSecond = 276.0;   // measured: request 1, live, 2026-12-16 (314 chars in 1142 ms = 275.0 chars/s, rounded to 276)
 
     private:
         void stopRunning();

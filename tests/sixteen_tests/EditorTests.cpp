@@ -129,6 +129,7 @@ public:
         reopenRestores();
         typingNeverPlaysAPad();
         liveWithoutAKey();
+        liveFailureKeepsTheEmptyState();
         padsFollowTheMockup();
         buildKeyFitsItsText();
     }
@@ -164,11 +165,17 @@ private:
         expectEquals (editor.statusStrip().statusText(), juce::String ("Idle"));
         expect (! editor.statusStrip().isStreaming(), "the square is hollow while idle");
 
-        // R14: the mark from apps/sixteen/brand/sixteen-mark.svg, parsed (a 1000 x 1000 grid of 16 pads).
-        if (const auto* mark = editor.statusStrip().brandMark())
-            expect (mark->getDrawableBounds() == juce::Rectangle<float> (0.0f, 0.0f, 1000.0f, 1000.0f), "the mark's bounds: " + mark->getDrawableBounds().toString());
+        // R14: the lockup from apps/sixteen/brand/sixteen-lockup.svg, parsed (3000 x 1000), drawn as one cropped drawable:
+        // the content box (grid 29 px tall) is ~169 x 31 px at the left padding, centred in the 48 px strip.
+        if (const auto* lockup = editor.statusStrip().brandLockup())
+            expect (lockup->getDrawableBounds() == juce::Rectangle<float> (0.0f, 0.0f, 3000.0f, 1000.0f), "the lockup's bounds: " + lockup->getDrawableBounds().toString());
         else
-            expect (false, "the strip has the brand mark");
+            expect (false, "the strip has the brand lockup");
+
+        const auto drawn = editor.statusStrip().lockupArea();
+        expect (std::abs (drawn.getX() - 24.0f) < 0.01f && std::abs (drawn.getWidth() - 169.0f) < 1.0f && std::abs (drawn.getHeight() - 31.0f) < 1.0f
+                    && std::abs (drawn.getCentreY() - 24.0f) < 0.01f,
+                "the lockup is ~169 x 31 at x 24, centred: " + drawn.toString());
 
         // R15: the request field's own border (.ask input), and no theme background or outline under it.
         const auto& t = openui::theme::themeOf (editor.requestBar().field());
@@ -245,7 +252,7 @@ private:
         // Escape in the editor.
         editor.requestBar().buildKey().triggerClick();   // the field is empty: Build sends nothing
         formtest::fmPump();
-        expectEquals (editor.statusStrip().statusText(), juce::String ("Idle"), "an empty request sends nothing");
+        expectEquals (editor.statusStrip().statusText(), juce::String ("Type a request first, or use the suggestion."), "an empty request sends nothing and says why");
 
         editor.requestBar().field().setText ("Give me sixteen pads with a drum kit");
         editor.requestBar().buildKey().triggerClick();
@@ -350,6 +357,31 @@ private:
             expect (editor.statusStrip().replayKey().getToggleState() && ! editor.statusStrip().liveKey().getToggleState(), "Replay lit");
         }
     }
+    void liveFailureKeepsTheEmptyState()
+    {
+        beginTest ("a first live request that fails before any text keeps the empty state");
+        SixteenProcessor processor;
+        Posts posts;
+        auto seams = testSeams (posts);
+        seams.liveConfig = []
+        {
+            transport::TransportConfig c;
+            c.format = transport::Format::claude;
+            c.endpoint = juce::URL ("http://127.0.0.1:9/v1/messages");   // nothing listens here
+            c.model = "test-model";
+            c.key = "test-key";
+            return std::optional<transport::TransportConfig> (c);
+        };
+        SixteenEditor editor (processor, std::move (seams));
+        expect (editor.requestController().mode() == RequestController::Mode::live, "Live at open");
+        auto& field = editor.requestBar().field();
+        field.setText ("Give me sixteen pads with a drum kit", juce::dontSendNotification);
+        expect (field.keyPressed (juce::KeyPress (juce::KeyPress::returnKey)), "Enter is the field's");
+        expect (formtest::fmWaitFor ([&] { return editor.statusStrip().statusText().startsWith ("Can't reach"); }, 20000), "the strip reports the failure: " + editor.statusStrip().statusText());
+        expect (! editor.statusStrip().isStreaming(), "the failure ended the request");
+        expect (editor.emptyPanel().isVisible(), "the empty state is still there");
+    }
+
     void padsFollowTheMockup()
     {
         beginTest ("pads follow the mockup: 452 px grid, sound names drawn");

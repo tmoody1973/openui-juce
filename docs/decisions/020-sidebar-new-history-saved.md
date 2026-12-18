@@ -38,7 +38,12 @@ levels. Saved instruments are local files on one machine: no sharing, sync or on
 parameter values as when it was saved; clicking a History row returns the exact earlier panel; the sidebar
 appears in the video.
 
-**Open for the design.** Where saved instruments live on disk and their file format (likely the same text as a
-recording plus the parameter values); whether History survives quitting the app.
+**Settled with the mockup (December 18, 2026, Tarik approved `docs/mockups/light/6-library`).**
+- Only one sidebar is open at a time: opening Library closes Learn, and the other way round. Both at once would
+  leave the rack about 330 px wide, too narrow for a synth's knobs.
+- History is saved with the instrument, the same way the panel text is, so it survives quitting the app.
+- Saved instruments live in `~/Library/Sixteen/instruments/`, next to the existing recordings folder. (JUCE's
+  user application data folder on macOS is `~/Library`.)
+- Still for the builder: the file format (likely the panel's OpenUI Lang text plus the parameter values).
 
 **What actually happened.**

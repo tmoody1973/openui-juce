@@ -232,3 +232,22 @@ rotate-ccw, chevron-right, x, arrow-right, corner-down-left.
 Tarik supplied the logo files, now in `apps/sixteen/brand/`. In every mockup the plain-text `Sixteen` mark in the status strip stands for `sixteen-mark.svg` beside the word; the native app uses the mark there. The mockup HTML is not redrawn for this.
 
 Dec 18, Tarik's call: the app strip shows sixteen-lockup.svg (mark + wordmark) in place of the typed word.
+
+## 6. Library sidebar (`6-library`), added and approved December 18, 2026
+
+Drawn for decision 020 (`docs/decisions/020-sidebar-new-history-saved.md`). The `<head>` is copied from
+`5-learn.html`; rendered with headless Chrome at 1920 by 1280. Icons from the vendored Lucide 0.562.0:
+plus, panel-left, history, save, bookmark, x.
+
+- A light "Library" key at the left of the status strip opens a 268 px sidebar on the left; the rack narrows.
+  The Learn key stays on the right. Only one sidebar is open at a time.
+- "New instrument" is the graphite key at the top: it clears the panel and starts fresh.
+- "History, this instrument" lists one row per request, oldest first. The current version has the orange
+  outline and a NOW tag; the strip says "Done, version 3 of 3". Clicking an older row returns to it
+  (decision 016). Long requests are cut with an ellipsis.
+- "Saved instruments": a light "Save this instrument…" key, then one card per instrument with name, devices
+  and date. Loading one makes no model call.
+- Contrast of the new pairs was not measured; they reuse colour pairs from screens 1 to 5.
+
+Tarik approved this screen on December 18, 2026, with one sidebar at a time, History saved with the instrument,
+and saved instruments in `~/Library/Sixteen/instruments/`.

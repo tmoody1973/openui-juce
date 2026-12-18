@@ -1,0 +1,6 @@
+root = Stack([title, faq])
+title = TextContent("Accordion: questions and answers", "large-heavy")
+faq = Accordion([q1, q2, q3])
+q1 = AccordionItem("what", "What does the plan include?", [TextContent("Unlimited projects, five seats and email support.")])
+q2 = AccordionItem("change", "Can I change plans later?", [TextContent("Yes. Upgrades apply at once; downgrades at the next billing date.")])
+q3 = AccordionItem("cancel", "How do I cancel?", [TextContent("Open Settings, then Billing, and choose Cancel plan."), Callout("info", "Note", "Your data is kept for 30 days.")])

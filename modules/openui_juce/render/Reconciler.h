@@ -18,7 +18,7 @@ namespace openui::render
         in the list literal when it has one (`ComponentValue::sourceIndex`), else its evaluated
         position (`@Each` items). A slot that holds one component, not a list, adds no index
         (`f/fields/0/input`). A list literal written as a slot records each kept item's written
-        index on its owner (`ComponentValue::slotSourceIndex`, Ruling 9); that index wins, so a
+        index on its owner (`ComponentValue::slotSourceIndex`, m3-rulings.md Ruling 9); that index wins, so a
         nested list (`Stack([header, rows])`, `Stack([header, @Each(...)])`) holds still while a
         forward reference arrives. Items inside a nested list use their own source index, else
         their position. Two unnamed siblings that would share an address get `~<position>`
@@ -41,6 +41,9 @@ namespace openui::render
             evaluated against; a component without a matching definition renders as a column of
             its component-only props' children (design 6.9). */
         Reconciler (const ComponentRegistry&, juce::var librarySpec);
+
+        /** The same, with the spec's unregistered standard components already worked out (`ComponentRegistry::unregisteredIn`). */
+        Reconciler (const ComponentRegistry&, juce::var librarySpec, juce::StringArray unregistered);
         ~Reconciler();
 
         /** One pass. Returns the root control (owned here), or null when nothing renders. The
@@ -82,6 +85,7 @@ namespace openui::render
             bool seenStreaming = false;   // the context it was last updated with: a change calls update once
             juce::String seenForm;
             FormValidation* seenValidation = nullptr;
+            CardSlot seenCardSlot = CardSlot::none;
             std::map<juce::String, std::vector<juce::Component*>> mounted;   // slot -> what it was last given
             int order = 0;       // pre-order position in the pass that last reached it
         };
@@ -90,11 +94,12 @@ namespace openui::render
 
         RenderedComponent* visit (Pass&, const juce::var& value, const juce::String& address, const RenderContext&);
         void mountValue (Pass&, const juce::var& slotValue, const juce::String& base, const RenderContext&,
-                         std::vector<juce::Component*>& out, const std::vector<int>* sourceIndexes);
+                         std::vector<juce::Component*>& out, const std::vector<int>* sourceIndexes, bool keepPositions = false);
         void destroy (std::vector<Entry>);
 
         const ComponentRegistry& registry;
         juce::var spec;
+        juce::StringArray unregistered;   // the registry's unregistered standard components, taken at construction
         std::map<juce::String, Entry> live;
         std::vector<lang::Diagnostic> warnings;
         int buildCount = 0, updateCount = 0, passCount = 0;

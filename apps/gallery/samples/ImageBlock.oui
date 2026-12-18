@@ -1,0 +1,2 @@
+root = Stack([CardHeader("The Great Wave off Kanagawa"), wave])
+wave = ImageBlock("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a5/Tsunami_by_hokusai_19th_century.jpg/960px-Tsunami_by_hokusai_19th_century.jpg", "The Great Wave off Kanagawa by Hokusai")

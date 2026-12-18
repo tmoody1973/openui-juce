@@ -1,0 +1,12 @@
+root = Stack([title, sizeField, regionField], "column", "m")
+title = TextContent("Select: pick one from a list", "large-heavy")
+$size = "m"
+sizeField = FormControl("Size", sizeSelect)
+sizeSelect = Select("size", [sizeS, sizeM, sizeL], "Choose a size", {required: true}, $size, "medium")
+sizeS = SelectItem("s", "Small")
+sizeM = SelectItem("m", "Medium")
+sizeL = SelectItem("l", "Large")
+regionField = FormControl("Region", regionSelect)
+regionSelect = Select("region", [regionNorth, regionSouth], "Choose a region")
+regionNorth = SelectItem("north", "North")
+regionSouth = SelectItem("south", "South")

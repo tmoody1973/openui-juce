@@ -10,6 +10,19 @@ namespace openui::render
         registerFormComponents (registry);
         registerTextFieldComponents (registry);
         registerChoiceComponents (registry);
+        registerChoiceCardComponents (registry);
         registerSliderComponents (registry);
+        registerTextBlockComponents (registry);
+        registerCardComponents (registry);
+        registerListComponents (registry);
+        registerTableComponents (registry);
+        registerEditableTable (registry);
+        registerDisclosureComponents (registry);
+        registerCarouselComponent (registry);
+        registerModalComponent (registry);
+        registerImageComponents (registry);
+        registerCharts (registry);
+        registerMarkdown (registry);
+        registerDateMetricsCards (registry);
     }
 }

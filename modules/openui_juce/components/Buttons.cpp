@@ -1,4 +1,6 @@
 #include "Standard.h"
+#include "Shared.h"
+#include "ButtonFace.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +35,8 @@
 //   extra-small 28, small 32, medium 36, large 40; icon 14, 16, 16, 16 px.
 //   shape square: radius extra-small 6, small 7, medium 8, large 10 (radius-s, radius-s+1, radius-m, radius-l);
 //   shape circle: radius-full. Defaults: variant secondary, size medium, shape square. No `type` prop.
+//   Corners: the reference radii above are not drawn. A square Button takes the theme's radiusSmall (2 px in every
+//   theme, Theme.h and Ruling 1); a circle stays half its height, which is a shape, not a corner.
 //
 // ICON: 14 px (IconWrapper). The reference falls back to a `category` icon for an unknown name; design 6.11
 // says an unknown name renders no icon, and that is what is built: no icon, no size, no error. `category` is ignored.
@@ -63,181 +67,6 @@ namespace openui::render
 {
     namespace
     {
-        //======================================================================
-        enum class ButtonVariant { primary, secondary, tertiary };
-
-        struct ButtonSizeSpec
-        {
-            int height, padX, iconSide;
-            float radius, fontPixels;
-        };
-
-        // The table above, in code. Index: extra-small, small, medium, large.
-        constexpr ButtonSizeSpec buttonSizes[] = { { 28, 8, 14, 6.0f, 14.0f }, { 32, 10, 16, 7.0f, 14.0f },
-                                                   { 36, 10, 16, 8.0f, 16.0f }, { 40, 12, 16, 10.0f, 16.0f } };
-        constexpr int buttonMediumIndex = 2;
-        constexpr int buttonGap = 12;      // space-m
-        constexpr int iconPixels = 14;     // IconWrapper
-        constexpr float buttonLetterSpacingEm = -0.01f;
-        constexpr juce::uint32 buttonDestructiveArgb = 0xffd32f2f;
-
-        int buttonSizeIndex (const juce::String& name)
-        {
-            if (name == "extra-small")  return 0;
-            if (name == "small")        return 1;
-            if (name == "large")        return 3;
-
-            return buttonMediumIndex;   // "medium", unset, or unknown
-        }
-
-        ButtonVariant buttonVariantFrom (const juce::var& v, ButtonVariant fallback)
-        {
-            const auto name = v.toString();
-
-            if (name == "primary")                       return ButtonVariant::primary;
-            if (name == "secondary")                     return ButtonVariant::secondary;
-            if (name == "tertiary" || name == "ghost")   return ButtonVariant::tertiary;
-
-            return fallback;
-        }
-
-        juce::Font buttonFont (float pixels)
-        {
-            return juce::Font (juce::FontOptions()
-                                   .withName (juce::Font::getDefaultSansSerifFontName())
-                                   .withStyle ("Regular")
-                                   .withPointHeight (pixels))
-                .withExtraKerningFactor (buttonLetterSpacingEm);
-        }
-
-        //======================================================================
-        /** What a face looks like; set by the component on each update. */
-        struct ButtonLook
-        {
-            ButtonVariant variant = ButtonVariant::primary;
-            bool destructive = false, circle = false;
-            int sizeIndex = buttonMediumIndex;
-        };
-
-        /** The click target. `faceClicked` may delete the face's owner and the face with it. */
-        struct ButtonActivation
-        {
-            virtual ~ButtonActivation() = default;
-            virtual void faceClicked() = 0;
-        };
-
-        /** The one control behind Button and IconButton: a TextButton whose paint is done here, because the
-            reference's variants, sizes and radii are not LookAndFeel_V4's. With an icon it draws the icon
-            instead of the text. */
-        class ButtonFace final : public juce::TextButton
-        {
-        public:
-            ButtonFace()  { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
-
-            void setLook (const ButtonLook& l)
-            {
-                if (l.variant != look.variant || l.destructive != look.destructive || l.circle != look.circle
-                    || l.sizeIndex != look.sizeIndex)
-                {
-                    look = l;
-                    repaint();
-                }
-            }
-
-            /** Takes the icon (or null); drawn tinted to the text colour. */
-            void setIcon (std::unique_ptr<juce::Drawable> d)
-            {
-                icon = std::move (d);
-                iconTint = IconSet::currentColourStandIn();
-                repaint();
-            }
-
-            bool hasIcon() const  { return icon != nullptr; }
-
-            ButtonActivation* target = nullptr;
-
-            void clicked() override
-            {
-                if (target != nullptr)
-                    target->faceClicked();   // last: it may delete this button
-            }
-
-            void paintButton (juce::Graphics& g, bool over, bool down) override
-            {
-                const auto red = juce::Colour (buttonDestructiveArgb);
-                const bool dark = look.destructive;
-                juce::Colour fill, border, text;
-
-                switch (look.variant)
-                {
-                    case ButtonVariant::primary:
-                        fill = dark ? red : findColour (juce::TextButton::buttonOnColourId);
-                        border = fill;
-                        text = dark ? juce::Colours::white : findColour (juce::TextButton::textColourOnId);
-                        break;
-
-                    case ButtonVariant::secondary:
-                        fill = dark ? red.withAlpha (0.12f) : juce::Colours::transparentBlack;
-                        border = dark ? red : findColour (juce::GroupComponent::outlineColourId);
-                        text = dark ? red : findColour (juce::TextButton::textColourOffId);
-                        break;
-
-                    case ButtonVariant::tertiary:
-                        fill = juce::Colours::transparentBlack;
-                        border = juce::Colours::transparentBlack;
-                        text = dark ? red : findColour (juce::TextButton::textColourOffId);
-                        break;
-                }
-
-                const bool enabled = isEnabled();
-                const auto size = buttonSizes[look.sizeIndex];
-                const auto bounds = getLocalBounds().toFloat();
-                const auto radius = look.circle ? bounds.getHeight() * 0.5f : size.radius;
-
-                if (look.variant == ButtonVariant::primary)
-                    fill = (enabled && down) ? fill.darker (0.2f) : (enabled && over) ? fill.brighter (0.1f) : fill;
-
-                const auto alpha = enabled ? 1.0f : 0.5f;
-
-                g.setColour (fill.withMultipliedAlpha (alpha));
-                g.fillRoundedRectangle (bounds.reduced (0.5f), radius);
-
-                if (enabled && look.variant != ButtonVariant::primary && (over || down))
-                {
-                    g.setColour (text.withAlpha (down ? 0.16f : 0.08f));
-                    g.fillRoundedRectangle (bounds.reduced (0.5f), radius);
-                }
-
-                g.setColour (border.withMultipliedAlpha (alpha));
-                g.drawRoundedRectangle (bounds.reduced (0.5f), radius, 1.0f);
-
-                const auto ink = text.withMultipliedAlpha (alpha);
-
-                if (icon != nullptr)
-                {
-                    icon->replaceColour (iconTint, ink);
-                    iconTint = ink;
-                    const auto side = (float) size.iconSide;
-                    icon->drawWithin (g, juce::Rectangle<float> (side, side).withCentre (bounds.getCentre()),
-                                      juce::RectanglePlacement::centred, 1.0f);
-                }
-                else
-                {
-                    g.setColour (ink);
-                    g.setFont (buttonFont (size.fontPixels));
-                    // button.css: `display:flex; align-items:center`, no justify-content: the label sits at the
-                    // start, after padding and the 1 px border, centred vertically.
-                    g.drawText (getButtonText(), getLocalBounds().reduced (size.padX + 1, 0),
-                                juce::Justification::centredLeft, false);
-                }
-            }
-
-        private:
-            ButtonLook look;
-            std::unique_ptr<juce::Drawable> icon;
-            juce::Colour iconTint;
-        };
-
         //======================================================================
         /** The reference's `needsValidation` (Button/index.tsx lines 45-62).
 
@@ -353,7 +182,7 @@ namespace openui::render
                 ButtonLook next;
                 next.variant = buttonVariantFrom (p.props["variant"], ButtonVariant::primary);
                 next.destructive = p.props["type"].toString() == "destructive";
-                next.sizeIndex = buttonSizeIndex (p.props["size"].toString());
+                next.sizeIndex = buttonSizeIndex (cardButtonSize (ctx, p.props["size"].toString()));
                 // The reference compares the raw string (`(props.variant || "primary") === "primary"`, line 41-48):
                 // an unknown variant renders as primary but does not validate.
                 const auto rawVariant = p.props["variant"].toString();
@@ -375,9 +204,7 @@ namespace openui::render
 
             int getPreferredWidth (int maxWidth) override
             {
-                const auto& size = buttonSizes[sizeIndex];
-                const auto text = (int) std::ceil (juce::GlyphArrangement::getStringWidth (buttonFont (size.fontPixels), label));
-                return std::min (std::max (0, maxWidth), text + 2 * size.padX + 2);
+                return buttonPreferredWidth (sizeIndex, label, maxWidth);
             }
 
         protected:

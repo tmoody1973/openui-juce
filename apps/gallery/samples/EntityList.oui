@@ -1,0 +1,10 @@
+root = Stack([title, details, support], "column", "l")
+title = TextContent("EntityList: two-column rows", "large-heavy")
+details = EntityList([d1, d2, d3], "default", { left: "Metric", right: "Value", rightVariant: "text" }, { left: "Total", right: "$1,284", rightVariant: "number" })
+d1 = { left: "Plan", right: "Team", rightVariant: "text" }
+d2 = { left: "Seats", right: "24", rightVariant: "number" }
+d3 = { left: "Renewal", right: "March 3", rightVariant: "text" }
+support = EntityList([sup1, sup2, sup3], "small")
+sup1 = { left: "Avg. Resolution Time", right: "4h 12m", rightVariant: "text" }
+sup2 = { left: "First Contact Resolution", right: "78.4%", rightVariant: "number" }
+sup3 = { left: "Customer Satisfaction", right: "4.6 / 5", rightVariant: "number" }

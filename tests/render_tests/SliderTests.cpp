@@ -6,6 +6,25 @@ using namespace openui::choicetest;
 
 // Task 10: Slider (continuous, discrete, range, errors, pop-up).
 
+namespace
+{
+    template <typename T>
+    void fmAllInto (juce::Component* c, std::vector<T*>& out)
+    {
+        if (c == nullptr)
+            return;
+
+        if (auto* t = dynamic_cast<T*> (c))
+            out.push_back (t);
+
+        for (auto* child : c->getChildren())
+            fmAllInto (child, out);
+    }
+
+    template <typename T>
+    std::vector<T*> fmAll (juce::Component* c)  { std::vector<T*> out; fmAllInto (c, out); return out; }
+}
+
 struct SliderTests : juce::UnitTest
 {
     SliderTests() : juce::UnitTest ("Sliders", "render") {}
@@ -66,7 +85,7 @@ struct SliderTests : juce::UnitTest
             }
         }
 
-        beginTest ("Slider: a two-value defaultValue makes a two-thumb slider; the default is shown, never written (Ruling 16)");
+        beginTest ("Slider: a two-value defaultValue makes a two-thumb slider; the default is shown, never written (m3-rulings.md Ruling 16)");
         {
             FmHarness h;
             h.load ("root = Form(\"f\", Buttons([]), [s])\ns = Slider(\"s\", \"continuous\", 0, 100, 1, [20, 80])\n");
@@ -137,7 +156,7 @@ struct SliderTests : juce::UnitTest
             }
         }
 
-        beginTest ("Slider discrete (Ruling 17a): the value control is a drop-down of min, min + step ... max (SliderBlock.tsx:131-199)");
+        beginTest ("Slider discrete (m3-rulings.md Ruling 17a): the value control is a drop-down of min, min + step ... max (SliderBlock.tsx:131-199)");
         {
             FmHarness h;
             h.load ("root = Form(\"f\", Buttons([]), [s])\ns = Slider(\"d\", \"discrete\", 0, 100, 25, [0])\n");
@@ -161,7 +180,7 @@ struct SliderTests : juce::UnitTest
             expect (chCombos (c.at ("root")).empty(), "a continuous slider has no drop-down");
         }
 
-        beginTest ("Slider discrete range (Ruling 17a): the low list is below the high value, the high list above the low one");
+        beginTest ("Slider discrete range (m3-rulings.md Ruling 17a): the low list is below the high value, the high list above the low one");
         {
             FmHarness h;
             h.load ("root = Form(\"f\", Buttons([]), [s])\ns = Slider(\"d\", \"discrete\", 0, 100, 25, [25, 75])\n");
@@ -203,7 +222,7 @@ struct SliderTests : juce::UnitTest
             }
         }
 
-        beginTest ("Slider errors (Ruling 17b): out of range keeps the typed number, shows the reference's message, grows the header by 18");
+        beginTest ("Slider errors (m3-rulings.md Ruling 17b): out of range keeps the typed number, shows the reference's message, grows the header by 18");
         {
             FmHarness h;
             h.load ("$e = [10]\nroot = Slider(\"e\", \"continuous\", 0, 100, 1, [10], \"E\", {}, $e)\n");
@@ -251,7 +270,7 @@ struct SliderTests : juce::UnitTest
                 expectEquals (error->getText(), juce::String ("Value must be between 0 and 100"), "a max error shows when min is fine");
         }
 
-        beginTest ("Slider popup (Ruling 17c): a value pop-up shows while dragging and goes at mouse-up");
+        beginTest ("Slider popup (m3-rulings.md Ruling 17c): a value pop-up shows while dragging and goes at mouse-up");
         {
             FmHarness h (true);
             h.load ("root = Slider(\"p\", \"continuous\", 0, 100, 1, [10])\n");
@@ -310,7 +329,7 @@ struct SliderTests : juce::UnitTest
             }
         }
 
-        // Ruling 21: a partly streamed range (max 1 on its way to 100) never destroys a stored value.
+        // m3-rulings.md Ruling 21: a partly streamed range (max 1 on its way to 100) never destroys a stored value.
         beginTest ("Slider range: an unbound slider set to 42 keeps 42 while the rest of its statement streams in");
         {
             FmHarness h;
@@ -388,11 +407,41 @@ struct SliderTests : juce::UnitTest
                 h.patch (slider (10));
                 shown = fmFind<juce::Slider> (h.at ("root"));
                 expectEquals (shown->getValue(), 10.0, "max 10 shows the thumb clamped");
-                expectEquals (chJson (h.state ("$v")), juce::String ("[42]"), "the store keeps 42 (Ruling 21)");
+                expectEquals (chJson (h.state ("$v")), juce::String ("[42]"), "the store keeps 42 (m3-rulings.md Ruling 21)");
                 h.patch (slider (100));
                 shown = fmFind<juce::Slider> (h.at ("root"));
                 expectEquals (shown->getValue(), 42.0, "42 shows again as soon as the range allows it");
                 expectEquals (chJson (h.state ("$v")), juce::String ("[42]"));
+            }
+        }
+
+        // Fix round 1 (Task 0.2): the error text and the box outline are the theme's danger tokens, after a theme switch too.
+        beginTest ("Slider error: text and outline follow the theme (danger tokens) after a switch");
+        {
+            for (const auto th : { theme::Theme::dark, theme::Theme::highContrast, theme::Theme::light })
+            {
+                FmHarness h;
+                h.load ("root = Slider(\"r\", \"continuous\", 0, 100, 1, [80, 20], \"Range\")\n");
+                h.panel.setTheme (th);
+                h.panel.flushForTesting();
+                const auto& danger = theme::tokensFor (th).danger;
+                juce::Label* errorLabel = nullptr;
+                bool outlined = false;
+
+                for (auto* l : fmAll<juce::Label> (h.at ("root")))
+                {
+                    if (l->getComponentID() == "error")
+                        errorLabel = l;
+                    else if (l->findColour (juce::Label::outlineColourId) == danger.accent)
+                        outlined = true;
+                }
+
+                expect (errorLabel != nullptr && errorLabel->isVisible(), "a reversed range shows its error line");
+
+                if (errorLabel != nullptr)
+                    expect (errorLabel->findColour (juce::Label::textColourId) == danger.ink, "the error text is danger.ink of the current theme");
+
+                expect (outlined, "a box is outlined in danger.accent of the current theme");
             }
         }
     }

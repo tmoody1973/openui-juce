@@ -1,0 +1,21 @@
+# Recordings
+
+Real Claude responses that Sixteen replays offline. In Replay mode Sixteen streams one of these into the panel at the pace it first arrived, so a request works with no API key and no network.
+
+The build embeds every `*.openui.txt` file in this folder into Sixteen.
+
+## Files
+
+- `01-sixteen-pads.openui.txt`: request "Give me sixteen pads with a drum kit", model claude-sonnet-5-5, recorded 2026-12-16. It is a real, unedited response, captured live.
+
+## What is in a file
+
+Each file holds the reply's OpenUI Lang text, followed by a context line. The context line gives the request, the model, when the first text arrived, and the total time, in milliseconds. That is all: no API key and no personal data is stored in these files.
+
+## Making a new one
+
+1. Run the request in Live mode with a key set.
+2. Sixteen saves the reply to `~/Library/Sixteen/recordings/` (the app-data folder), named by date and time.
+3. The owner copies the file in here unchanged and adds a line for it above.
+
+Never edit a recording by hand. Replay is only worth anything while these stay real.

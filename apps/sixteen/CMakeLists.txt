@@ -1,11 +1,38 @@
 # Sixteen: the example instrument. One codebase, two plugin targets, because hosts list
 # instruments and effects separately. JucePlugin_IsSynth tells the code which one it is.
 
+# The factory kit, embedded read-only (never copied into the repo or the bundle as files).
+file(GLOB sixteen_kit_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/samples/factory/kit/*.wav")
+juce_add_binary_data(SixteenKit
+    SOURCES ${sixteen_kit_files} "${PROJECT_SOURCE_DIR}/samples/factory/manifest.json"
+    NAMESPACE SixteenKitData
+    HEADER_NAME SixteenKitData.h)
+
+# Sixteen's lockup (apps/sixteen/brand/README.md), drawn at the left of the status strip.
+juce_add_binary_data(SixteenBrand
+    SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/brand/sixteen-lockup.svg"
+    NAMESPACE SixteenBrandData
+    HEADER_NAME SixteenBrandData.h)
+
+# Recorded live replies for Replay (real Claude responses only; recordings/README.md). While none exist there is no
+# SixteenRecordings target and findRecording finds nothing.
+file(GLOB sixteen_recording_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/recordings/*.openui.txt")
+if(sixteen_recording_files)
+    juce_add_binary_data(SixteenRecordings
+        SOURCES ${sixteen_recording_files}
+        NAMESPACE SixteenRecordingsData
+        HEADER_NAME SixteenRecordingsData.h)
+    set(sixteen_has_recordings 1)
+else()
+    set(sixteen_has_recordings 0)
+endif()
+
 function(sixteen_add_plugin target product_name plugin_code is_synth)
     juce_add_plugin(${target}
         PRODUCT_NAME "${product_name}"
         COMPANY_NAME "openui-juce"
         BUNDLE_ID "org.openui-juce.${target}"
+        ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/brand/sixteen-app-icon.png"
         IS_SYNTH ${is_synth}
         NEEDS_MIDI_INPUT ${is_synth}
         NEEDS_MIDI_OUTPUT FALSE
@@ -19,17 +46,35 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         NEEDS_CURL FALSE)
 
     target_sources(${target} PRIVATE
+        AnalysisFeed.cpp
+        PadKeys.cpp
+        Recordings.cpp
+        RequestController.cpp
         SixteenProcessor.cpp
-        SixteenEditor.cpp)
+        SixteenEditor.cpp
+        SixteenPrompt.cpp
+        SixteenTools.cpp
+        ui/EmptyPanel.cpp
+        ui/RequestBar.cpp
+        ui/StatusStrip.cpp)
 
     target_compile_definitions(${target} PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_compile_definitions(${target} PRIVATE SIXTEEN_HAS_RECORDINGS=${sixteen_has_recordings})
+
+    if(sixteen_has_recordings)
+        target_link_libraries(${target} PRIVATE SixteenRecordings)
+    endif()
 
     target_link_libraries(${target}
         PRIVATE
             openui_juce
+            openui_audio
+            dsp_core
+            SixteenKit
+            SixteenBrand
             juce::juce_audio_utils
         PUBLIC
             juce::juce_recommended_config_flags

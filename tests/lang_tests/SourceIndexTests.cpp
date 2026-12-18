@@ -47,7 +47,7 @@ public:
             expectEquals (indexOf (rt.current().root["children"][1]), 1);
         }
 
-        beginTest ("slotSourceIndex records each kept list item's written index (Ruling 9)");
+        beginTest ("slotSourceIndex records each kept list item's written index (m3-rulings.md Ruling 9)");
         {
             const auto slotIndexes = [] (const juce::var& v)
             {

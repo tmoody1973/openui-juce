@@ -1,0 +1,6 @@
+root = Stack([title, row], "column", "m")
+title = TextContent("IconButton: an action with only an icon", "large-heavy")
+row = Stack([fav, people, round], "row", "s", "center")
+fav = IconButton("Favourite", Icon("star", "shapes"), @ToAssistant("Favourite"))
+people = IconButton("Share", Icon("users", "people"), @ToAssistant("Share"), "primary", "large")
+round = IconButton("Follow", Icon("star", "shapes"), @ToAssistant("Follow"), "tertiary", "small", "circle")

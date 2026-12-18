@@ -1,0 +1,6 @@
+{
+  "builtinFunctions": true,
+  "editMode": true,
+  "inlineMode": true,
+  "additionalRules": ["Prefer a Card per topic.", "Keep labels short."]
+}

@@ -2,7 +2,9 @@
 #include "SwitchLookAndFeel.h"
 
 #include <algorithm>
+#include <map>
 #include <memory>
+#include <utility>
 
 // CheckBoxGroup, RadioGroup, SwitchGroup and their item components (design 6.7, 6.10).
 //
@@ -33,12 +35,12 @@
 //   reference's does, and the message is the spec's "This field is required". The store still holds the
 //   all-false object, as the reference's does. The test "CheckBoxGroup required" shows both halves.
 //
-// DEFAULTS (Ruling 16): the per-item fallback `stored?.[name] ?? defaultChecked ?? false` stays as the reference's getAggregate
+// DEFAULTS (m3-rulings.md Ruling 16): the per-item fallback `stored?.[name] ?? defaultChecked ?? false` stays as the reference's getAggregate
 //   has it (CheckBoxGroup/index.tsx:46-53, SwitchGroup:41-48), and a radio's default shows only when nothing is stored.
 //   A CheckBoxItem/SwitchItem `defaultChecked` and a RadioGroup `defaultValue` are SHOWN while the
 //   store has no entry, and never written (the reference does the same for these three). Validation checks what is shown.
 //
-// DEVIATIONS (Ruling 14): the reference disables every control while a reply streams (`disabled={isStreaming}`,
+// DEVIATIONS (m3-rulings.md Ruling 14): the reference disables every control while a reply streams (`disabled={isStreaming}`,
 //   CheckBoxGroup:83, RadioGroup:70, SwitchGroup:67). Here they stay usable: a person may fill a form while it
 //   streams in.
 //
@@ -54,6 +56,14 @@
 //   card, sunk padding   space-m (SwitchGroup variant only; CheckBoxGroup and       12
 //                        RadioGroup pass no variant, so they are `clear`)
 //   row height           2 + max(box 4 + 16, text) + 2, text = lines x 24            24 for a box and no text
+//
+// BOUND ITEMS (M7). A CheckBoxGroup or SwitchGroup item whose `name` (as written, no `$`) the host describes as a toggle
+//   (Panel::setValueBindings) is bound: its tick comes from the host, a click is one `complete (bool)` to it, and the host
+//   moving it ticks the button without echoing. Its shown state is the host's alone: read from the connection (`current()`)
+//   when it connects, then only what the host pushes or a click sets; the record never moves it. The record is brought in step
+//   afterwards (queued, never inside the reconcile pass that noticed the difference). Each bound item has its own connection (`links`, by item name); a group may
+//   hold several. The group's record (`$var`) is kept in step as the host's write (writeFromHost), not the person's. An item
+//   the host does not describe behaves as before, in the same group. A RadioGroup does not bind.
 //
 // NOTIFICATION PATH (JUCE 9.0.7, .cache/deps/juce-src, widgets and buttons):
 //   ToggleButton. A mouse click: Button::mouseUp -> internalClickCallback (juce_Button.cpp:484-502, 364-378) sets the
@@ -103,6 +113,7 @@ namespace openui::render
 
             ~ChoiceRowsComponent() override
             {
+                links.clear();   // first: no host callback may reach a half-destroyed group
                 for (auto& b : buttons)
                     b->setLookAndFeel (nullptr);   // members go in reverse order, so `buttons` is released before `look`: this is belt and braces,
                                                     // so no button ever holds the look while the vector is torn down
@@ -145,11 +156,11 @@ namespace openui::render
                 if (variant == "sunk")
                 {
                     g.setColour (findColour (juce::TextEditor::backgroundColourId));
-                    g.fillRoundedRectangle (r, 12.0f);
+                    g.fillRoundedRectangle (r, theme::themeOf (*this).radiusLarge);
                 }
 
                 g.setColour (findColour (juce::GroupComponent::outlineColourId));
-                g.drawRoundedRectangle (r, 12.0f, 1.0f);   // radius-xl (checkBoxGroup.css:41)
+                g.drawRoundedRectangle (r, theme::themeOf (*this).radiusLarge, 1.0f);   // the group frame has a card's corner (not the reference's radius-xl)
             }
 
         protected:
@@ -182,15 +193,20 @@ namespace openui::render
                 variant = newVariant;
                 defaultRadio = newDefault;
 
-                if (! changed)
-                    return;
+                if (changed)
+                {
+                    items = std::move (next);
+                    syncButtons();
+                    invalidatePreferredSize();
+                    resized();
+                    repaint();
+                }
 
-                items = std::move (next);
-                syncButtons();
-                invalidatePreferredSize();
-                resized();
-                repaint();
+                refreshItemLinks();   // every update, so a rebind or an item that came or went is followed
             }
+
+            bool followsBindings() const override  { return kind != ChoiceKind::radio; }
+            bool bindingsReplaced() override       { return refreshItemLinks(); }
 
             void applyIncoming (const juce::var& incoming) override
             {
@@ -209,11 +225,19 @@ namespace openui::render
                 for (size_t i = 0; i < buttons.size(); ++i)
                 {
                     const auto stored = incoming[juce::Identifier (items[i].key)];
-                    const auto wanted = stored.isBool() ? (bool) stored : items[i].defaultChecked;   // getAggregate
+                    const auto linked = links.find (items[i].key);
+                    const auto isLinked = linked != links.end();
+                    const auto wanted = isLinked ? linked->second.on : stored.isBool() ? (bool) stored : items[i].defaultChecked;   // getAggregate; a bound item shows the host's
+
+                    if (isLinked && ! (stored.isBool() && (bool) stored == wanted))
+                        recordBehind = true;
 
                     if (buttons[i]->getToggleState() != wanted)
                         buttons[i]->setToggleState (wanted, juce::dontSendNotification);
                 }
+
+                if (std::exchange (recordBehind, false) && ! isStatementOpen() && valueVar().isNotEmpty())
+                    queueRecordSync();
             }
 
             juce::var shownValue() const override
@@ -303,6 +327,104 @@ namespace openui::render
                 }
             }
 
+            /** One link per bound item: the host it came from, the connection, and the item's default as the host gives it. */
+            struct ItemLink
+            {
+                ValueBindings* host = nullptr;
+                std::unique_ptr<BindingConnection> connection;
+                bool on = false;   // the host's state: from current() at connect, then pushes and clicks
+            };
+
+            /** Makes, keeps or drops each item's connection to match the host's bindings. True when any changed. */
+            bool refreshItemLinks()
+            {
+                auto* host = kind == ChoiceKind::radio ? nullptr : hostBindings();
+                std::map<juce::String, ItemLink> next;
+                auto changed = false;
+
+                for (const auto& item : items)
+                {
+                    if (host == nullptr || next.count (item.key) > 0)
+                        continue;
+
+                    const auto described = host->describe (item.key);
+
+                    if (! described || described->kind != BoundValue::Kind::toggle)
+                        continue;
+
+                    if (auto it = links.find (item.key); it != links.end() && it->second.host == host)
+                    {
+                        next.insert (links.extract (it));
+                        continue;
+                    }
+
+                    juce::Component::SafePointer<ChoiceRowsComponent> self (this);
+                    const auto key = item.key;
+                    auto connection = host->connect (key, [self, key] (const juce::var& v)
+                                                     {
+                                                         if (self != nullptr)
+                                                             self->hostToggled (key, v);
+                                                     });
+
+                    if (connection != nullptr)
+                    {
+                        const auto now = connection->current();   // the host wins over the record and over the default
+                        const auto isFlag = now.isBool() || now.isInt() || now.isInt64() || now.isDouble();
+                        const auto on = isFlag ? (bool) now : described->defaultValue.isBool() && (bool) described->defaultValue;
+                        next[key] = ItemLink { host, std::move (connection), on };
+                        changed = true;
+                    }
+                }
+
+                changed = changed || next.size() != links.size();   // anything left in `links` is going away
+                links = std::move (next);                            // and is destroyed here, synchronously
+                return changed;
+            }
+
+            /** Writes the record in step with the bound items, once, after the current pass (a store write inside a reconcile
+                pass would re-enter the Panel; Runtime::setHostState only marks it dirty, but nothing here depends on that). */
+            void queueRecordSync()
+            {
+                if (std::exchange (recordSyncQueued, true))
+                    return;
+
+                juce::Component::SafePointer<ChoiceRowsComponent> self (this);
+                juce::MessageManager::callAsync ([self]
+                {
+                    if (self == nullptr)
+                        return;
+
+                    self->recordSyncQueued = false;
+
+                    if (! self->links.empty())
+                        self->writeFromHost (self->shownValue());
+                });
+            }
+
+            /** The host moved a bound item (message thread): tick the button without a click, and bring the record in step. */
+            void hostToggled (const juce::String& key, const juce::var& v)
+            {
+                if (! (v.isBool() || v.isInt() || v.isInt64() || v.isDouble()))
+                    return;
+
+                for (size_t i = 0; i < items.size() && i < buttons.size(); ++i)
+                    if (items[i].key == key)
+                    {
+                        const auto on = (bool) v;
+
+                        if (auto linked = links.find (key); linked != links.end())
+                            linked->second.on = on;
+
+                        if (buttons[i]->getToggleState() != on)
+                        {
+                            buttons[i]->setToggleState (on, juce::dontSendNotification);   // nothing goes back to the host
+                            writeFromHost (shownValue());
+                        }
+
+                        return;
+                    }
+            }
+
             void clicked (size_t index)
             {
                 if (index >= items.size() || index >= buttons.size())
@@ -322,13 +444,39 @@ namespace openui::render
 
                 const auto value = shownValue();   // { ...getAggregate(), [name]: val }
                 validateNow();   // CheckBoxGroup:79-81 (a SwitchGroup has no rules, so nothing)
+
+                if (const auto linked = links.find (items[index].key); linked != links.end() && linked->second.connection != nullptr)
+                {
+                    linked->second.on = buttons[index]->getToggleState();
+                    linked->second.connection->complete (linked->second.on);   // the host owns this item
+                    writeFromHost (value);   // the record follows, as the host's write
+                    return;
+                }
+
                 write (value);   // last
             }
+
+            /** The buttons use `look`, a LookAndFeel_V4 of their own with the dark default scheme (white text), so they do not
+                follow the Panel's. Its three colours are copied from the look this row is under, whenever that changes and
+                when the row gets a parent (JUCE sends no lookAndFeelChanged for that). */
+            void followLook()
+            {
+                for (const auto id : { juce::ToggleButton::textColourId, juce::ToggleButton::tickColourId, juce::ToggleButton::tickDisabledColourId })
+                    look.setColour (id, getLookAndFeel().findColour (id));
+
+                for (auto& button : buttons)
+                    button->repaint();
+            }
+
+            void lookAndFeelChanged() override      { followLook(); }
+            void parentHierarchyChanged() override  { followLook(); }
 
             const ChoiceKind kind;
             SwitchLookAndFeel look;
             std::vector<std::unique_ptr<juce::ToggleButton>> buttons;
             std::vector<ChoiceItem> items;
+            bool recordBehind = false, recordSyncQueued = false;
+            std::map<juce::String, ItemLink> links;   // by item name; declared after `buttons` so it is destroyed first
             juce::String variant = "clear", defaultRadio, synced;
         };
 
@@ -352,6 +500,5 @@ namespace openui::render
         registry.add (standardComponent ("RadioItem", {}, data));
         registry.add (standardComponent ("SwitchGroup", {}, [] { return std::make_unique<ChoiceRowsComponent> (ChoiceKind::switchItems); }));
         registry.add (standardComponent ("SwitchItem", {}, data));
-        registerChoiceCardComponents (registry);
     }
 }

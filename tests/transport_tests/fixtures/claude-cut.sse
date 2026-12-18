@@ -1,0 +1,10 @@
+: synthetic
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_x","type":"message","role":"assistant","content":[]}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"root = Stack([t])\n"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"t = Text(\"Sixteen "}}
+

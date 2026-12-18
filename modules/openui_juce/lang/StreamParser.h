@@ -29,7 +29,7 @@ namespace openui::lang
         void reset();
         ProgramSnapshot snapshot();
 
-        /** True while the statement `name` is the unfinished tail of the text (Ruling 24): a bracket or string is still open (Statement::neededImplicitClose), so its
+        /** True while the statement `name` is the unfinished tail of the text (m3-rulings.md Ruling 24): a bracket or string is still open (Statement::neededImplicitClose), so its
             arguments, and with them a component's name or binding, may still be half-written. */
         bool isOpen (const juce::String& name);
 

@@ -1,0 +1,121 @@
+#include "SixteenTools.h"
+#include "PadKeys.h"
+
+#include <cmath>
+#include <optional>
+
+namespace sixteen
+{
+    namespace
+    {
+        openui::lang::ToolResult toolError (const juce::String& message)
+        {
+            openui::lang::ToolResult r;
+            r.ok = false;
+            r.code = "tool-error";
+            r.message = message;
+            return r;
+        }
+
+        /** A whole number from `lo` to `hi`; nothing for any other value (text, a fraction, a bool, NaN). */
+        std::optional<int> wholeIn (const juce::var& v, int lo, int hi)
+        {
+            if (! (v.isInt() || v.isInt64() || v.isDouble()))
+                return std::nullopt;
+
+            const auto d = (double) v;
+
+            if (d != std::floor (d) || d < lo || d > hi)
+                return std::nullopt;
+
+            return (int) d;
+        }
+
+        /** The input schemas say `additionalProperties: false`: an argument the tool does not take is an error. */
+        juce::String unexpected (const juce::String& tool, const juce::var& args, const juce::StringArray& takes)
+        {
+            if (args.isVoid() || args.isUndefined())
+                return {};
+
+            const auto* object = args.getDynamicObject();
+
+            if (object == nullptr)
+                return tool + " takes an object of arguments.";
+
+            for (const auto& p : object->getProperties())
+                if (! takes.contains (p.name.toString()))
+                    return tool + " takes no argument named " + p.name.toString() + ".";
+
+            return {};
+        }
+
+        juce::var object (std::initializer_list<std::pair<const char*, juce::var>> properties)
+        {
+            auto* o = new juce::DynamicObject();
+
+            for (const auto& [name, value] : properties)
+                o->setProperty (name, value);
+
+            return juce::var (o);
+        }
+    }
+
+    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest)
+        : post (std::move (p)), manifest (std::move (kitManifest)) {}
+
+    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad" }; }
+
+    void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
+    {
+        if (tool == "list_samples")
+            done (listSamples (args));
+        else if (tool == "trigger_pad")
+            done (triggerPad (args));
+        else
+            done (toolError ("Sixteen has no tool named " + tool + "."));
+    }
+
+    openui::lang::ToolResult SixteenTools::listSamples (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("list_samples", args, {}); why.isNotEmpty())
+            return toolError (why);
+
+        juce::Array<juce::var> list;
+
+        if (const auto* files = manifest["files"].getArray())
+            for (const auto& f : *files)   // JSON null reads as void, and stays null in the answer
+                list.add (object ({ { "name", f["name"] }, { "seconds", f["seconds"] }, { "tempo", f["tempo"] }, { "key", f["key"] } }));
+
+        openui::lang::ToolResult r;
+        r.data = list;
+        return r;
+    }
+
+    openui::lang::ToolResult SixteenTools::triggerPad (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("trigger_pad", args, { "pad", "velocity" }); why.isNotEmpty())
+            return toolError (why);
+
+        const auto pad = wholeIn (args["pad"], 1, 16);
+
+        if (! pad)
+            return toolError ("trigger_pad needs pad, a whole number from 1 to 16.");
+
+        const auto velocityArg = args["velocity"];
+        const auto velocity = velocityArg.isVoid() ? std::optional<int> (100) : wholeIn (velocityArg, 1, 127);
+
+        if (! velocity)
+            return toolError ("trigger_pad velocity is a whole number from 1 to 127.");
+
+        const auto note = noteForPad (*pad);
+
+        if (post == nullptr || ! post (note, *velocity))
+            return toolError ("Pad " + juce::String (*pad) + " could not play: the note queue is full.");
+
+        post (note, 0);   // ponytail: result ignored; pad voices are one-shot, so a dropped note-off is harmless. Check it if pads get gated voices.
+
+        openui::lang::ToolResult r;
+        r.data = object ({ { "pad", *pad }, { "velocity", *velocity } });
+        return r;
+    }
+}

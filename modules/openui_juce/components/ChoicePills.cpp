@@ -21,7 +21,7 @@
 //   shown selection  normalizeSelection (selectionFieldUtils.ts:8-43): the stored value, else the `defaultValue`;
 //                    a stored "" or an empty string chosen means nothing.
 //   defaults         `defaultValue` is string | string[], shown while the store has no entry for the field (an entry,
-//                    even an un-chosen single, counts). Ruling 16: it is NEVER written. The reference hydrates Chips and
+//                    even an un-chosen single, counts). m3-rulings.md Ruling 16: it is NEVER written. The reference hydrates Chips and
 //                    OptionCards (useHydrateDefaultFieldValue, formDefaultValueUtils.ts:44-54); we match Input/TextArea/
 //                    Select (nothing written at mount) so the controls of one form agree.
 //   validation       registered only when `!isStreaming && hasRules` (Chips:52-62); the value checked is the string
@@ -30,9 +30,9 @@
 //   componentType    the reference passes "Chips" and "OptionCards" itself (Chips:88, OptionCards:99, and the hydration
 //                    calls at Chips:46, OptionCards:57). Used as written.
 //
-// DEVIATIONS: Ruling 14, a toggle while a reply streams works (the reference ignores it: Chips:77, OptionCards:88).
-//   OptionCards `topContent` as an Image, and the title's and subtitle's inline markdown, wait for Milestone 4 (an
-//   Image) and Milestone 5 (markdown): an Image draws no top tile, and the text is drawn as written.
+// DEVIATIONS: m3-rulings.md Ruling 14, a toggle while a reply streams works (the reference ignores it: Chips:77, OptionCards:88).
+//   OptionCards `topContent` as an Image waits for Milestone 4: an Image draws no top tile. The title and the
+//   subtitle are inline markdown (Milestone 5, Task 2.4): two InlineMarkdown children of the card.
 //
 // SIZES (dist/styles/chips.css, optionCards.css; tokens openui-defaults.css):
 //
@@ -163,7 +163,31 @@ namespace openui::render
         class ChoicePill final : public juce::Button
         {
         public:
-            explicit ChoicePill (bool isCard) : juce::Button ({}), card (isCard) {}
+            explicit ChoicePill (bool isCard) : juce::Button ({}), card (isCard)
+            {
+                if (! card)
+                    return;
+
+                // A card's title and subtitle are inline markdown (Task 2.4). Each is a child that takes the mouse only over a link,
+                // so a click anywhere else still toggles the card. They read their ink from this pill, as paintButton does.
+                titleView.setBase (16.0f, true, 1.5f);
+                subView.setBase (14.0f, false, 1.5f);
+                titleView.setInkSource ([this] { return findColour (juce::Label::textColourId).withMultipliedAlpha (isEnabled() ? 1.0f : 0.6f); });
+                subView.setInkSource ([this]
+                {
+                    const auto ink = findColour (juce::Label::textColourId).withMultipliedAlpha (isEnabled() ? 1.0f : 0.6f);
+                    return isEnabled() ? theme::secondaryInkOf (*this) : ink.withMultipliedAlpha (0.65f);
+                });
+                addAndMakeVisible (titleView);
+                addChildComponent (subView);
+            }
+
+            /** Where a link click in a card's title or subtitle goes. */
+            void setLinkTarget (lang::Runtime* r, const juce::String& form)
+            {
+                titleView.setLinkTarget (r, form);
+                subView.setLinkTarget (r, form);
+            }
 
             void setItem (const PillItem& next)
             {
@@ -176,7 +200,20 @@ namespace openui::render
                 item = next;
                 setEnabled (! item.disabled);
                 setButtonText (item.title);
-                setTitle (item.title);   // a screen reader announces the focused item (design 6.14)
+
+                if (card)
+                {
+                    titleView.setMarkdown (item.title);
+                    subView.setMarkdown (item.subtitle);
+                    subView.setVisible (item.subtitle.isNotEmpty());
+                    setTitle (titleView.plainText());   // a screen reader announces the focused item (design 6.14)
+                    resized();
+                }
+                else
+                {
+                    setTitle (item.title);
+                }
+
                 repaint();
             }
 
@@ -189,14 +226,27 @@ namespace openui::render
                 return std::min (std::max (2, maxWidth), 2 + 2 * choiceChipPadX + iconPart + text);
             }
 
-            int cardHeight (int cardWidth) const
+            int cardHeight (int cardWidth)
             {
                 const auto textWidth = std::max (1, cardWidth - 2 - 2 * choiceCardPad);
-                const auto titleLines = choiceLineCount (item.title, choiceFont (16.0f, true), textWidth);
-                const auto subLines = choiceLineCount (item.subtitle, choiceFont (14.0f), textWidth);
                 const auto top = hasIcon() ? choiceCardTile + choiceCardTileGap : 0;
-                const auto sub = subLines > 0 ? choiceCardTextGap + subLines * choiceCardSubLine : 0;
-                return 2 + 2 * choiceCardPad + top + titleLines * choiceCardTitleLine + sub;
+                const auto sub = item.subtitle.isNotEmpty() ? choiceCardTextGap + subView.heightFor (textWidth) : 0;
+                return 2 + 2 * choiceCardPad + top + std::max (choiceCardTitleLine, titleView.heightFor (textWidth)) + sub;
+            }
+
+            void resized() override
+            {
+                if (! card)
+                    return;
+
+                // Where paintCard used to draw them: below the icon tile, the subtitle two px under the title.
+                const auto x = 1 + choiceCardPad;
+                const auto textWidth = std::max (1, getWidth() - 2 - 2 * choiceCardPad);
+                int y = 1 + choiceCardPad + (hasIcon() ? choiceCardTile + choiceCardTileGap : 0);
+                const auto titleHeight = std::max (choiceCardTitleLine, titleView.heightFor (textWidth));
+                titleView.setBounds (x, y, textWidth, titleHeight);
+                y += titleHeight + choiceCardTextGap;
+                subView.setBounds (x, y, textWidth, item.subtitle.isNotEmpty() ? subView.heightFor (textWidth) : 0);
             }
 
             void paintButton (juce::Graphics& g, bool over, bool) override
@@ -210,17 +260,28 @@ namespace openui::render
                 if (card)
                 {
                     g.setColour (on ? findColour (juce::TextEditor::backgroundColourId) : juce::Colours::transparentBlack);
-                    g.fillRoundedRectangle (r, 14.0f);
+                    g.fillRoundedRectangle (r, theme::themeOf (*this).radiusLarge);   // an option card has a card's corner
                     g.setColour ((on ? accent : over && isEnabled() ? line.brighter() : line));
-                    g.drawRoundedRectangle (r, 14.0f, 1.0f);
+
+                    if (on)   // a chosen card has a 2 px border, not only another colour: selection is a shape in every theme
+                        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), theme::themeOf (*this).radiusLarge, 2.0f);
+                    else
+                        g.drawRoundedRectangle (r, theme::themeOf (*this).radiusLarge, 1.0f);
+
                     paintCard (g, ink);
                     return;
                 }
 
+                // A chip is a pill: half its height is a shape, not a corner (JUCE caps a corner at half the side).
+                const auto pill = (float) getHeight() * 0.5f;
                 g.setColour (on ? accent.withAlpha (0.25f) : juce::Colours::transparentBlack);
-                g.fillRoundedRectangle (r, 8.0f);
+                g.fillRoundedRectangle (r, pill);
                 g.setColour (on ? accent : line);
-                g.drawRoundedRectangle (r, 8.0f, 1.0f);
+
+                if (on)   // a chosen chip has a 2 px border, as a chosen card does: selection is a shape in every theme
+                    g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), pill, 2.0f);
+                else
+                    g.drawRoundedRectangle (r, pill, 1.0f);
                 int x = 1 + choiceChipPadX;
 
                 if (hasIcon())
@@ -244,40 +305,21 @@ namespace openui::render
                 icon->drawWithin (g, area, juce::RectanglePlacement::centred, 1.0f);
             }
 
+            /** The title and the subtitle are the two markdown children (resized()); this draws the icon tile only. */
             void paintCard (juce::Graphics& g, juce::Colour ink)
             {
-                int y = 1 + choiceCardPad;
-                const auto x = 1 + choiceCardPad;
-                const auto textWidth = std::max (1, getWidth() - 2 - 2 * choiceCardPad);
+                if (! hasIcon())
+                    return;
 
-                if (hasIcon())
-                {
-                    const juce::Rectangle<float> tile ((float) x, (float) y, (float) choiceCardTile, (float) choiceCardTile);
-                    g.setColour (findColour (juce::TextEditor::backgroundColourId));
-                    g.fillRoundedRectangle (tile, 6.0f);   // radius-s
-                    drawIcon (g, ink, tile.withSizeKeepingCentre ((float) choiceChipIcon, (float) choiceChipIcon));
-                    y += choiceCardTile + choiceCardTileGap;
-                }
-
-                const auto titleLines = choiceLineCount (item.title, choiceFont (16.0f, true), textWidth);
-                g.setColour (ink);
-                g.setFont (choiceFont (16.0f, true));
-                g.drawFittedText (item.title, x, y, textWidth, titleLines * choiceCardTitleLine,
-                                  juce::Justification::topLeft, std::max (1, titleLines), 1.0f);
-                y += titleLines * choiceCardTitleLine;
-
-                const auto subLines = choiceLineCount (item.subtitle, choiceFont (14.0f), textWidth);
-
-                if (subLines > 0)
-                {
-                    g.setColour (ink.withMultipliedAlpha (0.65f));
-                    g.setFont (choiceFont (14.0f));
-                    g.drawFittedText (item.subtitle, x, y + choiceCardTextGap, textWidth, subLines * choiceCardSubLine,
-                                      juce::Justification::topLeft, subLines, 1.0f);
-                }
+                const auto pad = (float) (1 + choiceCardPad);
+                const juce::Rectangle<float> tile (pad, pad, (float) choiceCardTile, (float) choiceCardTile);
+                g.setColour (findColour (juce::TextEditor::backgroundColourId));
+                g.fillRoundedRectangle (tile, theme::themeOf (*this).radiusSmall);   // an icon tile has a key's corner
+                drawIcon (g, ink, tile.withSizeKeepingCentre ((float) choiceChipIcon, (float) choiceChipIcon));
             }
 
             const bool card;
+            markdown::InlineMarkdown titleView, subView;
             PillItem item;
             std::unique_ptr<juce::Drawable> icon;
             juce::Colour tint;
@@ -324,12 +366,21 @@ namespace openui::render
                 const auto changed = next != items || newSingle != single;
                 single = newSingle;
 
+                if (changed)
+                {
+                    items = std::move (next);
+                    syncPills();
+                    showSelection();
+                }
+
+                // The link target follows the host on every pass, not only when the items change (a Runtime or form can change under
+                // identical items); the one place it is set, so a pill that syncPills just made gets it too.
+                for (auto& pill : pills)
+                    pill->setLinkTarget (hostRuntime(), hostForm());
+
                 if (! changed)
                     return;
 
-                items = std::move (next);
-                syncPills();
-                showSelection();
                 invalidatePreferredSize();
                 resized();
             }

@@ -220,8 +220,63 @@ namespace openui::lang
         post ([this, name, value]
         {
             if (state.set (name, value))
-                refresh();   // an unchanged value evaluates nothing, so an onChange writing it back ends
+            {
+                if (notifyWrite (name, value, WriteSource::control))
+                    refresh();   // an unchanged value evaluates nothing, so an onChange writing it back ends
+            }
         });
+    }
+
+    void Runtime::setHostOwned (const juce::StringArray& names)
+    {
+        post ([this, names] { state.setHostOwned (std::set<juce::String> (names.begin(), names.end())); });
+    }
+
+    void Runtime::setHostState (const juce::String& name, const juce::var& value)
+    {
+        if (name.isEmpty())
+            return;   // juce::Identifier asserts on an empty name
+
+        post ([this, name, value]
+        {
+            if (state.set (name, value) && notifyWrite (name, value, WriteSource::host))
+                refresh();
+        });
+    }
+
+    void Runtime::setHostStates (std::vector<std::pair<juce::String, juce::var>> values)
+    {
+        post ([this, batch = std::move (values)]
+        {
+            auto changed = false;
+
+            for (const auto& [name, value] : batch)
+                if (name.isNotEmpty() && state.set (name, value))   // juce::Identifier asserts on an empty name
+                {
+                    if (! notifyWrite (name, value, WriteSource::host))
+                        return;   // destroyed by the callback
+
+                    changed = true;
+                }
+
+            if (changed)
+                refresh();
+        });
+    }
+
+    void Runtime::reportHostDiagnostic (const Diagnostic& d)
+    {
+        post ([this, d] { actionFailures.push_back (d); });
+    }
+
+    bool Runtime::notifyWrite (const juce::String& name, const juce::var& value, WriteSource source)
+    {
+        if (! onStateWrite)
+            return true;
+
+        const std::weak_ptr<bool> token = alive;
+        onStateWrite (name, value, source);
+        return ! token.expired();   // the callback may destroy the runtime
     }
 
     void Runtime::setFieldValue (const juce::String& form, const juce::String& field,
@@ -239,7 +294,10 @@ namespace openui::lang
                 state.bindField (form, field, componentType, target);
 
             if (target.isNotEmpty() ? state.set (target, value) : state.setField (form, field, componentType, value))
-                refresh();   // unchanged: nothing to evaluate (see setState)
+            {
+                if (target.isEmpty() || notifyWrite (target, value, WriteSource::control))
+                    refresh();   // unchanged: nothing to evaluate (see setState)
+            }
         });
     }
 
@@ -294,8 +352,15 @@ namespace openui::lang
             bool changed = false;
 
             for (const auto& c : pending)
+            {
                 if (! state.isTouched (c.var) && ! c.value.isVoid() && state.set (c.var, c.value))
+                {
                     changed = true;
+
+                    if (! notifyWrite (c.var, c.value, WriteSource::control))
+                        return;
+                }
+            }
 
             if (changed)
                 refresh();
@@ -365,7 +430,20 @@ namespace openui::lang
         if (step.action == "Reset")
         {
             for (const auto& target : step.targets)
-                state.reset (target, evaluated.state.getProperty (juce::Identifier (target), {}));
+            {
+                if (state.isHostOwned (target))
+                {
+                    if (! notifyWrite (target, {}, WriteSource::reset))   // the host decides; the store is its own
+                        return true;
+
+                    continue;
+                }
+
+                const auto declared = evaluated.state.getProperty (juce::Identifier (target), {});
+
+                if (state.reset (target, declared) && ! notifyWrite (target, declared, WriteSource::reset))
+                    return true;
+            }
         }
         else if (step.value != nullptr && step.targets.size() == 1)
         {
@@ -375,7 +453,8 @@ namespace openui::lang
             if (keepRuntimeErrors (errors))
                 return false;
 
-            state.set (step.targets[0], value);
+            if (state.set (step.targets[0], value) && ! notifyWrite (step.targets[0], value, WriteSource::action))
+                return true;
         }
         else
         {

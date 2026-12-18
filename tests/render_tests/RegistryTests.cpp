@@ -220,6 +220,28 @@ struct RegistryTests : juce::UnitTest
             expect (! defs.hasProperty ("Stack"), "nothing else is carried");
         }
 
+        beginTest ("an unregistered standard component is listed for the lang layer and never written into the exported spec (R12)");
+        {
+            render::ComponentRegistry registry;
+            auto def = probeDef();
+            def.name = "Select";
+            def.propsSchema = render::ComponentRegistry::standardSchema ("Select");
+            registry.add (def);
+
+            const auto spec = registry.librarySpec();
+            expect (registry.unregisteredComponents().contains ("SelectItem"), "SelectItem is a standard component nobody registered");
+            expect (! spec["schema"].hasProperty ("x-unregistered-components"), "the exported schema has no x- key");
+            expect (! juce::JSON::toString (spec).contains ("x-unregistered"), "nor anywhere else in the exported spec");
+            expect (! spec["schema"]["properties"].hasProperty ("SelectItem"), "and it is still not a property of the exported schema");
+
+            const auto slot = spec["schema"]["$defs"]["Select"]["properties"]["items"];
+            const auto bare = lang::SchemaContext::fromSchema (spec["schema"]);
+            const auto withExtra = lang::SchemaContext::fromSchema (spec["schema"], registry.unregisteredComponents());
+            expect (slot.isObject(), "Select has an items slot");
+            expect (! lang::isComponentOnlySlot (slot, bare), "from the exported schema alone it reads as data");
+            expect (lang::isComponentOnlySlot (slot, withExtra), "with the registry's own list it is a component-only slot");
+        }
+
         beginTest ("the default setSlotChildren adds children without owning them, and removes dropped ones");
         {
             ProbeComponent host;

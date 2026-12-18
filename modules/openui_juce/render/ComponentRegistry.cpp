@@ -192,7 +192,10 @@ namespace openui::render
             if (name == "object")
                 return registryObjectType (schema);
 
-            if (name == "string" || name == "number" || name == "boolean" || name == "integer" || name == "null")
+            if (name == "integer")
+                return "number";   // spec/prompt.md 5.1: the primitives are string, number, boolean and any (the reference prints number)
+
+            if (name == "string" || name == "number" || name == "boolean" || name == "null")
                 return name;
 
             return "any";
@@ -269,6 +272,40 @@ namespace openui::render
                     registryCollectRefs (item, into);
             }
         }
+        /** The vendored library's componentGroups, notes included, keeping only the registered names (spec/prompt.md 3.1:
+            a grouped component must exist). A group left with none is dropped. Anything else is ungrouped, so the prompt
+            lists it under "Other". */
+        juce::var registryGroupsFor (const juce::Array<juce::var>& registered)
+        {
+            juce::Array<juce::var> out;
+
+            if (const auto* groups = registryStandardLibrary()["componentGroups"].getArray())
+            {
+                for (const auto& group : *groups)
+                {
+                    juce::Array<juce::var> kept;
+
+                    if (const auto* members = group["components"].getArray())
+                        for (const auto& name : *members)
+                            if (registered.contains (name))
+                                kept.add (name);
+
+                    if (kept.isEmpty())
+                        continue;
+
+                    auto* entry = new juce::DynamicObject();
+                    entry->setProperty ("name", group["name"]);
+                    entry->setProperty ("components", kept);
+
+                    if (group.hasProperty ("notes"))
+                        entry->setProperty ("notes", group["notes"].clone());
+
+                    out.add (juce::var (entry));
+                }
+            }
+
+            return out;
+        }
     }
 
     void ComponentRegistry::add (ComponentDef def)
@@ -305,6 +342,20 @@ namespace openui::render
                 return registrySchemaEqual (librarySpec["schema"]["$defs"][juce::Identifier (name)], def.propsSchema) ? &def : nullptr;
 
         return nullptr;
+    }
+
+    juce::StringArray ComponentRegistry::unregisteredIn (const juce::var& librarySpec)
+    {
+        juce::StringArray names;
+        const auto& schema = librarySpec["schema"];
+        const auto standardNames = registryStandardLibrary()["schema"]["properties"];
+
+        if (auto* definitions = schema["$defs"].getDynamicObject())
+            for (const auto& entry : definitions->getProperties())
+                if (! schema["properties"].hasProperty (entry.name) && standardNames.hasProperty (entry.name))
+                    names.add (entry.name.toString());
+
+        return names;
     }
 
     juce::var ComponentRegistry::librarySpec (const juce::String& root) const
@@ -360,6 +411,7 @@ namespace openui::render
         auto* spec = new juce::DynamicObject();
         spec->setProperty ("root", root);
         spec->setProperty ("components", juce::var (components));
+        spec->setProperty ("componentGroups", registryGroupsFor (names));
         spec->setProperty ("schema", juce::var (schema));
         return juce::var (spec);
     }

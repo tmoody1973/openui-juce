@@ -1,0 +1,13 @@
+: synthetic
+data: {"choices":[{"delta":{"role":"assistant","content":""}}]}
+
+data: {"choices":[{"delta":{"content":"root = Stack([t])\n"}}]}
+
+data: {"choices":[{"delta":{"content":"t = Text(\"Sixteen "}}]}
+
+data: {"choices":[{"delta":{"content":"— ready\")"}}]}
+
+data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+

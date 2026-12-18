@@ -20,7 +20,7 @@ namespace
         juce::StringArray calls;
     };
 
-    /** The test-only stand-in for a Form (design Ruling 1): it names the form, owns the validation group
+    /** The test-only stand-in for a Form (m3-rulings.md Ruling 1): it names the form, owns the validation group
         and registers one required field, "name", whose value and error text the test reads and writes.
         It stands in for the standard `Form` in the registries that use it, and nowhere else. */
     struct BtFakeForm final : render::RenderedComponent
@@ -569,6 +569,66 @@ struct ButtonTests : juce::UnitTest
             expectEquals (events, 2);
             expect (second == nullptr, "same for an IconButton");
             juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        }
+
+        beginTest ("secondaryBorderOnEveryGround: never fainter than the look's opaque outline, on any ground (task 6p)");
+        {
+            // The old border was the look's opaque outline (0xffdddddd in the light look). A wash solved against one ground is
+            // fainter than that on any lighter one: measure the painted border against the pixel just inside it.
+            juce::LookAndFeel_V4 whiteGround (juce::LookAndFeel_V4::getLightColourScheme());   // a white page, as a Modal or card
+            whiteGround.setColour (juce::ResizableWindow::backgroundColourId, juce::Colours::white);
+            const juce::String one = "Buttons([Button(\"A\", null, \"secondary\")])";
+            const juce::String col = "Table([Col(\"Edit\", [Button(\"A\", null, \"secondary\"), Button(\"B\", null, \"secondary\"), "
+                                     "Button(\"C\", null, \"secondary\")])])";
+            const struct { const char* name; juce::String program; juce::LookAndFeel* look; } grounds[] = {
+                { "the Panel's ground", "root = " + one + "\n", nullptr },
+                { "a sunk Card", "root = Card([" + one + "], \"sunk\")\n", nullptr },
+                { "a white page", "root = " + one + "\n", &whiteGround },
+                { "a Table on a sunk Card", "root = Card([" + col + "], \"sunk\")\n", nullptr },
+            };
+
+            for (const auto& ground : grounds)
+            {
+                formtest::FmHarness h;
+
+                if (ground.look != nullptr)
+                    h.panel.setLookAndFeel (ground.look);
+
+                h.panel.setSize (420, 600);
+                h.panel.setVisible (true);
+                h.load (ground.program);
+                const auto image = h.panel.createComponentSnapshot (h.panel.getLocalBounds(), true, 1.0f);
+                const auto old = h.panel.findColour (juce::GroupComponent::outlineColourId);
+                std::vector<juce::TextButton*> faces;
+                std::function<void (juce::Component*)> collect = [&] (juce::Component* c)
+                {
+                    if (auto* b = dynamic_cast<juce::TextButton*> (c))
+                        faces.push_back (b);
+
+                    for (auto* child : c->getChildren())
+                        collect (child);
+                };
+                collect (&h.panel);
+                expect (! faces.empty(), juce::String (ground.name) + ": a button was drawn");
+
+                for (auto* b : faces)
+                {
+                    const auto r = h.panel.getLocalArea (b, b->getLocalBounds());
+                    const auto border = image.getPixelAt (r.getX(), r.getCentreY());
+                    const auto inside = image.getPixelAt (r.getX() + 4, r.getCentreY());
+                    const auto now = formtest::fmContrast (border, inside), before = formtest::fmContrast (old, inside);
+                    logMessage (juce::String (ground.name) + " \"" + b->getButtonText() + "\": border " + border.toDisplayString (false)
+                                + " on " + inside.toDisplayString (false) + " = " + juce::String (now, 3) + ":1, the opaque outline "
+                                + juce::String (before, 3) + ":1");
+                    expect (now >= before - 0.005, juce::String (ground.name) + " \"" + b->getButtonText() + "\": the border is "
+                                                       + juce::String (now, 3) + ":1, fainter than the opaque outline's "
+                                                       + juce::String (before, 3) + ":1");
+                    expect (now >= 1.1, juce::String (ground.name) + " \"" + b->getButtonText() + "\": the border shows, "
+                                            + juce::String (now, 3) + ":1");
+                }
+
+                h.panel.setLookAndFeel (nullptr);   // before `whiteGround` goes
+            }
         }
 
         beginTest ("a Button label bound to a number shows JS text: 5, not 5.0; NaN, not an int cast");

@@ -1,0 +1,9 @@
+$showSaved = true
+root = Stack([title, info, warning, error, success, neutral, saved], "column", "m")
+title = TextContent("Callout: a banner; a bound visible dismisses itself after 3 seconds", "large-heavy")
+info = Callout("info", "Note", "React uses JSX syntax.")
+warning = Callout("warning", "Careful", "This cannot be undone.")
+error = Callout("error", "Failed", "The ticket could not be created.")
+success = Callout("success", "Created", "Ticket added.")
+neutral = Callout("neutral", "FYI", "A neutral banner.")
+saved = Callout("success", "Saved", "Done.", $showSaved)

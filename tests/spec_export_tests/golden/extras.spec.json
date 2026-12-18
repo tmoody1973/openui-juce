@@ -1,0 +1,20 @@
+{
+  "root": "Panel",
+  "componentGroups": [
+    { "name": "Layout", "components": ["Panel", "Missing", "Panel"], "notes": ["Put one Panel at the top."] },
+    { "name": "Inputs", "components": ["Field"] }
+  ],
+  "components": {
+    "Panel": { "signature": "Panel(children: (Field | Share | Note)[])", "description": "A container" },
+    "Field": { "signature": "Field(name: string, value?: $binding<string>)", "description": "" },
+    "Share": { "signature": "Share(label: string, action?: @CopyText | @OpenUrl)", "description": "Shares a link" },
+    "Note": { "signature": "Note(text: string)" }
+  },
+  "functions": {
+    "Percent": { "signature": "Percent(part: number, total: number) → string", "description": "Format part / total as a percentage" },
+    "Twice": { "signature": "Twice(n: number) → number" }
+  },
+  "actions": {
+    "CopyText": { "signature": "CopyText(text: string)", "description": "Copy text to the clipboard" }
+  }
+}

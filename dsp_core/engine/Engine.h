@@ -1,0 +1,145 @@
+#pragma once
+
+namespace dspcore
+{
+    /** The whole sound of Sixteen (spec 2.1, design 6.5): one AudioProcessorGraph holding the pads, three
+        synths (voices then filter), eight effect slots, the master and the analysis tap, plus the effect
+        target's audio input. The MIDI router and the note stages run before the graph; the nodes read their
+        buffers. Level 1 (spec 2.3): every active source goes to the master; effect slots are prepared and
+        unconnected. rebuildConnections() is the one point Milestone 7 drives.
+
+        Threads: process() is the audio thread and takes no lock. The other calls may come from any other thread
+        (a host calls setStateInformation and prepareToPlay where it likes): every one that changes or reads the
+        rack, the patterns, the effect types or the pad sources holds writerLock(), so they are serialised. The
+        graph itself is only changed on the message thread: a rewiring asked for anywhere else is posted there
+        (rebuildConnections). Sample decoding (loadFactory, loadFile, loadPadSampleRefs) runs on a loader thread
+        outside the lock, so a long decode never stalls the message thread; only recording a source takes it. */
+    class Engine
+    {
+    public:
+        /** A factory kit sound by name ("kick_deep"): the WAV file's bytes, or null data if unknown. */
+        struct FactorySound { const void* data = nullptr; size_t size = 0; };
+        using FactoryLookup = std::function<FactorySound (const juce::String& name)>;
+
+        Engine (const ParamRefs& refs, bool effectTarget, FactoryLookup factory = {});
+        ~Engine();
+
+        void prepare (double sampleRate, int maxBlock);
+        void releaseResources();
+
+        /** Any block size; larger than prepared is split. 0 samples returns at once. A null playhead runs the
+            sequencer on its internal clock. The effect target's non-finite input samples become 0. A 1-channel
+            buffer is the effect target's mono layout (spec 1): channel 0 feeds both graph channels, and channel 0
+            gets (L+R)/2 back. */
+        void process (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi, const juce::AudioPlayHead* playHead) noexcept DSPCORE_NONBLOCKING;
+
+        int latencySamples() const;
+
+        /** Notes the engine did not get from the host (laptop keys, the model's trigger_pad). Velocity 1-127 is a
+            note-on, 0 a note-off, on MIDI channel 1: routed exactly like an incoming channel-1 event at sample 0 of
+            the next block. ONE producer thread only, the message thread (the queue has a single writer). Never
+            allocates or blocks. False when the note is out of range (not counted) or the inbox is full (the newest
+            is dropped and counted in droppedNotes()). */
+        bool postNote (int note, int velocity) noexcept;
+        int droppedNotes() const noexcept { return dropped.load(); }
+
+        /** The total number of posted note events the inbox holds between two blocks. */
+        static constexpr int noteInboxCapacity = 256;
+
+        void setActive (DeviceId, bool);
+        bool isActive (DeviceId) const;
+
+        /** Pad samples. A load through these records the pad's source for saved state. Loader thread. */
+        LoadResult loadFactory (int pad, const juce::String& name);
+        LoadResult loadFile (int pad, const juce::File& file);
+
+        /** Records a pad's source without loading it (loadPadSampleRefs() loads it). */
+        void setPadSampleRef (int pad, const PadSampleRef&);
+        PadSampleRef padSampleRef (int pad) const;
+
+        /** Loads every recorded source and empties pads with none; never records a source. Loader thread;
+            serialise it with the other loads. Returns one line per pad that failed ("pad 3: unreadable"); a
+            failed pad keeps its reference for the next save. */
+        juce::StringArray loadPadSampleRefs();
+
+        SampleStore& samples() noexcept { return store; }
+        AnalysisTap& analysis() noexcept { return tap; }
+        Sequencer& sequencer() noexcept;
+
+        /** A pad's pattern (set_pattern), under writerLock(). False for a bad pad. sequencer().setPattern() has a
+            single writer; use this wherever another writer might run. */
+        bool setPattern (int pad, const Sequencer::Pattern&);
+
+        /** Message thread. Sets fx{slot+1}_type (slot 0-7) and that kind's p1-p6 and mix defaults together,
+            each with a change gesture. The only place per-type defaults are written: a change of the type
+            parameter alone (host automation, a generic editor) leaves p1-p6 as they are. False, and nothing
+            changed, for a bad slot or a type with no kind. */
+        bool setEffectType (int slot, int type);
+
+        /** The `Sixteen` tree without Params (the processor adds them). */
+        juce::ValueTree saveState() const;
+
+        /** Rack, patterns and pad sources from a saved tree. Pad samples load with loadPadSampleRefs(). */
+        void restoreState (const juce::ValueTree&);
+
+        /** Rewires the graph from the active set (level 1). The master is always active; the input only in the
+            effect target. On the message thread it rewires at once; from any other thread it is posted to the
+            message thread, which reads the active set when it runs. */
+        void rebuildConnections();
+
+        /** Serialises every non-audio writer and saveState() (see the class comment). Recursive; never taken on
+            the audio thread. The processor holds it across its own parameter restore so a whole setStateInformation
+            is one step. */
+        const juce::CriticalSection& writerLock() const noexcept { return writers; }
+
+    private:
+        struct Nodes;
+
+        void buildGraph();
+        LoadResult loadRef (int pad, const PadSampleRef&);
+        using Position = juce::Optional<juce::AudioPlayHead::PositionInfo>;
+
+        void drainInbox() noexcept DSPCORE_NONBLOCKING;
+        void processChunk (juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi, int start, int length,
+                           const Position& position) noexcept DSPCORE_NONBLOCKING;
+        void followPlayHead (const Position& position, int offset) noexcept DSPCORE_NONBLOCKING;
+        void clearNonFinite (juce::AudioBuffer<float>& audio) noexcept DSPCORE_NONBLOCKING;
+        void monoIn (const juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING;
+        void monoOut (juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING;
+
+        /** Posts rebuildConnections() to the message thread. */
+        struct Rewire final : juce::AsyncUpdater
+        {
+            explicit Rewire (Engine& e) : engine (e) {}
+            void handleAsyncUpdate() override { engine.rebuildConnections(); }
+            Engine& engine;
+        };
+
+        const ParamRefs refs;
+        const bool effectTarget;
+        const FactoryLookup factory;
+
+        SampleStore store;
+        AnalysisTap tap;
+        MidiRouter router;
+        std::array<NoteStage, numSynths> notes;
+        struct PostedNote { juce::uint8 note = 0, velocity = 0; };
+        SpscQueue<PostedNote> inbox;       // message thread writes, audio thread drains; sized in the constructor
+        juce::MidiBuffer postedMidi;       // this block's drained notes at sample 0, sized in prepare
+        std::atomic<int> dropped { 0 };
+        juce::MidiBuffer graphMidi;   // the graph's own MIDI: unused, nothing is connected to it
+
+        std::unique_ptr<Nodes> nodes;
+        juce::AudioProcessorGraph graph;
+
+        std::array<std::atomic<bool>, numDeviceIds> active {};
+        mutable juce::CriticalSection writers;   // never the audio thread
+        std::array<PadSampleRef, numPads> sources {};
+        juce::AudioBuffer<float> monoScratch;     // the mono layout's two graph channels, sized in prepare
+
+        double fs = 0.0;
+        int blockCapacity = 0;
+        std::atomic<bool> prepared { false };
+        Rewire rewire { *this };   // last: destroyed first, so no posted rewiring outlives the graph
+    };
+}

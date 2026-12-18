@@ -18,6 +18,20 @@ namespace openui::formtest
         }
     };
 
+    /** WCAG 2 relative luminance. */
+    inline double fmLuminance (juce::Colour c)
+    {
+        const auto lin = [] (float v) { return v <= 0.03928f ? (double) v / 12.92 : std::pow (((double) v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin (c.getFloatRed()) + 0.7152 * lin (c.getFloatGreen()) + 0.0722 * lin (c.getFloatBlue());
+    }
+
+    /** WCAG 2 contrast ratio of `text` (alpha respected) drawn over the opaque `ground`. */
+    inline double fmContrast (juce::Colour text, juce::Colour ground)
+    {
+        const auto a = fmLuminance (ground.overlaidWith (text)), b = fmLuminance (ground);
+        return (std::max (a, b) + 0.05) / (std::min (a, b) + 0.05);
+    }
+
     inline render::ComponentRegistry fmRegistry()
     {
         render::ComponentRegistry r;
@@ -38,6 +52,33 @@ namespace openui::formtest
 
         while (! *reached && juce::Time::getMillisecondCounterHiRes() < deadline)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+    }
+
+    /** Runs the message loop until `done()` or `ms` have passed; true when `done()`. */
+    inline bool fmWaitFor (std::function<bool()> done, int ms = 5000)
+    {
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + ms;
+
+        while (! done() && juce::Time::getMillisecondCounterHiRes() < deadline)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        return done();
+    }
+
+    /** A small PNG made here (no binary file in the repo): what a canned image fetcher serves. */
+    inline juce::MemoryBlock fmPng (int width = 6, int height = 4)
+    {
+        juce::Image image (juce::Image::RGB, width, height, true);
+        image.clear (image.getBounds(), juce::Colour (0xff3366cc));
+        juce::MemoryOutputStream out;
+        juce::PNGImageFormat().writeImageToStream (image, out);
+        return out.getMemoryBlock();
+    }
+
+    /** A fetcher that serves `fmPng()` for every URL at once: no network. */
+    inline render::ImageLoader::Fetch fmCannedImages()
+    {
+        return [png = fmPng()] (const juce::URL&) { return std::optional<juce::MemoryBlock> (png); };
     }
 
     struct FmHarness

@@ -27,7 +27,7 @@
 //                    above the low value, :149-151, :170-172), and the track shows a dot at each step (Slider.tsx:102-124).
 //                    `variant` drives nothing else (Slider.tsx:279-282). No error line for discrete (:256-257).
 //   streaming        no value control while streaming, discrete or not (SliderBlock.tsx:126-129, 256-257), and no dots
-//                    (:281). Both come back when the stream ends. The thumb stays usable (Ruling 14).
+//                    (:281). Both come back when the stream ends. The thumb stays usable (m3-rulings.md Ruling 14).
 //   value pop-up     slider.css .openui-slider-thumb-value: a small bubble above the thumb with the value, on hover or
 //                    focus. Here: JUCE's own pop-up while dragging (Slider::setPopupDisplayEnabled
 //                    (shouldShowOnMouseDrag, shouldShowOnMouseHover, parentComponentToUse, hoverTimeout),
@@ -36,7 +36,7 @@
 //                    CONTINUOUS slider never steps finer than 1, a discrete one uses `step` as given.
 //   when it writes   onValueCommit (index.tsx:46-51) is called 200 ms after the last change (SliderBlock.tsx:95-101,
 //                    lodash debounce) and on unmount; it writes the array and, with rules, validates `vals[0]` (a number).
-//                    THE 200 ms DEBOUNCE IS LEFT OUT ON PURPOSE (Ruling 17): the React component re-renders on every
+//                    THE 200 ms DEBOUNCE IS LEFT OUT ON PURPOSE (m3-rulings.md Ruling 17): the React component re-renders on every
 //                    keystroke and drag tick, so it needs the debounce to avoid a store write each time; here a drag
 //                    writes once, at its end, and the Panel already coalesces store -> control updates to one pass per frame.
 //                    Registered with the form's validation only when `!isStreaming && hasRules` (index.tsx:29-35).
@@ -46,8 +46,8 @@
 //   componentType    none in the reference (useStateField, react-lang dist/index.mjs:1310); ours: "slider".
 //
 // DEVIATIONS:
-//   - Ruling 14: the slider stays usable while a reply streams (the reference: `disabled={isStreaming}`, index.tsx:52).
-//   - Defaults (Ruling 16): `defaultValue` is shown while the store has no entry and never written, as the reference does.
+//   - m3-rulings.md Ruling 14: the slider stays usable while a reply streams (the reference: `disabled={isStreaming}`, index.tsx:52).
+//   - Defaults (m3-rulings.md Ruling 16): `defaultValue` is shown while the store has no entry and never written, as the reference does.
 //   - The range is clamped to (min, min + 1] when max <= min: JUCE asserts on an empty range.
 //   - The error line has no AlertCircle icon (icons are Milestone 4's IconSet; the text is the reference's).
 //   - A stored value outside the range, or a pair out of order, is SHOWN as stored in the boxes (as the reference does) while
@@ -67,6 +67,16 @@
 //   value box, range       slider.css:28-29 continuous 64 each, discrete 80 each;      64 / 80 each,
 //                          the separator is 8 x 2 (:39), gap space-xs (:33-34)         6 + 8 + 6 between
 //   thumb                  slider.css:11 20 x 20, radius-s                              20
+//
+// BOUND MODE (M7, ValueBindings.h). When the host describes the control's `$variable` the slider follows the host's value:
+//   - the range, interval, skew and value text come from the host (`BoundValue`); min/max/step/variant in the program are ignored,
+//     it is a single-thumb continuous slider, and its value is a plain number (the parameter's), not a one-element list;
+//   - a mouse drag is begin / move... / end on the connection, nothing is written to the store by the slider; a key, the wheel,
+//     a typed value or a pick is one `complete`. JUCE wraps a key step and a wheel turn in onDragStart / onDragEnd too, so the
+//     slider is a GestureSlider that says which of those it is in, to keep them out of begin / end;
+//   - the host's `onChanged` shows a value with no notification (nothing goes back), and is ignored while a drag is in progress;
+//   - the store gets the new value from the host (a later task's bridge), so a pass shows it through `applyIncoming` as usual.
+// Unbound sliders (no bindings, or a name the host does not describe) are exactly as above.
 //
 // COLOURS are Milestone 5: the default LookAndFeel's slider and label colours.
 //
@@ -95,7 +105,6 @@ namespace openui::render
                       sliderBoxRange = 64, sliderBoxRangeDiscrete = 80, sliderBoxGap = 6, sliderSeparator = 8,
                       sliderLabelInset = 4, sliderDotSize = 4, sliderErrorLine = 18, sliderErrorGap = 6;
 
-        const juce::Colour sliderErrorColour (0xffd64545);   // Milestone 5 replaces this with the theme's danger colour
 
         /** `String (v)` without a trailing ".0": 30 shows "30", 0.25 shows "0.25". */
         juce::String sliderText (double v)
@@ -161,10 +170,39 @@ namespace openui::render
 
         bool sliderSame (double a, double b)  { return std::abs (a - b) <= 1.0e-9 * (1.0 + std::abs (a)); }
 
+        /** A juce::Slider that knows when a key step or a wheel turn is running: JUCE sends those through onDragStart and
+            onDragEnd as well (ScopedDragNotification), which a bound control must not read as a mouse drag. */
+        struct GestureSlider final : juce::Slider
+        {
+            bool inKeyOrWheel = false;
+
+            bool keyPressed (const juce::KeyPress& key) override
+            {
+                const juce::ScopedValueSetter<bool> flag (inKeyOrWheel, true);
+                return juce::Slider::keyPressed (key);
+            }
+
+            void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+            {
+                const juce::ScopedValueSetter<bool> flag (inKeyOrWheel, true);
+                juce::Slider::mouseWheelMove (e, w);
+            }
+        };
+
         //======================================================================
         class SliderComponent final : public FieldBase
         {
         public:
+            ~SliderComponent() override
+            {
+                // First: a slider destroyed mid-drag sends onDragEnd from its own destructor on some standard libraries
+                // (libstdc++, MSVC), after this class's members are gone. Nothing may be left to call.
+                slider.onDragStart = nullptr;
+                slider.onDragEnd = nullptr;
+                slider.onValueChange = nullptr;
+                connectionDropping();
+            }
+
             SliderComponent() : FieldBase ("slider")
             {
                 slider.setWantsKeyboardFocus (true);   // arrow keys move it (design 6.14); JUCE's default is off
@@ -172,9 +210,47 @@ namespace openui::render
                 slider.setRange (minValue, maxValue, interval);   // JUCE's own default is 0 to 10
                 slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
                 slider.setPopupDisplayEnabled (true, false, nullptr);   // the value pop-up, while dragging
-                slider.onDragStart = [this] { dragging = true; };
-                slider.onDragEnd = [this] { dragging = false; commit(); };
-                slider.onValueChange = [this] { typedOver.reset(); showControls(); if (! dragging) commit(); };
+                slider.onDragStart = [this]
+                {
+                    if (isBound() && slider.inKeyOrWheel)
+                        return;   // one complete from onValueChange, not a drag
+
+                    dragging = true;
+
+                    if (isBound() && link() != nullptr)
+                    {
+                        dragBound = true;
+                        link()->begin();
+                    }
+                };
+                slider.onDragEnd = [this]
+                {
+                    if (isBound() && slider.inKeyOrWheel)
+                        return;
+
+                    dragging = false;
+
+                    if (dragBound)
+                    {
+                        dragBound = false;
+                        synced = currentValues();   // what the host was told; the store follows the host
+                        link()->end();
+                    }
+                    else
+                    {
+                        commit();
+                    }
+                };
+                slider.onValueChange = [this]
+                {
+                    typedOver.reset();
+                    showControls();
+
+                    if (dragBound && link() != nullptr)
+                        link()->move (currentValues().front());
+                    else if (! dragging)
+                        commit();
+                };
                 addAndMakeVisible (slider);
 
                 title.setFont (choiceFont (16.0f));
@@ -204,7 +280,7 @@ namespace openui::render
                 error.setComponentID ("error");
                 error.setFont (choiceFont (14.0f));
                 error.setJustificationType (juce::Justification::topRight);
-                error.setColour (juce::Label::textColourId, sliderErrorColour);
+                retintError();
                 error.setInterceptsMouseClicks (false, false);
                 addChildComponent (error);
 
@@ -280,6 +356,28 @@ namespace openui::render
             }
 
         protected:
+            bool acceptsBinding() const override  { return true; }
+
+            void connectionDropping() override
+            {
+                if (dragBound && link() != nullptr)
+                    link()->end();   // a drag open on a connection that is going away is closed on it
+
+                dragBound = false;
+            }
+
+            void hostChanged (const juce::var& v) override
+            {
+                if (! isBound() || dragging || ! (v.isDouble() || v.isInt() || v.isInt64()))
+                    return;   // a person's drag wins
+
+                typedOver.reset();
+                setThumbs ({ (double) v });   // dontSendNotification: nothing goes back to the host
+                synced = currentValues();
+                primed = true;
+                showControls();
+            }
+
             void applyProps (const juce::var& props) override
             {
                 const auto number = [&] (const char* key, double fallback)
@@ -288,11 +386,13 @@ namespace openui::render
                     return v.isDouble() || v.isInt() || v.isInt64() ? (double) v : fallback;
                 };
 
-                const auto newMin = number ("min", 0.0);                                          // SliderBlock.tsx:65
-                const auto newMax = std::max (number ("max", 100.0), newMin + 1.0);                // :66; see the header
-                const auto newDiscrete = props["variant"].toString() == "discrete";               // index.tsx:41
+                const auto nowBound = isBound() && boundValue().range.end > boundValue().range.start;
                 const auto step = number ("step", 1.0);
-                const auto newInterval = newDiscrete ? (step > 0.0 ? step : 1.0) : std::max (1.0, step);   // :123
+                const auto newDiscrete = ! nowBound && props["variant"].toString() == "discrete";   // index.tsx:41
+                const auto newMin = nowBound ? boundValue().range.start : number ("min", 0.0);      // SliderBlock.tsx:65
+                const auto newMax = nowBound ? boundValue().range.end : std::max (number ("max", 100.0), newMin + 1.0);   // :66
+                const auto newInterval = nowBound ? boundValue().range.interval
+                                                  : newDiscrete ? (step > 0.0 ? step : 1.0) : std::max (1.0, step);   // :123
                 const auto newLabel = props["label"].isString() && props["label"].toString().isNotEmpty()
                                           ? props["label"].toString() : lang::toJsString (props["name"]);   // index.tsx:39
                 defaultValue = props["defaultValue"];
@@ -300,26 +400,39 @@ namespace openui::render
                 title.setText (newLabel, juce::dontSendNotification);
 
                 if (! juce::exactlyEqual (newMin, minValue) || ! juce::exactlyEqual (newMax, maxValue)
-                    || ! juce::exactlyEqual (newInterval, interval) || newDiscrete != discrete)
+                    || ! juce::exactlyEqual (newInterval, interval) || newDiscrete != discrete || nowBound != shownBound
+                    || (nowBound && ! juce::exactlyEqual (boundValue().range.skew, shownSkew)))
                 {
                     const auto settled = ! primed || currentValues() == synced;
                     minValue = newMin;
                     maxValue = newMax;
                     interval = newInterval;
                     discrete = newDiscrete;
-                    slider.setRange (minValue, maxValue, interval);
+                    shownBound = nowBound;
+                    shownSkew = nowBound ? boundValue().range.skew : 1.0;
+                    slider.setNormalisableRange (nowBound ? boundValue().range : juce::NormalisableRange<double> (minValue, maxValue, interval));
+                    slider.textFromValueFunction = nowBound && boundValue().toText ? boundValue().toText : std::function<juce::String (double)>();
 
                     if (settled && primed)
                         synced = currentValues();   // a new range may clamp the value: that is not a person's edit
 
-                    minLabel.setText (sliderCompact (minValue), juce::dontSendNotification);
-                    maxLabel.setText (sliderCompact (maxValue), juce::dontSendNotification);
+                    minLabel.setText (edgeText (minValue), juce::dontSendNotification);
+                    maxLabel.setText (edgeText (maxValue), juce::dontSendNotification);
 
                     for (auto* box : { &boxA, &boxB })
                         box->setEditable (! discrete, false, false);
 
                     comboKeys[0] = comboKeys[1] = {};   // the option lists are rebuilt
                     repaint();
+                }
+
+                if (nowBound)
+                {
+                    // Every pass, not only on a range change: a rebind or a new host with the same range brings another toText,
+                    // and the old closure may belong to a host that is about to be deleted.
+                    slider.textFromValueFunction = boundValue().toText ? boundValue().toText : std::function<juce::String (double)>();
+                    minLabel.setText (edgeText (minValue), juce::dontSendNotification);
+                    maxLabel.setText (edgeText (maxValue), juce::dontSendNotification);
                 }
 
                 if (shownStreaming != isStreaming())
@@ -340,13 +453,31 @@ namespace openui::render
 
                 // `field.value ?? defaultValue` (index.tsx:27): the default shows only when nothing is stored. A stored value
                 // of another shape is not a number list, so it shows as [min] (SliderBlock.tsx:74), never as the default.
-                const auto numbers = sliderNumbers (hasStoredValue (incoming) ? incoming : defaultValue, wanted);
+                const auto stored = hasStoredValue (incoming) ? incoming : defaultValue;
+                auto numbers = sliderNumbers (stored, wanted);
+
+                if (isBound())   // the parameter's value is a number, not a list (see BOUND MODE)
+                {
+                    const auto& shown = incoming.isVoid() ? boundValue().defaultValue : incoming;
+                    wanted.clear();
+                    numbers = false;
+
+                    if (shown.isDouble() || shown.isInt() || shown.isInt64())
+                    {
+                        wanted = { (double) shown };
+                        numbers = true;
+                    }
+                    else
+                    {
+                        numbers = sliderNumbers (shown, wanted);
+                    }
+                }
 
                 if (! numbers)
                     wanted = { minValue };
 
-                if (wanted.size() > 2)
-                    wanted.resize (2);
+                if (wanted.size() > (isBound() ? 1u : 2u))
+                    wanted.resize (isBound() ? 1u : 2u);
 
                 const auto wantRange = wanted.size() > 1;
 
@@ -386,6 +517,18 @@ namespace openui::render
             juce::var validationValue() const override  { return currentValues().front(); }
 
         private:
+            /** The text of a value: the host's own for a bound slider, else the number as is. */
+            juce::String valueText (double v) const
+            {
+                return isBound() && boundValue().toText ? boundValue().toText (v) : sliderText (v);
+            }
+
+            /** The text of the track's min and max labels. */
+            juce::String edgeText (double v) const
+            {
+                return isBound() && boundValue().toText ? boundValue().toText (v) : sliderCompact (v);
+            }
+
             std::vector<double> currentValuesOfSlider() const
             {
                 if (range)
@@ -426,6 +569,19 @@ namespace openui::render
             int headerHeight() const  { return showingError() ? sliderHeader + sliderErrorGap + sliderErrorLine : sliderHeader; }
             int headerGap() const     { return showingError() ? sliderHeaderGapError : sliderHeaderGap; }
 
+            /** The error text and the bad boxes' outlines are the theme's danger tokens. The constructor and `update` run before a
+                parent exists (JUCE sends no lookAndFeelChanged then), so both hooks derive them again. */
+            void lookAndFeelChanged() override      { retintError(); }
+            void parentHierarchyChanged() override  { retintError(); }
+
+            void retintError()
+            {
+                const auto& danger = theme::themeOf (*this).danger;
+                error.setColour (juce::Label::textColourId, danger.ink);
+                boxA.setColour (juce::Label::outlineColourId, badBox[0] ? danger.accent : juce::Colours::transparentBlack);
+                boxB.setColour (juce::Label::outlineColourId, badBox[1] ? danger.accent : juce::Colours::transparentBlack);
+            }
+
             /** The value controls follow the values: the boxes or the drop-downs, the error line, the sizes. */
             void showControls()
             {
@@ -445,15 +601,16 @@ namespace openui::render
                         continue;
 
                     if (! box.isBeingEdited())
-                        box.setText (sliderText (values[i]), juce::dontSendNotification);
+                        box.setText (valueText (values[i]), juce::dontSendNotification);
 
                     const auto bad = (i == 0 ? errors.first : errors.second).isNotEmpty() && ! discrete && ! isStreaming();
-                    box.setColour (juce::Label::outlineColourId, bad ? sliderErrorColour : juce::Colours::transparentBlack);
+                    badBox[i] = bad;
 
                     if (discrete)
                         showOptions (i, values);
                 }
 
+                retintError();
                 const auto text = errorText();
                 error.setText (text, juce::dontSendNotification);
                 const auto before = headerHeight();
@@ -531,6 +688,15 @@ namespace openui::render
                     return;
 
                 synced = values;
+
+                if (isBound())
+                {
+                    if (auto* l = link())
+                        l->complete (values.front());   // the store follows the host (see BOUND MODE)
+
+                    return;
+                }
+
                 const auto value = shownValue();
                 validateNow();   // index.tsx:48-50
                 write (value);   // last
@@ -593,8 +759,9 @@ namespace openui::render
                 commit();   // last: the write may lead the host to rebuild the panel
             }
 
-            juce::Slider slider;
+            GestureSlider slider;
             juce::Label title, boxA, boxB, error, minLabel, maxLabel;
+            bool badBox[2] { false, false };
             juce::ComboBox comboA, comboB;
             std::vector<double> synced;
             std::optional<std::vector<double>> typedOver;   // set while the numbers differ from what the thumbs can show
@@ -603,7 +770,9 @@ namespace openui::render
             juce::var defaultValue;
             double minValue = 0.0, maxValue = 100.0, interval = 1.0;
             int shownHeader = sliderHeader;
+            double shownSkew = 1.0;
             bool range = false, discrete = false, dragging = false, primed = false, shownStreaming = false;
+            bool dragBound = false, shownBound = false;   // a drag begun on the connection; the range shown is the host's
         };
     }
 

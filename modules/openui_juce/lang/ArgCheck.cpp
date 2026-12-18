@@ -89,7 +89,7 @@ namespace openui::lang::detail
                 if (prop.bindable && arg.kind == Node::Kind::StateRef)
                     value = new BindingValue (arg.name);   // a binding fits a bindable prop (design 6.2)
                 else if (arg.kind == Node::Kind::Array && isListSchema (prop.schema))
-                    // `component` is created above in this call, so writing to it is safe (Ruling 9).
+                    // `component` is created above in this call, so writing to it is safe (m3-rulings.md Ruling 9).
                     value = listItems (spec, prop, arg, static_cast<ComponentValue&> (*component).slotSourceIndex[prop.name]);
                 else if (auto r = eval (arg, true); ! r.omit)
                 {
@@ -124,7 +124,7 @@ namespace openui::lang::detail
             }
 
             if (! isNull (value))
-                component->setProperty (prop.name, value);
+                component->setProperty (prop.name, fillSchemaDefaults (value, prop.schema, lib.schema()));   // spec 8.2, at every depth
         }
 
         return { component.get() };
@@ -174,7 +174,7 @@ namespace openui::lang::detail
         {
             if (runtime ? fitsSlot (value, param.schema, lib.schema(), componentOnlySlot (param), ended)
                         : propFits (spec, param, value))
-                return value;
+                return fillSchemaDefaults (value, param.schema, lib.schema());
 
             reportArg (runtime ? "runtime-error" : "type-mismatch", spec.name, path);
         }
@@ -227,7 +227,7 @@ namespace openui::lang::detail
             failure = "the result does not match returns";
 
         if (failure.isEmpty())
-            return result;
+            return spec.returns.isObject() ? fillSchemaDefaults (result, spec.returns, lib.schema()) : result;
 
         quiet = ! ended;
         reportArg ("runtime-error", spec.name, {}, failure);
@@ -252,8 +252,8 @@ namespace openui::lang::detail
         juce::Array<juce::var> kept;
 
         for (int i = 0; i < items->size(); ++i)
-            if (itemFits (spec, prop, items->getReference (i), i, true))
-                kept.add (items->getReference (i));
+            if (const auto item = dropMisfitElements (spec, prop, items->getReference (i), i); itemFits (spec, prop, item, i, true))
+                kept.add (item);
 
         value = kept;
         return true;
@@ -273,14 +273,42 @@ namespace openui::lang::detail
             const auto& item = *list.children[i];
             const bool runtime = dependsOnRuntime (item);
 
-            if (auto r = eval (item, true); ! r.omit && ((runtime && ! hasFixedKind (item)) || itemFits (spec, prop, r.value, (int) i, ! runtime)))
+            if (auto r = eval (item, true); ! r.omit)
             {
-                kept.add (tagSourceIndex (r.value, i));
-                sourceIndexes.push_back ((int) i);   // every kept item, components or not (Ruling 9)
+                const auto value = runtime ? r.value : dropMisfitElements (spec, prop, r.value, (int) i);
+
+                if (! ((runtime && ! hasFixedKind (item)) || itemFits (spec, prop, value, (int) i, ! runtime)))
+                    continue;
+
+                kept.add (tagSourceIndex (value, i));
+                sourceIndexes.push_back ((int) i);   // every kept item, components or not (m3-rulings.md Ruling 9)
             }
         }
 
         return kept;
+    }
+
+    juce::var ArgChecker::dropMisfitElements (const CallSpec& spec, const PropSpec& prop, const juce::var& item, int index)
+    {
+        const auto* elements = item.getArray();
+
+        // ponytail: one level of nesting, which is all the standard library has (Carousel); deeper lists stay all-or-nothing
+        if (elements == nullptr || ! componentOnlySlot (prop) || ! isListSchema (prop.schema["items"]))
+            return item;
+
+        juce::Array<juce::var> kept;
+
+        for (int j = 0; j < elements->size(); ++j)
+        {
+            const auto& element = elements->getReference (j);
+
+            if (element.isVoid() || asComponent (element) != nullptr)
+                kept.add (element);
+            else
+                reportArg ("type-mismatch", spec.name, "/" + prop.name + "/" + juce::String (index) + "/" + juce::String (j));
+        }
+
+        return kept.size() == elements->size() ? item : juce::var (kept);
     }
 
     bool ArgChecker::itemFits (const CallSpec& spec, const PropSpec& prop, const juce::var& item, int index, bool checkContents)

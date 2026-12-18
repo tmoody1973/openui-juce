@@ -1,0 +1,3 @@
+root = Stack([aldrin, mona])
+aldrin = ImageText("https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Aldrin_Apollo_11_original.jpg/330px-Aldrin_Apollo_11_original.jpg", "Buzz Aldrin", "Apollo 11", "Lunar module pilot, July 1969")
+mona = ImageText("https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg/330px-Mona_Lisa%2C_by_Leonardo_da_Vinci%2C_from_C2RMF_retouched.jpg", null, "Mona Lisa", "Leonardo da Vinci", false, "vertical", 64)

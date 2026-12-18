@@ -1,0 +1,20 @@
+# C1 sweep-row levels recorded on 2026-12-13 (docs/dsp-spec.md Amendment 11).
+# A sweep row passes when its peak (dBFS after the 4 kHz high-pass) is <= its level here + 1 dB.
+# Source: Task 13 fix round 1, full `ctest -E render_tests` run after the last fix-round-1 change
+# (dsp_measure_C1 output, one decimal). Rows are by design: 20 ms level smoothers, pad pitch and delay-time glides,
+# pads_lofi, the EQ high-shelf p5/p6 sweeps, and the three dsp::Chorus rows.
+# row<TAB>dBFS
+pad1_level	-68.6
+pads_level	-68.6
+synth1_level	-67.8
+synth1_osc1_level	-73.8
+synth1_osc2_level	-70.7
+pad1_pitch	-66.3
+pads_lofi	-39.2
+Delay/fx1_p1	-2.4
+Delay/fx1_p4	-8.8
+EQ/fx1_p5	-68.2
+EQ/fx1_p6	-74.1
+Chorus/fx1_p1	-76.6
+Chorus/fx1_p2	-61.8
+Chorus/fx1_p3	-57.8

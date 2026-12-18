@@ -1,0 +1,496 @@
+#include "../../apps/sixteen/RequestController.h"
+#include "../../apps/sixteen/SixteenProcessor.h"
+#include "../../apps/sixteen/SixteenTools.h"
+
+#include <openui_audio/openui_audio.h>
+#include <SixteenKitData.h>
+
+#include "FormTestHarness.h"
+#include "LoopbackServer.h"
+
+// Task 6: Sixteen's tools, the request controller (replay and live over a 127.0.0.1 loopback server) and the saved panel
+// source. The Panel is driven headless; no window opens. No test reads or sets an environment key: the controller's live
+// config is always set through setTransportConfig, and live replies are saved to a temp folder.
+using namespace openui;
+using sixteen::RequestController;
+using Status = RequestController::Status;
+using Kind = Status::Kind;
+
+namespace
+{
+    juce::var kitManifest()
+    {
+        int size = 0;
+        const auto* json = SixteenKitData::getNamedResource ("manifest_json", size);
+        return juce::JSON::parse (juce::String::fromUTF8 (json, size));
+    }
+
+    juce::String fixture()
+    {
+        return juce::File (SIXTEEN_TEST_FIXTURES_DIR).getChildFile ("pads-synthetic.openui.txt").loadFileAsString();
+    }
+
+    juce::String padsProgram()  { return transport::parseStoredMessage (fixture()).content; }
+
+    lang::ToolResult callTool (lang::ToolProvider& tools, const juce::String& name, const juce::String& argsJson)
+    {
+        lang::ToolResult got;
+        got.ok = false;
+        got.code = "no answer";
+        tools.call (name, juce::JSON::parse (argsJson), [&] (lang::ToolResult r) { got = std::move (r); });
+        return got;
+    }
+
+    std::string sse (const juce::String& event, const juce::String& data)
+    {
+        return ("event: " + event + "\ndata: " + data + "\n\n").toStdString();
+    }
+
+    std::string delta (const juce::String& text)
+    {
+        return sse ("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":"
+                                              + juce::JSON::toString (juce::var (text)) + "}}");
+    }
+
+    std::string stop()  { return sse ("message_stop", "{\"type\":\"message_stop\"}"); }
+
+    /** A Claude stream of `reply`, a few characters per event. */
+    LoopbackServer::Script claudeReply (const juce::String& reply)
+    {
+        LoopbackServer::Script s { { 0, sse ("message_start", "{\"type\":\"message_start\"}") } };
+
+        for (int i = 0; i < reply.length(); i += 24)
+            s.push_back ({ 2, delta (reply.substring (i, i + 24)) });
+
+        s.push_back ({ 2, stop() });
+        return s;
+    }
+
+    transport::TransportConfig configFor (const LoopbackServer& server)
+    {
+        transport::TransportConfig c;
+        c.format = transport::Format::claude;
+        c.endpoint = juce::URL ("http://127.0.0.1:" + juce::String (server.port()) + "/v1/messages");
+        c.model = "test-model";
+        c.key = "test-key";
+        return c;
+    }
+
+    juce::String problems (const std::vector<lang::Diagnostic>& ds)
+    {
+        juce::StringArray out;
+
+        for (const auto& d : ds)
+            out.add (d.code + ": " + d.message);
+
+        return out.joinIntoString ("; ");
+    }
+
+    int countPads (juce::Component& c)
+    {
+        int n = dynamic_cast<audio::Pad*> (&c) != nullptr ? 1 : 0;
+
+        for (auto* child : c.getChildren())
+            n += countPads (*child);
+
+        return n;
+    }
+
+    /** A headless Panel over the standard components, Pad and PadGrid, Sixteen's tools, a processor and a controller. */
+    struct Rig
+    {
+        explicit Rig (RequestController::Recordings rec = [] (const juce::String&) { return std::optional<transport::StoredMessage>(); })
+        {
+            panel.setSize (960, 528);
+            folder.createDirectory();
+            controller = std::make_unique<RequestController> (panel, processor, [] { return juce::String ("SYS"); },
+                                                              [this] (const Status& s) { statuses.push_back (s); }, std::move (rec));
+            controller->setTransportConfig (std::nullopt);   // never the environment's
+            controller->setRecordingsFolder (folder);
+        }
+
+        ~Rig()
+        {
+            controller.reset();
+            folder.deleteRecursively();
+        }
+
+        bool waitForEnd (int ms = 10000)
+        {
+            const auto ended = formtest::fmWaitFor ([this] { return ! statuses.empty() && statuses.back().kind != Kind::streaming; }, ms);
+            formtest::fmPump();
+            panel.flushForTesting();
+            return ended;
+        }
+
+        int pads()  { panel.flushForTesting(); return countPads (panel); }
+        juce::String program()  { return panel.runtime().programText(); }
+        juce::Array<juce::File> saved() const  { return folder.findChildFiles (juce::File::findFiles, false, "*.openui.txt"); }
+
+        // Destroyed in reverse: the controller first, then the Panel, then what it reads.
+        juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                .getChildFile ("sixteen-request-tests-" + juce::String::toHexString (juce::Random().nextInt64()));
+        SixteenProcessor processor;
+        audio::PadServices services = makeServices();
+        render::ComponentRegistry registry = makeRegistry();
+        sixteen::SixteenTools tools { [] (int, int) { return true; }, kitManifest() };
+        render::Panel panel { registry, {}, tools };
+        std::vector<Status> statuses;
+        std::unique_ptr<RequestController> controller;
+
+    private:
+        audio::PadServices makeServices()
+        {
+            audio::PadServices s;
+            s.onPadsShown = [this] (int n) { if (controller != nullptr) controller->setPadsShown (n); };
+            return s;
+        }
+
+        render::ComponentRegistry makeRegistry()
+        {
+            render::ComponentRegistry r;
+            render::registerStandardComponents (r);
+            audio::registerPadComponents (r, services);
+            return r;
+        }
+    };
+
+    RequestController::Recordings theFixture()
+    {
+        return [] (const juce::String& request) { return sixteen::findRecordingIn ({ fixture() }, request); };
+    }
+}
+
+class RequestTests final : public juce::UnitTest
+{
+public:
+    RequestTests() : juce::UnitTest ("Sixteen requests", "sixteen") {}
+
+    void runTest() override
+    {
+        tools();
+        replay();
+        live();
+        savedState();
+    }
+
+private:
+    void tools()
+    {
+        beginTest ("trigger_pad posts on and off");
+        {
+            std::vector<std::pair<int, int>> posted;
+            sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad"));
+
+            const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
+            expect (hit.ok, hit.message);
+            expect (posted == std::vector<std::pair<int, int>> { { 38, 90 }, { 38, 0 } }, "note-on 38 at 90, then its note-off");
+            expect ((int) hit.data["pad"] == 3 && (int) hit.data["velocity"] == 90, "answers { pad, velocity }");
+
+            posted.clear();
+            const auto plain = callTool (t, "trigger_pad", "{\"pad\": 16}");
+            expect (plain.ok && posted == std::vector<std::pair<int, int>> { { 51, 100 }, { 51, 0 } }, "velocity defaults to 100");
+
+            posted.clear();
+
+            for (const auto* bad : { "{\"pad\": 0}", "{\"pad\": 3, \"velocity\": 200}", "{}", "{\"pad\": 2.5}", "{\"pad\": \"3\"}",
+                                     "{\"pad\": 3, \"velocity\": 0}", "{\"pad\": 3, \"gate\": 1}" })
+            {
+                const auto r = callTool (t, "trigger_pad", bad);
+                expect (! r.ok && r.code == "tool-error" && r.message.isNotEmpty(), juce::String ("tool-error for ") + bad);
+            }
+
+            expect (posted.empty(), "bad input posts nothing");
+
+            sixteen::SixteenTools full ([] (int, int) { return false; }, kitManifest());
+            const auto refused = callTool (full, "trigger_pad", "{\"pad\": 1}");
+            expect (! refused.ok && refused.code == "tool-error", "a full note inbox is a tool error");
+        }
+
+        beginTest ("list_samples lists the kit");
+        {
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest());
+            const auto r = callTool (t, "list_samples", "{}");
+            expect (r.ok, r.message);
+            const auto* list = r.data.getArray();
+            expect (list != nullptr && list->size() == 19, "19 entries");
+
+            if (list != nullptr && list->size() == 19)
+            {
+                const auto& first = list->getReference (0);
+                expectEquals (first["name"].toString(), juce::String ("kick_deep"));
+                expectEquals ((double) first["seconds"], 0.65);
+                expect (first["tempo"].isVoid() && first["key"].isVoid(), "no tempo or key: null");
+                expectEquals (first.getDynamicObject()->getProperties().size(), 4, "name, seconds, tempo, key only");
+                expectEquals ((int) list->getReference (16)["tempo"], 120, "the first loop has its tempo");
+                expectEquals (list->getReference (9)["key"].toString(), juce::String ("G2"), "tom_low has its key");
+            }
+
+            const auto extra = callTool (t, "list_samples", "{\"all\": true}");
+            expect (! extra.ok && extra.code == "tool-error", "list_samples takes no arguments");
+        }
+    }
+
+    void replay()
+    {
+        beginTest ("replay builds sixteen pads");
+        {
+            Rig r (theFixture());
+            r.controller->setMode (RequestController::Mode::replay);
+            r.controller->build ("  give me SIXTEEN pads with a drum kit ");
+            expect (r.waitForEnd(), "the replay ended");
+            expect (! r.statuses.empty() && r.statuses.front().kind == Kind::streaming && r.statuses.front().message == "Streaming",
+                    "starts as Streaming");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done && r.statuses.back().message == "Done", "ends Done");
+
+            bool counted = false;
+
+            for (const auto& s : r.statuses)
+                counted = counted || (s.kind == Kind::streaming && s.message == "Streaming, " + juce::String (s.padsShown) + " of 16 pads" && s.padsShown > 0);
+
+            expect (counted, "the strip counts pads while they stream in");
+            expectEquals (r.pads(), 16);
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (r.processor.panelSource().contains ("p16 = Pad(16)"), "the replayed panel is the saved panel");
+            expect (r.saved().isEmpty(), "a replay writes no recording");
+        }
+
+        // The real reply in recordings/, through the lookup the app uses (embedded by apps/sixteen/CMakeLists.txt).
+        beginTest ("the committed recording replays");
+        {
+            const juce::String request ("Give me sixteen pads with a drum kit");
+            const auto recording = sixteen::findRecording (request);
+            expect (recording.has_value(), "recordings/01-sixteen-pads.openui.txt is embedded and found");
+
+            if (recording.has_value())
+            {
+                const auto& context = recording->context;
+                const auto liveMs = (double) context["totalMs"] - (double) context["firstTextMs"];
+                const auto liveRate = recording->content.length() * 1000.0 / liveMs;   // 314 parsed chars (315 in the file)
+                expect (std::abs (RequestController::replayCharsPerSecond - liveRate) <= liveRate * 0.01,
+                        "replay paces within 1% of the rate the live reply streamed: " + juce::String (liveRate, 1)
+                            + " chars/s live, " + juce::String (RequestController::replayCharsPerSecond, 1) + " in replay");
+            }
+
+            LoopbackServer network (claudeReply (padsProgram()));   // Live is available, so replay must not use it
+            Rig r (sixteen::findRecording);
+            r.controller->setTransportConfig (configFor (network));
+            r.controller->setMode (RequestController::Mode::replay);
+            r.controller->build (request);
+            expect (r.waitForEnd(), "the replay ended");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done && r.statuses.back().message == "Done",
+                    "Done: " + (r.statuses.empty() ? juce::String() : r.statuses.back().message));
+            expectEquals (r.pads(), 16);
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (network.lastRequest().empty(), "no network: nothing connected to the transport");
+            expect (r.saved().isEmpty(), "a replay writes no recording");
+        }
+
+        beginTest ("no recording for this request");
+        {
+            Rig r (theFixture());
+            r.controller->setMode (RequestController::Mode::replay);
+            r.controller->restore (fixture());
+            r.waitForEnd (100);
+            const auto before = r.program();
+            r.statuses.clear();
+            r.controller->build ("hello");
+            formtest::fmPump (100);
+            expect (r.statuses.size() == 1 && r.statuses[0].kind == Kind::error && r.statuses[0].message == "No recording for this request.",
+                    "one error status with the exact text");
+            expectEquals (r.program(), before, "the panel is unchanged");
+            expectEquals (r.pads(), 16);
+        }
+
+        beginTest ("restore shows a saved panel");
+        {
+            Rig r;
+            r.controller->restore (fixture());
+            formtest::fmPump();
+            expectEquals (r.pads(), 16);
+            expect (r.statuses.size() == 1 && r.statuses[0].kind == Kind::restored && r.statuses[0].message == "Restored", "Restored");
+        }
+    }
+
+    void live()
+    {
+        beginTest ("empty request sends nothing and says why");
+        {
+            LoopbackServer server (claudeReply (padsProgram()));
+            Rig r;
+            r.controller->setTransportConfig (configFor (server));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("  ");
+            r.controller->build ("");
+            formtest::fmPump (300);
+            expect (r.statuses.size() == 2, "one status per empty build");
+            expect (r.statuses[0].kind == Kind::idle && r.statuses[0].message == "Type a request first, or use the suggestion.", "the strip says why");
+            expect (r.statuses[1].kind == Kind::idle && r.statuses[1].message == r.statuses[0].message, "the same for an empty string");
+            expect (server.lastRequest().empty(), "the server saw no request");
+        }
+
+        beginTest ("live without a key says why");
+        {
+            Rig r;
+            expect (! r.controller->liveAvailable());
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("pads");
+            expect (r.statuses.size() == 1 && r.statuses[0].kind == Kind::error
+                        && r.statuses[0].message == "No key set. Set SIXTEEN_API_KEY and restart Sixteen.", "the plain reason");
+        }
+
+        beginTest ("live builds through the stream client");
+        {
+            LoopbackServer server (claudeReply (padsProgram()));
+            Rig r;
+            r.controller->setTransportConfig (configFor (server));
+            expect (r.controller->liveAvailable());
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("Give me sixteen pads with a drum kit");
+            expect (r.waitForEnd(), "the reply ended");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done, "Done: " + (r.statuses.empty() ? juce::String() : r.statuses.back().message));
+            expectEquals (r.pads(), 16);
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (juce::String (server.lastRequest()).contains ("Give me sixteen pads with a drum kit"), "the request was sent");
+            expect (juce::String (server.lastRequest()).contains ("SYS"), "with the system prompt");
+
+            const auto files = r.saved();
+            expectEquals (files.size(), 1, "one recording saved");
+
+            if (files.size() == 1)
+            {
+                const auto text = files[0].loadFileAsString();
+                expectEquals (r.processor.panelSource(), text, "the panel source is the saved recording");
+                expect (! text.contains ("test-key"), "the key is never saved");
+                const auto stored = transport::parseStoredMessage (text);
+                expect (stored.ended, "it has its end line");
+                expectEquals (stored.content, padsProgram());
+                expectEquals (stored.library, juce::String ("sixteen@0.7.0"));
+                const auto& context = stored.context;
+                expectEquals (context["request"].toString(), juce::String ("Give me sixteen pads with a drum kit"));
+                expectEquals (context["model"].toString(), juce::String ("test-model"));
+                expect (context["firstTextMs"].isInt() && context["totalMs"].isInt() && (int) context["totalMs"] >= (int) context["firstTextMs"],
+                        "first-text and total times in ms");
+                expectEquals (context.getDynamicObject() != nullptr ? context.getDynamicObject()->getProperties().size() : 0, 4,
+                              "request, model, firstTextMs, totalMs and nothing else");
+            }
+        }
+
+        beginTest ("a reply that cannot be saved says so");
+        {
+            LoopbackServer server (claudeReply (padsProgram()));
+            Rig r;
+            const auto blocker = r.folder.getChildFile ("not-a-folder");
+            expect (blocker.replaceWithText ("x"), "a regular file to block the folder");
+            r.controller->setRecordingsFolder (blocker.getChildFile ("recordings"));   // under a file: cannot be created
+            r.controller->setTransportConfig (configFor (server));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("Give me sixteen pads with a drum kit");
+            expect (r.waitForEnd(), "the reply ended");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done, "still done");
+            expectEquals (r.statuses.empty() ? juce::String() : r.statuses.back().message,
+                          juce::String ("Done. The reply was not saved: could not create the recordings folder"));
+            expectEquals (r.pads(), 16, "the panel itself is fine");
+            expect (transport::parseStoredMessage (r.processor.panelSource()).content == padsProgram(), "the panel source is still kept");
+        }
+
+        beginTest ("a new request cancels the old one");
+        {
+            // The first reply sends its start, then holds the connection and sends more much later.
+            LoopbackServer slow ({ { 0, delta ("root = Stack([t, u])\nt = Text(\"first\")\n") }, { 1500, delta ("u = Text(\"late\")\n") },
+                                   { 0, stop() } });
+            LoopbackServer quick (claudeReply (padsProgram()));
+            Rig r;
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->setTransportConfig (configFor (slow));
+            r.controller->build ("one");
+            expect (formtest::fmWaitFor ([&] { return r.program().contains ("first"); }), "the first reply started");
+            r.controller->setTransportConfig (configFor (quick));
+            r.controller->build ("two");
+            expect (r.waitForEnd(), "the second reply ended");
+            formtest::fmPump (2000);   // past the moment the first server sends its late text
+            r.panel.flushForTesting();
+            expect (! r.program().contains ("first") && ! r.program().contains ("late"), "only the second program: " + r.program());
+            expectEquals (r.pads(), 16);
+            int done = 0;
+
+            for (const auto& s : r.statuses)
+            {
+                done += s.kind == Kind::done ? 1 : 0;
+                expect (s.kind != Kind::error, "no error: " + s.message);
+            }
+
+            expectEquals (done, 1, "one Done, for the second");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done, "Done is the last status");
+        }
+
+        beginTest ("fenced reply renders");
+        {
+            LoopbackServer server (claudeReply ("Here is a drum kit, one pad per sound.\n\n```openui\n" + padsProgram()
+                                                + "\n```\n\nHit any pad to hear it.\n"));
+            Rig r;
+            r.controller->setTransportConfig (configFor (server));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("Give me sixteen pads with a drum kit");
+            expect (r.waitForEnd(), "the reply ended");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::done, "Done");
+            expectEquals (r.pads(), 16);
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+        }
+
+        beginTest ("controller destroyed mid-stream");
+        {
+            LoopbackServer server ({ { 0, delta ("root = PadGrid([p1, p2])\np1 = Pad(1)\n") }, { 300, delta ("p2 = Pad(2)\n") }, { 0, stop() } });
+            Rig r;
+            r.controller->setTransportConfig (configFor (server));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("pads");
+            expect (formtest::fmWaitFor ([&] { return r.program().contains ("p1"); }), "the first text arrived");
+            const auto seen = r.statuses.size();
+            r.controller.reset();
+            formtest::fmPump (500);
+            r.panel.flushForTesting();
+            expectEquals ((int) r.statuses.size(), (int) seen, "no callback after the controller is gone");
+            expect (! r.program().contains ("p2 = Pad"), "no text after the controller is gone: " + r.program());
+        }
+    }
+
+    void savedState()
+    {
+        beginTest ("panel source survives save and restore");
+        {
+            const auto source = fixture();
+            SixteenProcessor saved;
+            saved.setPanelSource (source);
+            juce::MemoryBlock state;
+            saved.getStateInformation (state);
+
+            SixteenProcessor reopened;
+            reopened.setStateInformation (state.getData(), (int) state.getSize());
+            expectEquals (reopened.panelSource(), source);
+
+            const auto tree = juce::ValueTree::readFromData (state.getData(), state.getSize());
+            expectEquals (tree.getChildWithName (dspcore::savedstate::panel)["source"].toString(), source, "the Panel node's source");
+
+            SixteenProcessor blank;
+            juce::MemoryBlock blankState;
+            blank.getStateInformation (blankState);
+            reopened.setStateInformation (blankState.getData(), (int) blankState.getSize());
+            expect (reopened.panelSource().isEmpty(), "a state without a panel restores none");
+
+            juce::MemoryBlock noPanel;
+            {
+                auto older = juce::ValueTree::readFromData (state.getData(), state.getSize());
+                older.removeChild (older.getChildWithName (dspcore::savedstate::panel), nullptr);
+                juce::MemoryOutputStream out (noPanel, false);
+                older.writeToStream (out);
+            }
+            reopened.setPanelSource (source);
+            reopened.setStateInformation (noPanel.getData(), (int) noPanel.getSize());
+            expect (reopened.panelSource().isEmpty(), "a state with no Panel node restores none");
+        }
+    }
+};
+
+static RequestTests requestTests;

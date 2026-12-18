@@ -60,3 +60,18 @@ Items found during Milestone 3 (December 12, 2026) and deliberately left for a l
 - Carry to M5: accessible title ignores a numeric label (Reconciler.cpp:200-210).
 - Carry to M9: README must name the divergence that fields stay enabled while streaming (Rulings 14, 24).
 - Owner decision: stale formState after a field moves (matches the reference today).
+
+## Added by the Milestone 4 final fix wave
+
+- Ledger 70 (Schema.cpp fillSchemaDefaults): a default reached only through a `$ref` is not filled (an older limitation), and a third-party library whose anyOf discriminator has a default could match an earlier anyOf branch once repaired. Neither affects the standard library today.
+
+## Added at the end of Milestone 4
+
+- Carry to M5 (theming): move the pieces later .cpp files share across the unity build (TextRun, TextBlock, textProp, TblPagerButton, MdCloseButton, dcPlace, buttonOutlineWash, the cd* colours) into one internal header, e.g. components/Shared.h, so each file stands alone in an IDE (m4-rulings.md Ruling 34).
+- Carry to M5: the review Minors left open — slotValuesInProps vs seesSlotValues naming, one address helper for the Reconciler keepPositions branch, one setSlotChildren helper (6 copies), one "write after the pass" helper (timer / callAsync / settleCarries), duplicated colour constants and error reds, a flat registration chain, ListItem clickable while streaming but Button disabled. Carousel shows one full-width slide (m4-rulings.md Ruling 26).
+- Carry to M5 or M8 (unverified): on macOS, GIFs are decoded by CoreImage (JUCE_USE_COREIMAGE_LOADER default 1), not juce_GIFLoader, so the JUCE-matching size check in ImageLoader.cpp (iszGif) protects Windows and Linux only. A spec-reading walk could disagree with the JUCE walk on an empty graphic control extension. Options: require both walks to agree, or read the frame-0 size through ImageIO before decoding on macOS.
+- Carry to M8 (CI): wall-clock tests fail under sanitizer slowdown (Table tenThousandRows: 1251 ms vs 500 ms; Hardening review 5) and calloutReparseLeavesCountdownAlone depends on 250/300 ms pumps. Thresholds unchanged; CI needs a plan for timing tests.
+- Carry to M8 (CI): UBSan reports in JUCE's vendored libjpeg encoder (jpglib/jchuff.c, jfdctint.c) are reached only by test JPEG helpers. Suppress the vendored sources in the CI sanitizer config; do not change the tests.
+- Carry to M8: images do not load on Linux unless JUCE is built with curl (gallery, sixteen and tests set JUCE_USE_CURL=0).
+- Fix when touched: FieldBase.h:76 cites "m3-rulings.md Ruling 29" for the NaN display rule, but M3 Ruling 29 is the reconcile use-after-free. Drop the number.
+- Owner: JUCE's README asks AI tools to say a commercial JUCE licence may be required. The project chose AGPLv3 (CLAUDE.md section 3); CLAUDE.md section 8 question 3 (read JUCE's LICENSE.md in full) is still open.

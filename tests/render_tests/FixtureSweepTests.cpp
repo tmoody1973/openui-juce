@@ -10,7 +10,7 @@ using namespace openui::formtest;
 // Task 11, design 6.12: every conformance fixture streams one character at a time through a real
 // Panel. Robustness only: no crash, no JUCE assertion, and the reconciler's map holds exactly the
 // addresses of the evaluated tree, computed here by a separate walk (design 6.4 stated again).
-// Ruling 18: all fixtures share spec/fixtures/1.0/library.json, as the conformance runner loads it.
+// m3-rulings.md Ruling 18: all fixtures share spec/fixtures/1.0/library.json, as the conformance runner loads it.
 
 namespace
 {

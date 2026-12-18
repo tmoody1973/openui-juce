@@ -103,9 +103,14 @@ namespace openui::lang
             {
                 const auto properties = schema.getProperty ("properties", juce::var());
 
+                // Spec 8.2 missing-required, null-required, type-mismatch: a property whose schema has a default
+                // is repaired by fillSchemaDefaults when absent, null or misfit, so it never stops the object fitting.
+                const auto hasDefault = [&properties] (const juce::String& name)
+                    { return properties.getProperty (name, juce::var()).hasProperty ("default"); };
+
                 if (const auto* required = schema.getProperty ("required", juce::var()).getArray())
                     for (const auto& name : *required)
-                        if (! object->hasProperty (juce::Identifier (name.toString())))
+                        if (! object->hasProperty (juce::Identifier (name.toString())) && ! hasDefault (name.toString()))
                             return false;
 
                 if (const auto* propSchemas = properties.getDynamicObject())
@@ -113,7 +118,7 @@ namespace openui::lang
                         if (object->hasProperty (entry.name))
                         {
                             juce::StringArray fresh;
-                            if (! fitsAt (object->getProperty (entry.name), entry.value, ctx, fresh))
+                            if (! fitsAt (object->getProperty (entry.name), entry.value, ctx, fresh) && ! hasDefault (entry.name.toString()))
                                 return false;
                         }
             }
@@ -159,6 +164,125 @@ namespace openui::lang
             return fitsChildren (value, schema, ctx);
         }
 
+        /** `value` with schema defaults applied at every depth (spec 8.2): a property with a default that is
+            absent (when required), null (when required) or misfit takes the default. Built as a new value
+            only where something changed (`changed` is set); an untouched subtree is returned as the same
+            object. The argument is never written to. Components, actions and bindings, and anything
+            outside the walked schema, come back as they are. */
+        juce::var fillAt (const juce::var& value, const juce::var& schema, const SchemaContext& ctx, juce::StringArray& refs, bool& changed)
+        {
+            if (! schema.isObject() || asComponent (value) != nullptr || asAction (value) != nullptr || asBinding (value) != nullptr)
+                return value;
+
+            if (const auto name = refName (schema); name.isNotEmpty())
+            {
+                const auto target = ctx.defs.getProperty (name, juce::var());
+
+                if (ctx.components.contains (name) || isActionName (name, ctx) || refs.contains (name) || ! target.isObject())
+                    return value;
+
+                refs.add (name);
+                auto filled = fillAt (value, target, ctx, refs, changed);
+                refs.remove (refs.size() - 1);
+                return filled;
+            }
+
+            if (const auto* branches = schema.getProperty ("anyOf", juce::var()).getArray())
+                for (const auto& branch : *branches)
+                {
+                    auto copy = refs;
+
+                    if (fitsAt (value, branch, ctx, copy))
+                    {
+                        copy = refs;
+                        return fillAt (value, branch, ctx, copy, changed);
+                    }
+                }
+
+            if (const auto* list = value.getArray())
+            {
+                const auto items = schema.getProperty ("items", juce::var());
+
+                if (! items.isObject())
+                    return value;
+
+                juce::Array<juce::var> filled;
+                bool any = false;
+
+                for (const auto& item : *list)
+                {
+                    juce::StringArray fresh;
+                    filled.add (fillAt (item, items, ctx, fresh, any));
+                }
+
+                if (! any)
+                    return value;
+
+                changed = true;
+                return filled;
+            }
+
+            if (const auto* object = value.getDynamicObject())
+            {
+                const auto properties = schema.getProperty ("properties", juce::var());
+                const auto* propSchemas = properties.getDynamicObject();
+
+                if (propSchemas == nullptr)
+                    return value;
+
+                const auto* required = schema.getProperty ("required", juce::var()).getArray();
+                const auto isRequired = [required] (const juce::Identifier& id)
+                    { return required != nullptr && required->contains (id.toString()); };
+
+                juce::NamedValueSet result;
+                bool any = false;
+
+                for (const auto& entry : object->getProperties())
+                {
+                    const auto propSchema = propSchemas->getProperty (entry.name);
+                    juce::StringArray fresh;
+                    const bool repair = propSchema.hasProperty ("default")
+                                     && ((isNull (entry.value) && isRequired (entry.name)) || ! fitsAt (entry.value, propSchema, ctx, fresh));
+
+                    if (repair)
+                    {
+                        result.set (entry.name, propSchema["default"]);
+                        any = true;
+                    }
+                    else
+                    {
+                        fresh.clear();
+                        result.set (entry.name, fillAt (entry.value, propSchema, ctx, fresh, any));
+                    }
+                }
+
+                if (required != nullptr)
+                    for (const auto& name : *required)
+                    {
+                        const juce::Identifier id (name.toString());
+
+                        if (! object->hasProperty (id) && propSchemas->getProperty (id).hasProperty ("default"))
+                        {
+                            result.set (id, propSchemas->getProperty (id)["default"]);
+                            any = true;
+                        }
+                    }
+
+                if (! any)
+                    return value;
+
+                changed = true;
+                juce::DynamicObject::Ptr filled (new juce::DynamicObject());
+
+                for (const auto& entry : result)
+                    filled->setProperty (entry.name, entry.value);
+
+                return juce::var (filled.get());
+            }
+
+            return value;
+        }
+
         bool isComponentRef (const juce::var& schema, const SchemaContext& ctx)
         {
             const auto name = refName (schema);
@@ -166,13 +290,17 @@ namespace openui::lang
         }
     }
 
-    SchemaContext SchemaContext::fromSchema (const juce::var& librarySchema)
+    SchemaContext SchemaContext::fromSchema (const juce::var& librarySchema, const juce::StringArray& extraComponents)
     {
         SchemaContext ctx { librarySchema.getProperty ("$defs", juce::var()), {}, {} };
 
         if (const auto* props = librarySchema.getProperty ("properties", juce::var()).getDynamicObject())
             for (const auto& entry : props->getProperties())
                 ctx.components.add (entry.name.toString());
+
+        // A standard component that nobody registered is still a component to a slot that lists it (spec 8.4).
+        for (const auto& name : extraComponents)
+            ctx.components.addIfNotAlreadyThere (name);
 
         if (const auto* actions = librarySchema.getProperty ("actions", juce::var()).getDynamicObject())
             for (const auto& entry : actions->getProperties())
@@ -185,6 +313,13 @@ namespace openui::lang
     {
         juce::StringArray refs;
         return fitsAt (value, schema, ctx, refs);
+    }
+
+    juce::var fillSchemaDefaults (const juce::var& value, const juce::var& schema, const SchemaContext& ctx)
+    {
+        juce::StringArray refs;
+        bool changed = false;
+        return fillAt (value, schema, ctx, refs, changed);
     }
 
     bool isComponentOnlySlot (const juce::var& schema, const SchemaContext& ctx)

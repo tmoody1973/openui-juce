@@ -50,7 +50,7 @@ namespace openui::lang
     {
         if (auto* obj = defaults.getDynamicObject())
             for (const auto& p : obj->getProperties())
-                if (touched.count (p.name.toString()) == 0)
+                if (touched.count (p.name.toString()) == 0 && hostOwned.count (p.name.toString()) == 0)
                     write (p.name.toString(), p.value);
     }
 
@@ -80,10 +80,13 @@ namespace openui::lang
         return true;
     }
 
-    void Store::reset (const juce::String& name, const juce::var& declaredDefault)
+    bool Store::reset (const juce::String& name, const juce::var& declaredDefault)
     {
         touched.erase (name);
+        const auto* old = vars.getVarPointer (juce::Identifier (name));
+        const bool changed = old == nullptr || ! storeSameValue (*old, declaredDefault);
         write (name, declaredDefault);
+        return changed;
     }
 
     juce::var Store::values() const

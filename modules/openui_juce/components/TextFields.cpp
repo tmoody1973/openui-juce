@@ -79,8 +79,32 @@ namespace openui::render
         //======================================================================
         /** A TextEditor that tells a real focus change from the focus loss and regain of a move
             between parents (the reconciler gives focus back at once, before the posted blur runs). */
-        struct FieldEditor final : juce::TextEditor
+        struct FieldEditor final : juce::TextEditor, public InkProbe
         {
+            /** The placeholder is the look's text colour at half alpha. `applyProps` runs before the editor has a parent and
+                JUCE sends no lookAndFeelChanged for that, so it is re-derived from both hooks (the string is the same, the
+                colour is not stored by TextEditor, so `setTextToShowWhenEmpty` is called again). */
+            void setPlaceholder (const juce::String& text)
+            {
+                placeholder = text;
+                applyPlaceholder();
+            }
+
+            void lookAndFeelChanged() override      { juce::TextEditor::lookAndFeelChanged(); applyPlaceholder(); }
+            void parentHierarchyChanged() override  { juce::TextEditor::parentHierarchyChanged(); applyPlaceholder(); }
+
+            std::optional<juce::Colour> paintedInk() const override
+            {
+                if (placeholder.isEmpty() || getTotalNumChars() > 0)
+                    return std::nullopt;
+
+                return placeholderInk;   // what was handed to TextEditor, so a stale colour is seen as stale
+            }
+
+            bool isSecondary() const override  { return true; }   // the reference fades a placeholder on purpose
+
+            const juce::String& placeholderText() const  { return placeholder; }
+
             void focusGained (FocusChangeType cause) override
             {
                 juce::TextEditor::focusGained (cause);
@@ -100,6 +124,16 @@ namespace openui::render
 
             std::function<void()> onRealFocus;
             bool blurPending = false;
+
+        private:
+            void applyPlaceholder()
+            {
+                placeholderInk = theme::hintInkOf (*this);
+                setTextToShowWhenEmpty (placeholder, placeholderInk);
+            }
+
+            juce::String placeholder;
+            juce::Colour placeholderInk;
         };
 
         /** `Input` (multiLine false) and `TextArea` (true). */
@@ -117,8 +151,22 @@ namespace openui::render
                 editor.setJustification (area ? juce::Justification::topLeft : juce::Justification::centredLeft);
                 editor.onTextChange = [this] { textEdited(); };
                 editor.onFocusLost = [this] { blurred(); };
+                editor.onReturnKey = [this] { endEdit(); };   // Input only: a TextArea's Return is a new line
                 editor.onRealFocus = [this] { clearError(); };   // Input:43
+                // The editor consumes Escape (juce_TextEditor.cpp:1914-1919), so it never reaches the Panel: an open
+                // Modal around this field is closed from here (design 6.3, reference section 16.2). Return stays consumed.
+                editor.onEscapeKey = [this]
+                {
+                    if (overlay != nullptr && overlay->isParentOf (&editor))
+                        overlay->dismiss();
+                };
                 addAndMakeVisible (editor);
+            }
+
+            void update (const ComponentProps& p, const RenderContext& ctx) override
+            {
+                overlay = ctx.services != nullptr ? ctx.services->overlay : nullptr;
+                FieldBase::update (p, ctx);
             }
 
             int getPreferredHeight (int) override
@@ -134,8 +182,8 @@ namespace openui::render
             {
                 const auto placeholder = fieldText (props["placeholder"]);
 
-                if (placeholder != editor.getTextToShowWhenEmpty())
-                    editor.setTextToShowWhenEmpty (placeholder, editor.findColour (juce::TextEditor::textColourId).withAlpha (0.5f));
+                if (placeholder != editor.placeholderText())
+                    editor.setPlaceholder (placeholder);
 
                 if (area)
                 {
@@ -172,6 +220,15 @@ namespace openui::render
                 if (editor.getText() != synced)
                     return;   // a person's edit is still on its way to the store: never undo it (design 6.7)
 
+                // Ruling R16: while the person is typing here, what the store says back (a bound parameter's clamp or
+                // snap of each keystroke, the host's automation) waits for blur or Enter, so "1" in a 20-20000 cutoff
+                // stays "1" and "1200" can be typed. A new source (rebound, renamed) is a different value: it shows.
+                // ponytail: "typing" is a flag set by the person's edit, not keyboard focus, so it works without a
+                // window; a field never blurred keeps the hold.
+                if (editing && editingSource == valueSource())
+                    return;
+
+                editing = false;
                 synced = value;
 
                 if (editor.getText() == value)
@@ -194,6 +251,8 @@ namespace openui::render
                     return;
 
                 synced = text;
+                editing = true;
+                editingSource = valueSource();
 
                 if (hasRules())
                     clearError();   // Input:44-50
@@ -206,12 +265,22 @@ namespace openui::render
                 if (! std::exchange (editor.blurPending, false) || editor.hasKeyboardFocus (true))
                     return;   // focus came back (a move between parents): no blur
 
+                endEdit();
                 validateNow();   // Input:51-55
+            }
+
+            /** The person left the field or pressed Enter: it shows the store's value again. */
+            void endEdit()
+            {
+                if (std::exchange (editing, false))
+                    showStoredValue();
             }
 
             const bool area;
             FieldEditor editor;
-            juce::String synced, shownType = "text";
+            juce::Component::SafePointer<OverlayHost> overlay;
+            juce::String synced, shownType = "text", editingSource;
+            bool editing = false;   // the person has typed since the last blur or Enter (R16)
             int rows = fieldDefaultRows;
         };
 
@@ -226,6 +295,8 @@ namespace openui::render
                 addAndMakeVisible (combo);
             }
 
+            ~SelectComponent() override  { combo.onChange = nullptr; }
+
             int getPreferredHeight (int) override
             {
                 return size == "small" ? fieldSelectSmall : size == "large" ? fieldSelectLarge : fieldSelectMedium;
@@ -235,6 +306,19 @@ namespace openui::render
             void resized() override                        { combo.setBounds (getLocalBounds()); }
 
         protected:
+            bool acceptsBinding() const override  { return true; }
+
+            /** The host's value changed (message thread): show it, write nothing back. */
+            void hostChanged (const juce::var& v) override
+            {
+                if (! bindsChoice())
+                    return;
+
+                pickInFlight = false;
+                synced = fieldText (v);
+                showSelection();
+            }
+
             void applyProps (const juce::var& props) override
             {
                 const auto placeholder = props["placeholder"].isString() && props["placeholder"].toString().isNotEmpty()
@@ -253,7 +337,10 @@ namespace openui::render
 
                 std::vector<std::pair<juce::String, juce::String>> next;
 
-                if (auto* list = props["items"].getArray())
+                if (bindsChoice())   // the parameter's own choices; whatever options the model wrote are ignored
+                    for (const auto& choice : boundValue().choices)
+                        next.emplace_back (choice, choice);
+                else if (auto* list = props["items"].getArray())
                     for (const auto& item : *list)
                         if (lang::asComponent (item) != nullptr && fieldText (item["value"]).isNotEmpty())   // Select:41-43
                         {
@@ -285,7 +372,7 @@ namespace openui::render
             /** The store keeps a value no item has (Review Focus 5): nothing is shown, nothing is written back. */
             void applyIncoming (const juce::var& incoming) override
             {
-                synced = fieldText (incoming);
+                synced = fieldText (bindsChoice() && incoming.isVoid() ? boundValue().defaultValue : incoming);
 
                 if (! pickPending())
                     showSelection();
@@ -294,6 +381,9 @@ namespace openui::render
             juce::var shownValue() const override  { return synced; }
 
         private:
+            /** The host owns this Select's `$variable` and it is a choice (a number or toggle there is not one: unbound). */
+            bool bindsChoice() const  { return isBound() && boundValue().kind == BoundValue::Kind::choice; }
+
             int idOf (const juce::String& value) const
             {
                 for (size_t i = 0; i < items.size(); ++i)
@@ -342,7 +432,11 @@ namespace openui::render
 
                 synced = value;
                 validateNow();   // Select:47-55: a pick validates at once
-                write (value);   // last
+
+                if (bindsChoice() && link() != nullptr)
+                    link()->complete (value);   // the host owns the value; the store follows it
+                else
+                    write (value);   // last
             }
 
             juce::ComboBox combo;

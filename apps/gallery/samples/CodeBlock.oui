@@ -1,0 +1,6 @@
+root = Stack([title, cpp, lua, xml, other], "column", "m")
+title = TextContent("CodeBlock: read-only, always dark, with a copy button", "large-heavy")
+cpp = CodeBlock("cpp", "// highlighted: JUCE ships a C++ tokeniser\nint main()\n{\n    const auto answer = 42;\n    return answer == 42 ? 0 : 1;\n}")
+lua = CodeBlock("lua", "-- highlighted with the Lua tokeniser\nlocal function double(x)\n  return x * 2\nend\nprint(double(21))")
+xml = CodeBlock("xml", "<!-- highlighted with the XML tokeniser -->\n<panel title=\"Gallery\">\n  <item id=\"1\">Hello</item>\n</panel>")
+other = CodeBlock("python", "# no Python tokeniser in JUCE: shown as plain text\nprint('hello')")

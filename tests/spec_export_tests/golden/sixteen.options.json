@@ -1,0 +1,42 @@
+{
+  "preamble": "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\nFor a drum kit, write one PadGrid holding all sixteen Pads, the grid first and then one statement per pad in pad order:\nroot = Stack([grid])\ngrid = PadGrid([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16])\np1 = Pad(1)\nA label is optional; leave it out to show the loaded sound's name. The loaded kit, by pad: 1 Kick deep, 2 Kick punch, 3 Snare body, 4 Snare crack, 5 Clap, 6 Rim, 7 Hat closed, 8 Hat open, 9 Hat pedal, 10 Tom low, 11 Tom mid, 12 Tom high, 13 Crash, 14 Ride, 15 Cowbell, 16 Blip.",
+  "toolCalls": true,
+  "bindings": true,
+  "editMode": false,
+  "tools": [
+    {
+      "name": "list_samples",
+      "description": "List the loaded sample library: each file's name, length in seconds, tempo and key (null when unknown).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "trigger_pad",
+      "description": "Play one pad now, as if it were hit.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pad": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "velocity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 127,
+            "default": 100
+          }
+        },
+        "required": [
+          "pad"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

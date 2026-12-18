@@ -24,7 +24,12 @@ namespace openui::lang
         /** Marks the key touched. False when it already held this value (compared as JSON), so
             nothing changed. */
         bool set (const juce::String& name, const juce::var& value);
-        void reset (const juce::String& name, const juce::var& declaredDefault);
+        /** Writes the declared default and untouches the key. True when the stored value changed. */
+        bool reset (const juce::String& name, const juce::var& declaredDefault);
+
+        /** Names whose value the host owns: applyDefaults never writes them (set and reset still do). */
+        void setHostOwned (std::set<juce::String> names)  { hostOwned = std::move (names); }
+        bool isHostOwned (const juce::String& name) const  { return hostOwned.count (name) != 0; }
 
         /** True when `set` wrote this key (a person, an action, the host) and no `reset` came after. The mark persists across
             streams and patches, not just the current program. False for a key that is absent or holds only a declared
@@ -56,6 +61,7 @@ namespace openui::lang
 
         juce::NamedValueSet vars;
         std::set<juce::String> touched;
+        std::set<juce::String> hostOwned;
         std::vector<Field> fields;
     };
 }

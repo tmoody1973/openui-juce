@@ -1,0 +1,81 @@
+#include <openui_juce/openui_juce.h>
+
+using openui::render::ReplayPlayer;
+
+class ReplayTests final : public juce::UnitTest
+{
+public:
+    ReplayTests() : juce::UnitTest ("Replay player", "transport") {}
+
+    void runTest() override
+    {
+        beginTest ("replay paces by time");
+        {
+            juce::String program;
+
+            for (int i = 0; i < 1000; ++i)
+                program << (char) ('a' + i % 26);
+
+            juce::String got;
+            int dones = 0;
+            ReplayPlayer player ([&] (const juce::String& s) { got << s; }, [&] { ++dones; });
+
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            player.play (program, 2000.0);
+            expect (player.isPlaying());
+
+            while (dones == 0 && juce::Time::getMillisecondCounterHiRes() - start < 5000.0)
+                pump (10);
+
+            const auto seconds = (juce::Time::getMillisecondCounterHiRes() - start) / 1000.0;
+            pump (150);                                   // a second onDone would show up here
+
+            logMessage ("replay of 1,000 chars at 2,000 chars/s took " + juce::String (seconds, 3) + " s");
+            expect (seconds >= 0.4 && seconds <= 0.8, "took " + juce::String (seconds, 3) + " s");
+            expectEquals (got, program);
+            expectEquals (dones, 1);
+            expect (! player.isPlaying());
+        }
+
+        beginTest ("stop halts replay");
+        {
+            juce::String got;
+            int dones = 0;
+            ReplayPlayer player ([&] (const juce::String& s) { got << s; }, [&] { ++dones; });
+
+            player.play (juce::String::repeatedString ("x", 1000), 2000.0);
+            pump (100);
+            player.stop();
+            const auto atStop = got.length();
+
+            expect (atStop > 0 && atStop < 1000);
+            expect (! player.isPlaying());
+            pump (700);                                   // well past when it would have finished
+
+            expectEquals (got.length(), atStop);
+            expectEquals (dones, 0);
+        }
+
+        beginTest ("empty content finishes at once; play again restarts");
+        {
+            juce::String got;
+            int dones = 0;
+            ReplayPlayer player ([&] (const juce::String& s) { got << s; }, [&] { ++dones; });
+
+            player.play ({}, 1000.0);
+            pump (100);
+            expectEquals (dones, 1);
+            expect (got.isEmpty());
+
+            player.play ("abc", 100000.0);
+            pump (100);
+            expectEquals (got, juce::String ("abc"));
+            expectEquals (dones, 2);
+        }
+    }
+
+private:
+    static void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+};
+
+static ReplayTests replayTests;

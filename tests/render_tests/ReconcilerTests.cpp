@@ -186,7 +186,7 @@ private:
             expect (hc != nullptr && a != nullptr && hc->getY() < a->getY(), "h laid out first");
         }
 
-        beginTest ("nestedListKeepsIdentityWhileForwardRefPending (Ruling 9)");
+        beginTest ("nestedListKeepsIdentityWhileForwardRefPending (m3-rulings.md Ruling 9)");
         {
             Harness h;
             h.runtime.push ("root = Stack([header, rows])\nrows = [Probe(\"a\"), Probe(\"b\")]\n");
@@ -202,7 +202,7 @@ private:
             expect (h.reconciler.find ("header") != nullptr, "header built");
         }
 
-        beginTest ("eachInListKeepsIdentityWhileForwardRefPending (Ruling 9)");
+        beginTest ("eachInListKeepsIdentityWhileForwardRefPending (m3-rulings.md Ruling 9)");
         {
             Harness h;
             h.runtime.push ("$items = [\"a\", \"b\"]\nroot = Stack([header, @Each($items, \"i\", Probe(i))])\n");

@@ -1,0 +1,4 @@
+root = Stack([title, tags, many], "column", "m")
+title = TextContent("TagBlock: tags that wrap", "large-heavy")
+tags = TagBlock(["2026 Film Hit", "Peak Party"])
+many = TagBlock(["Analog synths", "Brass", "Disco", "Funk", "Electro", "Retro", "Groove", "Bass", "Strings", "Percussion", "Vocals", "Live"], "sm")

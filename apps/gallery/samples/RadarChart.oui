@@ -1,0 +1,3 @@
+root = Stack([title, chart])
+title = TextContent("Team strengths", "large-heavy")
+chart = RadarChart(["Speed", "Power", "Range", "Armour", "Agility"], [Series("Alpha", [8, 6, 7, 5, 9]), Series("Beta", [5, 9, 4, 8, 6])])

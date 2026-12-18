@@ -12,7 +12,7 @@
   license:            AGPLv3
   minimumCppStandard: 20
 
-  dependencies:       juce_gui_basics
+  dependencies:       juce_gui_basics juce_gui_extra
 
  END_JUCE_MODULE_DECLARATION
 
@@ -52,11 +52,21 @@ namespace openui
 #include "lang/Store.h"
 #include "lang/Tools.h"
 #include "lang/Runtime.h"
+#include "lang/SystemPrompt.h"
+#include "theme/Theme.h"
+#include "render/ValueBindings.h"
 #include "render/FormValidation.h"
 #include "render/RenderedComponent.h"
 #include "render/ComponentRegistry.h"
 #include "render/Reconciler.h"
 #include "render/Panel.h"
+#include "render/ReplayPlayer.h"
 #include "components/IconSet.h"
 #include "components/Standard.h"
 #include "components/embedded/Embedded.h"
+#include "transport/SseParser.h"
+#include "transport/HttpStream.h"
+#include "transport/StreamFormats.h"
+#include "transport/TransportConfig.h"
+#include "transport/StreamClient.h"
+#include "transport/StoredMessage.h"

@@ -1,13 +1,16 @@
 #pragma once
 
+#include <dsp_core/dsp_core.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-/** Sixteen's audio processor. Milestone 0: outputs silence and saves an empty state.
+/** Sixteen's audio processor: owns the dsp_core engine and plays it from MIDI with no generated UI.
     The same class is built as the instrument (JucePlugin_IsSynth == 1) and the effect. */
-class SixteenProcessor final : public juce::AudioProcessor
+class SixteenProcessor final : public juce::AudioProcessor,
+                               private juce::Timer
 {
 public:
     SixteenProcessor();
+    ~SixteenProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -32,12 +35,45 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    static inline const juce::Identifier stateType { "Sixteen" };
+    dspcore::Engine& getEngine() noexcept { return engine; }
+    juce::AudioProcessorValueTreeState& parameters() noexcept { return apvts; }
+
+    /** Message thread: the readout from the most recent drain. Until the first drain nothing is measured:
+        integrated, momentary and short-term are -inf, peak and RMS -200 dB. */
+    dspcore::AnalysisReadout latestReadout() const { return latest; }
+
+    /** Message thread: runs the same drain the 30 Hz timer runs. */
+    void drainAnalysisForTesting() { drainAnalysis(); }
+
+    /** The current panel as a stored message (its OpenUI Lang reply plus context), saved as the `source` of the saved
+        state's `Panel` node so a project reopens with its interface. It holds the last COMPLETED panel: after a cancel or
+        an error the screen may show a partial new panel while this keeps the previous one. Message thread and the host's
+        save thread; never the audio thread. */
+    void setPanelSource (const juce::String&);
+    juce::String panelSource() const;
 
 private:
     static BusesProperties makeBuses();
+    static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);
 
-    juce::ValueTree state { stateType };
+    void timerCallback() override;
+    void drainAnalysis();
+    void applyPadsCap();
+    void loadKitReferences();
+    void loadPadsInBackground();
+
+    dspcore::ParamRefs params {};   // declared before apvts: makeLayout fills it while apvts is built
+    juce::AudioProcessorValueTreeState apvts;
+    dspcore::Engine engine;
+    std::atomic<float>* padsCapRaw = nullptr;   // apvts raw value of pads_cap; read on the message thread only
+    std::atomic<bool> tapPrepared { false };    // the tap is only read between prepareToPlay and releaseResources
+    int appliedPadsCap = -1;                    // last value sent to the sample store; -1 = not yet
+    juce::CriticalSection panelLock;            // guards panelText; never taken on the audio thread
+    juce::String panelText;
+    dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;
+                                           r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
+                                           return r; }();
+    juce::ThreadPool loader { juce::ThreadPoolOptions{}.withThreadName ("Sixteen loader").withNumberOfThreads (1) };   // after engine: destroyed first
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SixteenProcessor)
 };

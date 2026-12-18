@@ -186,11 +186,27 @@ namespace openui::render
             return 0;
         }
 
-        /** Row: JUCE decides widths (shrink), lines and justify; heights and the cross axis are ours. */
-        LayoutOutcome layoutRow (const LayoutSpec& s, const std::vector<juce::Component*>& kids, int width, int hintHeight)
+        /** Row: JUCE decides widths (shrink), lines and justify; heights and the cross axis are ours. A child measured 0 wide
+            renders nothing in the row (design 6.3): it is left out, so it takes no gap, and sits at 0,0 with no size. */
+        LayoutOutcome layoutRow (const LayoutSpec& s, const std::vector<juce::Component*>& allKids, int width, int hintHeight)
         {
             LayoutOutcome out;
-            out.bounds.resize (kids.size());
+            out.bounds.resize (allKids.size());
+            std::vector<juce::Component*> kids;
+            std::vector<size_t> at;
+            std::vector<float> measured;
+
+            for (size_t i = 0; i < allKids.size(); ++i)
+            {
+                const auto natural = std::min (layoutWidthOf (*allKids[i], width), std::max (0, width));
+
+                if (natural > 0)
+                {
+                    kids.push_back (allKids[i]);
+                    at.push_back (i);
+                    measured.push_back ((float) natural);
+                }
+            }
 
             if (kids.empty())
                 return out;
@@ -202,10 +218,10 @@ namespace openui::render
             box.alignItems = juce::FlexBox::AlignItems::flexStart;
             box.justifyContent = layoutFlexJustify (s.justify);
 
-            for (auto* kid : kids)
+            for (const auto natural : measured)
             {
                 juce::FlexItem item;
-                item.width = (float) std::min (layoutWidthOf (*kid, width), std::max (0, width));
+                item.width = natural;
                 item.height = 1.0f;   // lines are told apart by their row number; real heights come later
                 item.margin.right = (float) s.gap;
                 box.items.add (item);
@@ -239,10 +255,10 @@ namespace openui::render
                             sizes.push_back (w[i]);
                         }
 
-                    const auto at = layoutEvenly (sizes, s.gap, width);
+                    const auto spots = layoutEvenly (sizes, s.gap, width);
 
                     for (size_t m = 0; m < members.size(); ++m)
-                        x[members[m]] = at[m];
+                        x[members[m]] = spots[m];
                 }
             }
 
@@ -276,30 +292,42 @@ namespace openui::render
             {
                 const auto room = lineHeight[(size_t) line[i]];
                 const auto height = s.align == LayoutAlign::stretch ? room : h[i];
-                out.bounds[i] = { x[i], top[(size_t) line[i]] + layoutCrossOffset (s.align, room - height), w[i], height };
+                out.bounds[at[i]] = { x[i], top[(size_t) line[i]] + layoutCrossOffset (s.align, room - height), w[i], height };
             }
 
             return out;
         }
 
-        /** Column: heights are the children's preferred heights at their width; JUCE does the main axis. */
+        /** Column: heights are the children's preferred heights at their width; JUCE does the main axis. A child measured
+            0 high renders nothing in the column (design 6.3): it is left out, so it takes no gap, and sits at 0,0 with no size. */
         LayoutOutcome layoutColumn (const LayoutSpec& s, const std::vector<juce::Component*>& kids, int width, int hintHeight)
         {
             LayoutOutcome out;
             out.bounds.resize (kids.size());
-
-            if (kids.empty())
-                return out;
-
-            std::vector<int> w (kids.size(), 0), h (kids.size(), 0);
-            int content = s.gap * ((int) kids.size() - 1);
+            std::vector<int> w, h;
+            std::vector<size_t> at;
 
             for (size_t i = 0; i < kids.size(); ++i)
             {
-                w[i] = s.align == LayoutAlign::stretch ? std::max (0, width) : std::min (layoutWidthOf (*kids[i], width), std::max (0, width));
-                h[i] = layoutHeightOf (*kids[i], w[i]);
-                content += h[i];
+                const auto kidWidth = s.align == LayoutAlign::stretch ? std::max (0, width)
+                                                                      : std::min (layoutWidthOf (*kids[i], width), std::max (0, width));
+                const auto kidHeight = layoutHeightOf (*kids[i], kidWidth);
+
+                if (kidHeight > 0)
+                {
+                    at.push_back (i);
+                    w.push_back (kidWidth);
+                    h.push_back (kidHeight);
+                }
             }
+
+            if (at.empty())
+                return out;
+
+            int content = s.gap * ((int) at.size() - 1);
+
+            for (const auto kidHeight : h)
+                content += kidHeight;
 
             out.contentHeight = content;
             const auto length = std::max (content, hintHeight);
@@ -311,11 +339,11 @@ namespace openui::render
             box.alignItems = juce::FlexBox::AlignItems::flexStart;
             box.justifyContent = layoutFlexJustify (s.justify);
 
-            for (size_t i = 0; i < kids.size(); ++i)
+            for (size_t j = 0; j < at.size(); ++j)
             {
                 juce::FlexItem item;
-                item.width = (float) w[i];
-                item.height = (float) h[i];
+                item.width = (float) w[j];
+                item.height = (float) h[j];
                 item.flexShrink = 0.0f;
                 item.margin.bottom = (float) s.gap;
                 box.items.add (item);
@@ -323,27 +351,31 @@ namespace openui::render
 
             box.performLayout (juce::Rectangle<float> (0.0f, 0.0f, (float) std::max (0, width), (float) (length + s.gap)));
 
-            std::vector<int> y (kids.size(), 0);
+            std::vector<int> y (at.size(), 0);
 
-            for (size_t i = 0; i < kids.size(); ++i)
-                y[i] = juce::roundToInt (box.items.getReference ((int) i).currentBounds.getY());
+            for (size_t j = 0; j < at.size(); ++j)
+                y[j] = juce::roundToInt (box.items.getReference ((int) j).currentBounds.getY());
 
             if (s.justify == LayoutJustify::evenly)
                 y = layoutEvenly (h, s.gap, length);
 
-            for (size_t i = 0; i < kids.size(); ++i)
-                out.bounds[i] = { layoutCrossOffset (s.align, std::max (0, width) - w[i]), y[i], w[i], h[i] };
+            for (size_t j = 0; j < at.size(); ++j)
+                out.bounds[at[j]] = { layoutCrossOffset (s.align, std::max (0, width) - w[j]), y[j], w[j], h[j] };
 
             return out;
         }
 
+        /** Design 6.3: a child that renders nothing in the flow (a Modal; a Col or SelectItem placed directly in a Stack;
+            an empty Stack while it streams; a hidden Callout) takes no gap either, as a React component returning null takes
+            none. Told from the sizes the layout measures anyway (no height in a column, no width in a row): measuring a child
+            a second time to decide made measuring exponential in the nesting depth (final review I2). */
         LayoutOutcome layoutStack (const LayoutSpec& s, const std::vector<juce::Component*>& kids, int width, int hintHeight)
         {
             return s.row ? layoutRow (s, kids, width, hintHeight) : layoutColumn (s, kids, width, hintHeight);
         }
 
         //==========================================================================
-        class LayoutStackComponent final : public RenderedComponent
+        class LayoutStackComponent : public RenderedComponent
         {
         public:
             void update (const ComponentProps& p, const RenderContext&) override
@@ -370,29 +402,13 @@ namespace openui::render
                 (a forward reference resolved by a later statement) is moved to its place. */
             void setSlotChildren (const juce::String&, const std::vector<juce::Component*>& children) override
             {
-                for (auto& old : items)
-                    if (old != nullptr && std::find (children.begin(), children.end(), old.getComponent()) == children.end())
-                        removeChildComponent (old.getComponent());
+                remountSlot (*this, items, children);
 
-                items.clear();
-
-                for (auto* child : children)
-                    if (child != nullptr)
-                        items.emplace_back (child);
-
-                std::vector<juce::Component*> kids;   // the new list, not yet all ours: liveChildren() would skip newcomers
+                std::vector<juce::Component*> kids;   // the new list, in order
 
                 for (auto* child : children)
                     if (child != nullptr)
                         kids.push_back (child);
-
-                int index = 0;
-
-                for (auto* kid : kids)
-                    if (kid->getParentComponent() != this)
-                        addAndMakeVisible (kid, index++);
-                    else
-                        ++index;
 
                 bool inOrder = getNumChildComponents() == (int) kids.size();
 
@@ -431,22 +447,22 @@ namespace openui::render
             /** A row is as wide as its children and gaps (at most `maxWidth`); a column as its widest child. */
             int getPreferredWidth (int maxWidth) override
             {
-                const auto kids = liveChildren();
-                int natural = 0;
+                int natural = 0, placed = 0;
 
-                for (auto* kid : kids)
+                for (auto* kid : liveChildren())
                 {
                     const auto w = layoutWidthOf (*kid, maxWidth);
                     natural = spec.row ? natural + w : std::max (natural, w);
+                    placed += w > 0 ? 1 : 0;   // no gap for what renders nothing in a row (layoutRow)
                 }
 
-                if (spec.row && ! kids.empty())
-                    natural += spec.gap * ((int) kids.size() - 1);
+                if (spec.row && placed > 0)
+                    natural += spec.gap * (placed - 1);
 
                 return std::min (natural, std::max (0, maxWidth));
             }
 
-        private:
+        protected:
             std::vector<juce::Component*> liveChildren() const
             {
                 std::vector<juce::Component*> kids;
@@ -461,6 +477,8 @@ namespace openui::render
             }
 
             LayoutSpec spec;
+
+        private:
             std::vector<juce::Component::SafePointer<juce::Component>> items;
         };
 

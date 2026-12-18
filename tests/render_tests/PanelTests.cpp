@@ -1,4 +1,7 @@
+#include "FormTestHarness.h"
+#include "GalleryCatalog.h"
 #include <openui_juce/openui_juce.h>
+#include <atomic>
 
 using namespace openui;
 
@@ -39,7 +42,7 @@ namespace
         void update (const render::ComponentProps&, const render::RenderContext&) override {}
     };
 
-    /** Wants 900 whatever the width (Ruling 11). */
+    /** Wants 900 whatever the width (m3-rulings.md Ruling 11). */
     struct PanelTall : PanelContainer
     {
         int getPreferredHeight (int) override  { return panelTallHeight; }
@@ -178,7 +181,7 @@ struct PanelTests : juce::UnitTest
             expect (! panel.isStreaming(), "false after endPatch");
         }
 
-        beginTest ("contextChangeUpdatesOnce (Ruling 10)");
+        beginTest ("contextChangeUpdatesOnce (m3-rulings.md Ruling 10)");
         {
             auto registry = panelRegistry();
             PanelTools tools;
@@ -235,7 +238,7 @@ struct PanelTests : juce::UnitTest
             expect (unknown >= 0 && tool > unknown && action > tool && duplicate > action, "order: " + codes.joinIntoString (","));
         }
 
-        beginTest ("tallRootScrolls (Ruling 11)");
+        beginTest ("tallRootScrolls (m3-rulings.md Ruling 11)");
         {
             auto registry = panelRegistry();
             PanelTools tools;
@@ -391,6 +394,28 @@ struct PanelTests : juce::UnitTest
             juce::MessageManager::getInstance()->runDispatchLoopUntil (20);   // a pending async update must not touch it
         }
 
+        // Final review I4: the Panel deleted by one control's update(), then an Image and a Modal updated later in the same
+        // pass. Their context's services must not point into the deleted Panel (run under ASan to see a dangling read).
+        beginTest ("panelDeletedMidPassBeforeImageAndModal");
+        {
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            registry.add (panelDef ("Probe", panelProbeSchema, {}, [] { return std::make_unique<PanelProbe>(); }));
+            PanelTools tools;
+            auto fetches = std::make_shared<std::atomic<int>> (0);
+            auto* panel = new render::Panel (registry, {}, tools);
+            panel->setImageFetcher ([fetches] (const juce::URL&) { ++*fetches; return std::optional<juce::MemoryBlock>(); });
+            panel->push ("root = Stack([p, img, dlg])\np = Probe(\"x\")\nimg = Image(\"A photo\", \"https://a.b/p.png\")\n"
+                         "dlg = Modal(\"Title\", true, [m])\nm = TextContent(\"m\")\n");
+            panel->end();
+            panelUpdateHook = [&] { delete panel; panel = nullptr; };
+            panel->flushForTesting();
+            panelUpdateHook = nullptr;
+            expect (panel == nullptr, "deleted from update(), the later Image and Modal updated without the Panel");
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            expectEquals (fetches->load(), 0, "no image asked of the deleted Panel's loader");
+        }
+
         beginTest ("timerTicksQueries");
         {
             auto registry = panelRegistry();
@@ -402,6 +427,32 @@ struct PanelTests : juce::UnitTest
 
             juce::MessageManager::getInstance()->runDispatchLoopUntil (350);
             expect (tools.calls >= first + 2, "the 50 ms timer ticked the refresh at least twice: " + juce::String (tools.calls));
+        }
+
+        // Ledger 119: the Panel's tooltip window answers only for components inside the Panel.
+        beginTest ("tooltipsOnlyForThePanelsOwnComponents");
+        {
+            auto registry = panelRegistry();
+            PanelTools tools;
+            render::Panel panel (registry, {}, tools);
+            PanelShownWindow shown;
+            juce::TextButton inside ("in"), outside ("out");
+            inside.setTooltip ("inside tip");
+            outside.setTooltip ("outside tip");
+            panel.addAndMakeVisible (inside);
+            shown.window.addAndMakeVisible (panel);
+            shown.window.addAndMakeVisible (outside);
+            juce::TooltipWindow plain;   // JUCE's own lookup, for comparison
+            render::PanelTooltips tips (panel);
+            expect (! render::PanelTooltips::covers (panel, outside), "the Panel does not cover a component beside it");
+            expect (render::PanelTooltips::covers (panel, inside), "the Panel covers its own component");
+            expect (tips.getTipFor (outside).isEmpty(), "no tip for a component the Panel does not contain");
+            expectEquals (tips.getTipFor (inside), plain.getTipFor (inside), "the Panel's own component gets JUCE's answer");
+
+            if (plain.getTipFor (outside).isEmpty())
+                logMessage ("note: JUCE gives no tip here at all (process not in the foreground), so the outside check is vacuous");
+
+            panel.removeChildComponent (&inside);
         }
 
         beginTest ("rootRebuildKeepsFocus");
@@ -428,6 +479,91 @@ struct PanelTests : juce::UnitTest
             expect (panel.reconciler().typeOf ("root") == "Row", "root type changed");
             expect (panelProbe (panel, "p") == p, "the probe is the same object");
             expect (p->hasKeyboardFocus (false), "the same probe has focus again");
+        }
+
+        // M5 integration (MOO-952) found a Text in a row Stack left at 0 x 0 after streaming: when a child's preferred size changes but the
+        // root's does not, setSize on the root changes nothing, JUCE sends no resized() (juce_Component.cpp setBounds: `if (wasMoved ||
+        // wasResized)`), and the Stacks inside keep their stale layout.
+        beginTest ("aChildThatGrowsWithoutResizingTheRootIsLaidOutAgain");
+        {
+            const juce::String head = "root = Stack([a, b], \"row\")\na = TextContent(\"Left\")\nb = TextContent(\"Ri";
+            const auto boundsOfB = [] (formtest::FmHarness& h)
+            {
+                auto* b = h.at ("b");
+                return b != nullptr ? b->getBounds() : juce::Rectangle<int>();
+            };
+
+            formtest::FmHarness streamed;
+            streamed.panel.push (head);
+            streamed.panel.flushForTesting();
+            const auto early = boundsOfB (streamed);
+            streamed.panel.push ("ght\")\n");
+            streamed.panel.end();
+            streamed.panel.flushForTesting();
+
+            formtest::FmHarness whole;
+            whole.load (head + "ght\")\n");
+            const auto final = boundsOfB (whole);
+            expect (! early.isEmpty() && final.getWidth() > early.getWidth() && final.getHeight() == early.getHeight(),
+                    "the text grew wider at the same height: " + early.toString() + " then " + final.toString());
+            expectEquals (boundsOfB (streamed).toString(), final.toString(), "streamed in two chunks, b is laid out as in one");
+
+            // The two gallery samples it was found in, streamed one character at a time at 320: the Text sample's third metric
+            // ("412") and the Separator sample's "Right" end with a box, the one a single chunk gives them.
+            for (const auto& [title, id] : { std::pair<const char*, const char*> { "Text", "plain" }, { "Separator", "right" } })
+                for (const auto& sample : gallery::componentSamples())
+                    if (sample.title == title)
+                    {
+                        const auto& program = sample.chunks.front();
+                        formtest::FmHarness one, chars;
+                        one.panel.setSize (320, 600);
+                        chars.panel.setSize (320, 600);
+                        one.load (program);
+
+                        for (int i = 0; i < program.length(); ++i)
+                        {
+                            chars.panel.push (program.substring (i, i + 1));
+                            chars.panel.flushForTesting();
+                        }
+
+                        chars.panel.end();
+                        chars.panel.flushForTesting();
+                        auto* a = one.at (id);
+                        auto* b = chars.at (id);
+                        expect (a != nullptr && b != nullptr && ! a->getBounds().isEmpty(), juce::String (title) + ": " + id + " exists");
+
+                        if (a != nullptr && b != nullptr)
+                            expectEquals (b->getBounds().toString(), a->getBounds().toString(),
+                                          juce::String (title) + ": " + id + " streamed one character at a time");
+                    }
+        }
+
+        // Re-review Important 1: JUCE calls resized() only when the size changes, so a stale container that its parent MOVES
+        // without resizing must still be laid out again. Row [x, m]: one pass widens x (m moves right) and t inside m (m keeps its
+        // size: t stays narrower than `wide`, and m's column does not stretch its children).
+        beginTest ("aStaleContainerThatOnlyMovesIsLaidOutAgain");
+        {
+            const juce::String program = "root = Stack([x, m], \"row\")\nm = Stack([wide, t], \"column\", \"m\", \"start\")\n"
+                                         "wide = TextContent(\"A much wider line\")\n";
+            const auto bounds = [] (formtest::FmHarness& h, const char* id)
+            {
+                auto* c = h.at (id);
+                return c != nullptr ? c->getBounds() : juce::Rectangle<int>();
+            };
+
+            formtest::FmHarness patched;
+            patched.load (program + "x = TextContent(\"L\")\nt = TextContent(\"t\")\n");
+            const auto mBefore = bounds (patched, "m"), tBefore = bounds (patched, "t");
+            patched.patch ("x = TextContent(\"Left, longer\")\nt = TextContent(\"tt tt\")\n");
+
+            formtest::FmHarness whole;
+            whole.load (program + "x = TextContent(\"Left, longer\")\nt = TextContent(\"tt tt\")\n");
+            const auto mAfter = bounds (whole, "m"), tAfter = bounds (whole, "t");
+            expect (mAfter.getX() > mBefore.getX() && mAfter.getWidth() == mBefore.getWidth() && mAfter.getHeight() == mBefore.getHeight(),
+                    "m moves and keeps its size: " + mBefore.toString() + " then " + mAfter.toString());
+            expect (tAfter.getWidth() > tBefore.getWidth(), "t grows: " + tBefore.toString() + " then " + tAfter.toString());
+            expectEquals (bounds (patched, "m").toString(), mAfter.toString(), "m is placed as in one load");
+            expectEquals (bounds (patched, "t").toString(), tAfter.toString(), "t, inside the moved m, is laid out again");
         }
     }
 };

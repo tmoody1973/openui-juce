@@ -1,4 +1,5 @@
 #include "Standard.h"
+#include "ToneLabel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,8 +26,8 @@
 //   hint line box           .openui-hint font: text-body-sm 14/1.5         21 per line
 //   hint icon, gap          AlertCircle size={14}; .openui-hint gap xs     14, 6
 //
-// COLOURS are Milestone 5: the default LookAndFeel's Label text colour; the error text and icon in the same fixed
-// red the Buttons use for `destructive` (0xffd32f2f). The hint's secondary colour is the text colour at 60 %.
+// COLOURS come from the theme (MOO-948): the look's Label text colour; the error text and icon in the theme's `danger`
+// (ink for the text, accent for the icon, re-derived as the look changes); the hint in its secondary ink.
 
 namespace openui::render
 {
@@ -38,7 +39,6 @@ namespace openui::render
         constexpr int formHintLineBox = 21;
         constexpr int formAsteriskMargin = 2;
         constexpr int formHintIcon = 14, formHintIconGap = 6;
-        constexpr juce::uint32 formErrorArgb = 0xffd32f2f;
 
         juce::Font formFont (float pixels)
         {
@@ -166,7 +166,7 @@ namespace openui::render
         public:
             FormControlComponent()
             {
-                for (auto* l : { &label, &hint })
+                for (juce::Label* l : std::initializer_list<juce::Label*> { &label, &hint })
                 {
                     l->setJustificationType (juce::Justification::topLeft);
                     l->setBorderSize ({ 0, 0, 0, 0 });
@@ -182,9 +182,13 @@ namespace openui::render
                 label.setVisible (true);
                 errorIcon = IconSet::find ("circle-alert");
 
-                if (errorIcon != nullptr)
-                    errorIcon->replaceColour (IconSet::currentColourStandIn(), juce::Colour (formErrorArgb));
+                retintErrorIcon();
             }
+
+            /** The error icon is the theme's danger accent. The ctor runs before a parent exists and JUCE sends no
+                lookAndFeelChanged for that, so it is re-tinted from both hooks (replaceColour from the last colour, so idempotent). */
+            void lookAndFeelChanged() override      { retintErrorIcon(); }
+            void parentHierarchyChanged() override  { retintErrorIcon(); }
 
             void update (const ComponentProps& p, const RenderContext&) override
             {
@@ -299,11 +303,11 @@ namespace openui::render
             void refresh()
             {
                 const auto text = shownHint();
-                const auto colour = error.isNotEmpty() ? juce::Colour (formErrorArgb)
-                                                       : label.findColour (juce::Label::textColourId).withMultipliedAlpha (0.6f);
                 label.setText (labelText, juce::dontSendNotification);
                 hint.setText (text, juce::dontSendNotification);
-                hint.setColour (juce::Label::textColourId, colour);
+                if (error.isNotEmpty())   hint.setRole (&theme::Tokens::danger);
+                else                      hint.setSecondary();
+
                 hint.setVisible (text.isNotEmpty());
 
                 const auto height = layOut (getWidth()).height;
@@ -317,9 +321,23 @@ namespace openui::render
                 }
             }
 
-            juce::Label label, hint;
+            juce::Label label;
+            ToneLabel hint;
             juce::Font labelFont = formFont (16.0f), hintFont = formFont (14.0f);
             std::unique_ptr<juce::Drawable> errorIcon;
+            juce::Colour errorIconInk = IconSet::currentColourStandIn();
+
+            void retintErrorIcon()
+            {
+                const auto ink = theme::themeOf (*this).danger.accent;
+
+                if (errorIcon == nullptr || ink == errorIconInk)
+                    return;
+
+                errorIcon->replaceColour (errorIconInk, ink);
+                errorIconInk = ink;
+                repaint();
+            }
             juce::Component::SafePointer<juce::Component> input;
             juce::String labelText, hintText, error;
             bool required = false;
@@ -329,7 +347,7 @@ namespace openui::render
 
     void registerFormComponents (ComponentRegistry& registry)
     {
-        registry.add (standardComponent ("Form", { "fields", "buttons" },   // visit order = focus order = layout order (Ruling 20)
+        registry.add (standardComponent ("Form", { "fields", "buttons" },   // visit order = focus order = layout order (m3-rulings.md Ruling 20)
                                        [] { return std::make_unique<FormComponent>(); }));
         registry.add (standardComponent ("FormControl", { "input" }, [] { return std::make_unique<FormControlComponent>(); }));
     }

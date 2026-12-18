@@ -1,0 +1,3 @@
+root = Stack([title, chart])
+title = TextContent("Height against weight", "large-heavy")
+chart = ScatterChart([ScatterSeries("Group A", [Point(160, 55), Point(165, 60), Point(172, 68), Point(180, 77)]), ScatterSeries("Group B", [Point(158, 62), Point(170, 74), Point(176, 82), Point(185, 90)])], "Height (cm)", "Weight (kg)")

@@ -1,0 +1,7 @@
+root = Stack([title, up, note, warn, bad, plain], "column", "m")
+title = TextContent("TextCallout: a plain-text banner", "large-heavy")
+up = TextCallout("success", "Up 8.4%", "Compared to the previous 6 months")
+note = TextCallout("neutral", "Need procurement support?", "We can provide security docs, vendor onboarding, and custom terms.")
+warn = TextCallout("warning", "Heads up", "Prices change on the first of the month.")
+bad = TextCallout("danger", "Payment failed", "Update your card to keep your plan.")
+plain = TextCallout("info", "Just a title")

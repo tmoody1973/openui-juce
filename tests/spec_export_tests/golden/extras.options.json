@@ -1,0 +1,37 @@
+{
+  "preamble": "You answer with openui-lang for a test library.",
+  "bindings": false,
+  "builtinFunctions": false,
+  "inlineMode": false,
+  "tools": [
+    "ping",
+    {
+      "name": "get_orders",
+      "description": "Recent orders",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["open", "closed"] },
+          "limit": { "type": "integer" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "filter": { "type": "object", "properties": { "since": { "type": "string" } }, "required": ["since"] },
+          "any": {}
+        },
+        "required": ["status"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": { "type": "array", "items": { "type": "object" } },
+          "total": { "type": "number" },
+          "ok": { "type": "boolean" },
+          "next": { "type": "string" },
+          "meta": { "type": "object", "properties": { "page": { "type": "integer" } } },
+          "raw": {}
+        }
+      }
+    },
+    { "name": "noop", "inputSchema": { "type": "object", "properties": {} } }
+  ],
+  "additionalRules": ["Never invent a tool."]
+}

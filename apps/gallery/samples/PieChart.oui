@@ -1,0 +1,3 @@
+root = Stack([title, chart])
+title = TextContent("Monthly spend", "large-heavy")
+chart = PieChart(["Rent", "Food", "Travel", "Fun"], [1200, 450, 220, 180], "donut")

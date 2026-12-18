@@ -1,0 +1,7 @@
+root = Stack([title, prefs], "column", "m")
+title = TextContent("SwitchGroup: independent on and off settings", "large-heavy")
+$prefs = {email: true, sms: false}
+prefs = SwitchGroup("prefs", [swEmail, swSms, swDigest], "card", $prefs)
+swEmail = SwitchItem("Email", "Order updates by email", "email", true)
+swSms = SwitchItem("Text message", "Delivery alerts by text", "sms", false)
+swDigest = SwitchItem("Weekly digest", "A summary each Monday", "digest")

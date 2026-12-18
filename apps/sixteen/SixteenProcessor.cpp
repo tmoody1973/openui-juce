@@ -1,5 +1,6 @@
 #include "SixteenProcessor.h"
 #include "SixteenEditor.h"
+#include <SixteenKitData.h>
 
 SixteenProcessor::BusesProperties SixteenProcessor::makeBuses()
 {
@@ -12,27 +13,130 @@ SixteenProcessor::BusesProperties SixteenProcessor::makeBuses()
     return buses;
 }
 
-SixteenProcessor::SixteenProcessor() : AudioProcessor (makeBuses()) {}
+juce::AudioProcessorValueTreeState::ParameterLayout SixteenProcessor::makeLayout (dspcore::ParamRefs& refsOut)
+{
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> all;
+    refsOut = dspcore::addParameters (all);
+    return { all.begin(), all.end() };
+}
 
-void SixteenProcessor::prepareToPlay (double, int) {}
-void SixteenProcessor::releaseResources() {}
+namespace
+{
+    /** A factory sound by manifest name, from the embedded kit ("kick_deep" is resource "kick_deep_wav"). */
+    dspcore::Engine::FactorySound sixteenKitSound (const juce::String& name)
+    {
+        int size = 0;
+        const auto* data = SixteenKitData::getNamedResource ((name + "_wav").toRawUTF8(), size);
+        return { data, (size_t) juce::jmax (0, size) };
+    }
+}
 
+SixteenProcessor::SixteenProcessor()
+    : AudioProcessor (makeBuses()),
+      apvts (*this, nullptr, dspcore::savedstate::params, makeLayout (params)),
+      engine (params, JucePlugin_IsSynth == 0, sixteenKitSound)
+{
+    padsCapRaw = apvts.getRawParameterValue ("pads_cap");
+    jassert (padsCapRaw != nullptr);
+    loadKitReferences();
+    loadPadsInBackground();
+    startTimerHz (30);
+}
+
+SixteenProcessor::~SixteenProcessor()
+{
+    stopTimer();
+    loader.removeAllJobs (false, 5000);   // a running load finishes; nothing new starts
+}
+
+/** Each kit sound goes to its manifest pad (0-based); loops have no pad. */
+void SixteenProcessor::loadKitReferences()
+{
+    int size = 0;
+    const auto* json = SixteenKitData::getNamedResource ("manifest_json", size);
+    const auto manifest = juce::JSON::parse (juce::String::fromUTF8 (json, size));
+
+    if (const auto* files = manifest["files"].getArray())
+        for (const auto& file : *files)
+            if (! file["pad"].isVoid())
+                engine.setPadSampleRef ((int) file["pad"], { dspcore::PadSampleRef::Kind::factory, file["name"].toString() });
+
+    jassert (engine.padSampleRef (0).kind == dspcore::PadSampleRef::Kind::factory);   // the manifest was read
+}
+
+/** Decoding runs on the loader thread; the sample store swaps each pad in lock-free. Serial, so a restore
+    queued after the kit load wins. */
+void SixteenProcessor::loadPadsInBackground()
+{
+    loader.addJob ([this]
+    {
+        for (const auto& failure : engine.loadPadSampleRefs())
+            DBG ("Sixteen: " << failure);
+    });
+}
+
+/** Message thread, every tick: frees retired sample buffers, drains the analysis tap (so meters and loudness
+    advance with no editor open) and forwards the 26 s limit switch to the sample store. */
+void SixteenProcessor::timerCallback()
+{
+    engine.samples().collectGarbage();
+    drainAnalysis();
+    applyPadsCap();
+}
+
+void SixteenProcessor::drainAnalysis()
+{
+    // Engine::prepare and releaseResources hold writerLock() around AnalysisTap::prepare (via graph.prepareToPlay), and
+    // the audio thread never takes it. Try, never block: a busy tick (a re-prepare in progress) is skipped.
+    const juce::ScopedTryLock tryLock (engine.writerLock());
+
+    if (tryLock.isLocked() && tapPrepared.load())
+        latest = engine.analysis().read();
+}
+
+/** The cap is an atomic flag the loader reads; the audio thread never sees the parameter for it. Applied on change. */
+void SixteenProcessor::applyPadsCap()
+{
+    const int on = padsCapRaw != nullptr && padsCapRaw->load() >= 0.5f ? 1 : 0;
+
+    if (on != appliedPadsCap)
+    {
+        appliedPadsCap = on;
+        engine.samples().setCapEnabled (on != 0);
+    }
+}
+
+void SixteenProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    engine.prepare (sampleRate, samplesPerBlock);
+    tapPrepared.store (true);
+    setLatencySamples (engine.latencySamples());
+}
+
+void SixteenProcessor::releaseResources()
+{
+    tapPrepared.store (false);
+    engine.releaseResources();
+}
+
+/** Spec 1: the instrument has no input and stereo out (mono out refused); the effect is stereo in and out, or mono
+    in and out (the engine feeds mono to both channels and returns (L+R)/2). */
 bool SixteenProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
-        return false;
+    const auto out = layouts.getMainOutputChannelSet();
 
    #if JucePlugin_IsSynth
-    return layouts.getMainInputChannelSet().isDisabled();
+    return out == juce::AudioChannelSet::stereo() && layouts.getMainInputChannelSet().isDisabled();
    #else
-    return layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo();
+    return (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono())
+           && layouts.getMainInputChannelSet() == out;
    #endif
 }
 
-void SixteenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void SixteenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    buffer.clear();
+    engine.process (buffer, midi, getPlayHead());   // splits big blocks, returns at once on 0 samples
 }
 
 juce::AudioProcessorEditor* SixteenProcessor::createEditor()
@@ -40,18 +144,57 @@ juce::AudioProcessorEditor* SixteenProcessor::createEditor()
     return new SixteenEditor (*this);
 }
 
+/** Saved state: the engine's Sixteen tree (Rack, Pads, Patterns, Panel, Connections) plus Params. Any thread; under
+    the engine's writer lock, so it never sees half of a restore. The Panel node's `source` is the panel source. */
 void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    juce::ValueTree tree;
+
+    {
+        const juce::ScopedLock lock (engine.writerLock());
+        tree = engine.saveState();
+        tree.addChild (apvts.copyState(), -1, nullptr);
+    }
+
+    tree.getOrCreateChildWithName (dspcore::savedstate::panel, nullptr).setProperty ("source", panelSource(), nullptr);
+
     juce::MemoryOutputStream stream (destData, false);
-    state.writeToStream (stream);
+    tree.writeToStream (stream);
 }
 
 void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
-    auto restored = juce::ValueTree::readFromData (data, (size_t) sizeInBytes);
+    const auto restored = juce::ValueTree::readFromData (data, (size_t) sizeInBytes);
 
-    if (restored.hasType (stateType))
-        state = restored;
+    if (! restored.hasType (dspcore::savedstate::root))
+        return;
+
+    // Hosts call this on any thread. The engine's writer lock makes parameters and rack one step against every
+    // other writer (setActive, setPattern, setEffectType, a save); the graph rewiring itself goes to the message
+    // thread (Engine::rebuildConnections). replaceState is thread-safe (juce_AudioProcessorValueTreeState.h:396-404).
+    {
+        const juce::ScopedLock lock (engine.writerLock());
+
+        if (const auto parameters = restored.getChildWithName (apvts.state.getType()); parameters.isValid())
+            apvts.replaceState (parameters.createCopy());   // fx types keep their saved p-values: only setEffectType writes defaults
+
+        engine.restoreState (restored);
+    }
+
+    setPanelSource (restored.getChildWithName (dspcore::savedstate::panel)["source"].toString());   // none saved: no panel
+    loadPadsInBackground();
+}
+
+void SixteenProcessor::setPanelSource (const juce::String& source)
+{
+    const juce::ScopedLock lock (panelLock);
+    panelText = source;
+}
+
+juce::String SixteenProcessor::panelSource() const
+{
+    const juce::ScopedLock lock (panelLock);
+    return panelText;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

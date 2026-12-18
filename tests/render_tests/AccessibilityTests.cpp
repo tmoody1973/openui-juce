@@ -1,6 +1,6 @@
 #include "FormTestHarness.h"
 #include "ChoiceTestHelpers.h"
-#include "SampleForm.h"
+#include "GalleryCatalog.h"
 
 using namespace openui;
 using namespace openui::formtest;
@@ -36,7 +36,7 @@ struct AccessibilityTests : juce::UnitTest
             expectEquals (h.at ("send")->getTitle(), juce::String ("Send"), "Button: its label");
             expectEquals (h.at ("c")->getTitle(), juce::String ("Volume"), "Slider: its label");
             expectEquals (h.at ("b")->getTitle(), juce::String ("Nickname"), "Input with a placeholder: the placeholder");
-            expectEquals (h.at ("d")->getTitle(), juce::String ("user"), "no label or placeholder: the field's name prop, not the statement name (Ruling 22)");
+            expectEquals (h.at ("d")->getTitle(), juce::String ("user"), "no label or placeholder: the field's name prop, not the statement name (m3-rulings.md Ruling 22)");
             expectEquals (h.at ("x")->getTitle(), juce::String ("x"), "nothing else at all: the statement name, last");
             expectEquals (h.at ("e/children/0")->getTitle(), juce::String ("zed"), "unnamed, nothing else: the field name");
             expectEquals (h.at ("ai")->getTitle(), juce::String ("Email address"), "an Input in a FormControl: that label");
@@ -70,7 +70,7 @@ struct AccessibilityTests : juce::UnitTest
                 expectEquals (items[1]->getTitle(), juce::String ("Tips"), "second item: its own label");
             }
 
-            expectEquals (h.at ("g")->getTitle(), juce::String ("topics"), "the group keeps its own title (its field name, Ruling 22)");
+            expectEquals (h.at ("g")->getTitle(), juce::String ("topics"), "the group keeps its own title (its field name, m3-rulings.md Ruling 22)");
             h.patch ("a = FormControl(\"Work email\", ai)\nv = Slider(\"vol\", \"continuous\", 0, 10, 1, [1], \"Loudness\")\n");
             expectEquals (fmEditor (h.at ("ai"))->getTitle(), juce::String ("Work email"), "a changed label reaches the inner editor");
             expectEquals (fmFind<juce::Slider> (h.at ("v"))->getTitle(), juce::String ("Loudness"), "and the inner slider");
@@ -79,7 +79,7 @@ struct AccessibilityTests : juce::UnitTest
         beginTest ("a11y focus: every control that takes input wants keyboard focus");
         {
             FmHarness h;
-            h.load (sample::sampleFormProgram);
+            h.load (gallery::sampleFormProgram());
             auto* name = fmEditor (h.at ("nameInput"));
             auto* slider = fmFind<juce::Slider> (h.at ("volume"));
             expect (name != nullptr && name->getWantsKeyboardFocus(), "text Input");
@@ -92,10 +92,10 @@ struct AccessibilityTests : juce::UnitTest
                     expect (false, juce::String (address) + " has a button");
         }
 
-        beginTest ("a11y tab: from the last field Tab lands on Send, then Reset (Ruling 20: layout order)");
+        beginTest ("a11y tab: from the last field Tab lands on Send, then Reset (m3-rulings.md Ruling 20: layout order)");
         {
             FmHarness h (true);
-            h.load (sample::sampleFormProgram);
+            h.load (gallery::sampleFormProgram());
             const auto radios = openui::choicetest::chButtons (h.at ("plan"));
             auto* send = fmFind<juce::Button> (h.at ("send"));
             auto* reset = fmFind<juce::Button> (h.at ("reset"));
@@ -115,7 +115,7 @@ struct AccessibilityTests : juce::UnitTest
         beginTest ("a11y order: explicit focus order is the tree's visit order");
         {
             FmHarness h;
-            h.load (sample::sampleFormProgram);
+            h.load (gallery::sampleFormProgram());
             const char* inTreeOrder[] = { "root", "contact", "nameField", "nameInput", "emailField", "emailInput", "volumeField",
                                           "volume", "topicsField", "topics", "planField", "plan", "send", "reset", "status" };   // the Form lays fields out above its buttons
             int previous = 0;

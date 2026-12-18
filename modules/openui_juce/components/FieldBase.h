@@ -2,7 +2,10 @@
 
 #include "Standard.h"
 #include "../lang/Validation.h"
+#include "../render/ValueBindings.h"
 
+#include <memory>
+#include <optional>
 #include <utility>
 
 // What every form field control shares (Task 9 built it inside TextFields.cpp; Task 10 moved it here so the
@@ -18,16 +21,16 @@
 //     `shownText` became `shownValue`, `applyIncoming (String)` became `applyIncoming (var)`, `write (String)`
 //     became `write (var)`; Input, TextArea and Select convert with `fieldText`;
 //   - `validationValue()`: what validation checks; by default `shownValue()`;
-//   - there is no default write (Ruling 16): a control SHOWS its default while the store has no entry and writes
+//   - there is no default write (m3-rulings.md Ruling 16): a control SHOWS its default while the store has no entry and writes
 //     nothing at mount, as Task 9's Input does; validation checks what is shown.
 //
-// HELD TEXT (Ruling 24). While the field's own statement (ComponentValue::statementId) is open, a person's edits stay in
+// HELD TEXT (m3-rulings.md Ruling 24). While the field's own statement (ComponentValue::statementId) is open, a person's edits stay in
 // the widget and are written once, when the statement closes, to the final name and binding. Consequences: held text is
 // dropped if the component is destroyed while its statement is open (it has no final identity, so there is nowhere
-// correct to write it); an @Reset during the open window does not clear it, the held typing wins on close, as Ruling 23
+// correct to write it); an @Reset during the open window does not clear it, the held typing wins on close, as m3-rulings.md Ruling 23
 // says (a person's typing beats a model default).
 //
-// READING WHILE OPEN (Ruling 24a). While the statement is open the control also reads nothing from the store (no value
+// READING WHILE OPEN (m3-rulings.md Ruling 24a). While the statement is open the control also reads nothing from the store (no value
 // under a half-written `$var` or field name): it shows what the person typed, else its own default. "Its own default"
 // is NOT the same for every control, and that is deliberate (no behaviour change in the fix round):
 //   - an unbound Input, TextArea or Select reads `incomingValue()`, which returns void while open, so they show EMPTY
@@ -73,7 +76,7 @@ namespace openui::render
 
     /** Display text for a value: the language's own ECMA ToString (null and void are empty). One helper for every
         label, title and field text, so 5 shows "5" (not juce's "5.0") and NaN, which juce::var::toString() would
-        cast to int (undefined, juce_String.cpp:2281), shows "NaN". Ruling 29. */
+        cast to int (undefined, juce_String.cpp:2281), shows "NaN". */
     inline juce::String fieldText (const juce::var& v)
     {
         return lang::toJsString (v);
@@ -81,11 +84,20 @@ namespace openui::render
 
     //==========================================================================
     /** What Input, TextArea, Select, the choice controls and the slider share. */
-    class FieldBase : public RenderedComponent, public FormFieldStatus
+    class FieldBase : public RenderedComponent, public FormFieldStatus, private BindingClient
     {
     public:
         explicit FieldBase (juce::String type) : componentType (std::move (type)) {}
-        ~FieldBase() override  { leaveValidation(); }
+        ~FieldBase() override
+        {
+            leaveValidation();
+
+            if (services != nullptr)
+                services->bindingClients.remove (this);
+
+            // `connection` is destroyed with the members, in this destructor: while the host's bindings still exist (the host
+            // removes them from the Panel, or deletes the Panel, before it deletes them).
+        }
 
         void update (const ComponentProps& p, const RenderContext& ctx) override
         {
@@ -93,7 +105,7 @@ namespace openui::render
             const auto it = p.bindings.find ("value");
             auto newVar = it != p.bindings.end() ? it->second : juce::String();
 
-            // Ruling 24: while this field's own statement is open its name and binding may be half-written, so the person's
+            // m3-rulings.md Ruling 24: while this field's own statement is open its name and binding may be half-written, so the person's
             // edits stay in the widget and nothing is registered under a partial identity. When the statement closes, the edits
             // made meanwhile are written once to the final identity: a `$var` nobody wrote takes them (a touched one wins);
             // an unbound field gets its form field under its final name.
@@ -138,13 +150,19 @@ namespace openui::render
                 ctx.runtime->bindField (ctx.formName, name, componentType, newVar, shownValue());   // the carry
             }
 
+            joinServices (ctx.services);
             runtime = ctx.runtime;
             streaming = ctx.streaming;
             name = newName;
             form = ctx.formName;
             boundVar = newVar;
             rules = p.props["rules"];
+            lastProps = p.props;
             syncValidation (ctx.validation);
+
+            if (! ctx.statementOpen)
+                refreshBinding();   // not under a half-written name
+
             applyProps (p.props);
 
             statementOpen = ctx.statementOpen;
@@ -159,6 +177,48 @@ namespace openui::render
         bool fieldRequired() const override        { return rules["required"].isBool() && (bool) rules["required"]; }
 
     protected:
+        /** The Panel's runtime and the enclosing form's name, for a control that dispatches a link click (Task 2.4). */
+        lang::Runtime* hostRuntime() const noexcept       { return runtime; }
+        const juce::String& hostForm() const noexcept     { return form; }
+
+        /** Whether this control's own `$variable` can be a host-owned value (ValueBindings): the Slider and the Select do. */
+        virtual bool acceptsBinding() const  { return false; }
+        /** Whether the Panel should tell this control when its ValueBindings is replaced or removed. A control that binds
+            something other than its `$variable` (a switch group binds its items, by name) says yes and overrides
+            `bindingsReplaced`. */
+        virtual bool followsBindings() const  { return acceptsBinding(); }
+        /** The Panel's ValueBindings changed: drop or remake whatever this control connected itself (synchronously: nothing
+            connected may outlive the bindings it came from). True when the control's connections changed, so it shows
+            itself again. */
+        virtual bool bindingsReplaced()  { return false; }
+        /** The host's bindings (may be null). */
+        ValueBindings* hostBindings() const noexcept  { return services != nullptr ? services->bindings : nullptr; }
+        /** The host described this control's `$variable` and the connection is made (`boundValue()` is set), or it stopped
+            being so. Default: show the props and the store's value again. */
+        virtual void bindingChanged()
+        {
+            applyProps (lastProps);
+            showStoredValue();
+        }
+
+        /** Shows the store's current value again, unless a held edit is waiting for its statement to close. */
+        void showStoredValue()
+        {
+            if (runtime != nullptr && ! (held && statementOpen))
+                applyIncoming (currentIncoming());
+        }
+
+        /** Where the value comes from: form, name and bound variable. A change means a different value, not an echo. */
+        juce::String valueSource() const  { return form + "\n" + name + "\n" + boundVar; }
+        /** About to drop the connection (a gesture left open must be closed on it). Not called from the destructor. */
+        virtual void connectionDropping() {}
+        /** The host's value changed (message thread). Show it; write nothing back. */
+        virtual void hostChanged (const juce::var&) {}
+
+        bool isBound() const noexcept                        { return bound.has_value(); }
+        const BoundValue& boundValue() const                 { return *bound; }
+        BindingConnection* link() const noexcept             { return connection.get(); }
+
         virtual void applyProps (const juce::var& props) = 0;
         /** Shows the store's value (void: none) unless a person's edit has not reached the store yet. */
         virtual void applyIncoming (const juce::var& value) = 0;
@@ -169,6 +229,9 @@ namespace openui::render
 
         bool hasRules() const        { return fieldHasRules (rules); }
         bool isStreaming() const     { return streaming; }
+        /** The `$variable` this field's value is bound to (empty: none), and whether its statement is still open. */
+        const juce::String& valueVar() const noexcept  { return boundVar; }
+        bool isStatementOpen() const noexcept          { return statementOpen; }
 
         /** Whether the value `applyIncoming` was handed is stored: an unbound field has an entry, a bound one a value. */
         bool hasStoredValue (const juce::var& incoming) const  { return boundVar.isNotEmpty() ? ! incoming.isVoid() : storeHasEntry(); }
@@ -185,7 +248,7 @@ namespace openui::render
         {
             if (statementOpen)
             {
-                held = true;   // Ruling 24: no name or binding is final yet; update() writes it when the statement closes
+                held = true;   // m3-rulings.md Ruling 24: no name or binding is final yet; update() writes it when the statement closes
                 return;
             }
 
@@ -198,13 +261,33 @@ namespace openui::render
 
             if (var.isNotEmpty())
             {
-                rt->bindField (f, n, type, var, {});   // Ruling 7: the form reads the var at event time
+                rt->bindField (f, n, type, var, {});   // m3-rulings.md Ruling 7: the form reads the var at event time
                 rt->setState (var, value);
             }
             else
             {
                 rt->setPlainField (f, n, type, value);   // not setFieldValue: no tree-wide lookup by name
             }
+        }
+
+        /** A host-owned item changed this control's value (a person's click on a bound toggle, or the host moving it): the
+            store's record is brought in step as the host's write, not the person's. Same holding rule as `write`. */
+        void writeFromHost (const juce::var& value)
+        {
+            if (statementOpen || boundVar.isEmpty())
+            {
+                write (value);   // held, or a form field only: nothing named to write as the host
+                return;
+            }
+
+            if (runtime == nullptr || name.isEmpty())
+                return;
+
+            written = true;
+            auto* rt = runtime;
+            const auto f = form, n = name, type = componentType, var = boundVar;
+            rt->bindField (f, n, type, var, {});   // as `write`: the form reads the var at event time
+            rt->setHostState (var, value);
         }
 
         /** validateField: the first failing rule's message, or no error. */
@@ -220,10 +303,91 @@ namespace openui::render
         void clearError()  { setError ({}); }
 
     private:
+        void bindingsChanged() override
+        {
+            const auto own = refreshBinding();
+            const auto items = bindingsReplaced();   // both run: neither may be skipped by the other
+
+            if ((own || items) && runtime != nullptr)   // the connections are dropped regardless; only the redraw needs the runtime
+                bindingChanged();
+        }
+
+        void joinServices (PanelServices* s)
+        {
+            if (s == services)
+                return;
+
+            if (services != nullptr)
+                services->bindingClients.remove (this);
+
+            services = s;
+
+            if (services != nullptr && followsBindings())
+                services->bindingClients.add (this);
+        }
+
+        /** Makes, keeps or drops the connection so it matches the host's bindings and `boundVar`. True when it changed. */
+        bool refreshBinding()
+        {
+            auto* host = services != nullptr && acceptsBinding() ? services->bindings : nullptr;
+
+            if (host != nullptr && boundVar.isNotEmpty())
+            {
+                if (connection != nullptr && connectedTo == host && connectedName == boundVar)
+                    return false;
+
+                if (auto described = host->describe (boundVar))
+                {
+                    dropConnection();
+                    juce::Component::SafePointer<FieldBase> self (this);
+                    connection = host->connect (boundVar, [self] (const juce::var& v)
+                                                {
+                                                    if (self != nullptr)
+                                                        self->hostChanged (v);
+                                                });
+
+                    if (connection != nullptr)
+                    {
+                        connectedTo = host;
+                        connectedName = boundVar;
+                        bound = std::move (described);
+                        return true;
+                    }
+
+                    return false;
+                }
+            }
+
+            if (connection == nullptr && ! bound)
+                return false;
+
+            dropConnection();
+            return true;
+        }
+
+        void dropConnection()
+        {
+            if (connection != nullptr)
+                connectionDropping();
+
+            connection.reset();
+            bound.reset();
+            connectedTo = nullptr;
+            connectedName = {};
+        }
+
+        juce::var currentIncoming() const
+        {
+            if (runtime != nullptr && boundVar.isNotEmpty())
+                return runtime->store().get (boundVar);
+
+            return runtime != nullptr ? incomingValue (lastProps) : juce::var();
+        }
+
         juce::var incomingValue (const juce::var& props) const
         {
             if (statementOpen)
-                return {};   // Ruling 24a: no read under a half-written name or binding; the control's own default shows
+                return {};   // m3-rulings.md Ruling 24a: no read under a half-written name or binding; the control's own default shows
 
             if (boundVar.isNotEmpty())
                 return props["value"];   // the reconciler put the variable's value here
@@ -287,6 +451,12 @@ namespace openui::render
 
         const juce::String componentType;
         lang::Runtime* runtime = nullptr;
+        PanelServices* services = nullptr;                 // for the binding hook; kept until this is destroyed (R11 rule 5)
+        std::optional<BoundValue> bound;                   // what the host says boundVar is, while connected
+        std::unique_ptr<BindingConnection> connection;
+        ValueBindings* connectedTo = nullptr;
+        juce::String connectedName;
+        juce::var lastProps;
         FormValidation* validation = nullptr;   // the group this field is registered with
         juce::String name, form, boundVar, registeredName, registeredRules, error, shownError;
         juce::var rules;

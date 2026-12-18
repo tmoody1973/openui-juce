@@ -1,6 +1,7 @@
 #include "../../apps/sixteen/RequestController.h"
 #include "../../apps/sixteen/SixteenProcessor.h"
 #include "../../apps/sixteen/SixteenTools.h"
+#include "../../apps/sixteen/SixteenPrompt.h"
 
 #include <openui_audio/openui_audio.h>
 #include <SixteenKitData.h>
@@ -184,7 +185,13 @@ namespace
         SixteenProcessor processor;
         audio::PadServices services = makeServices();
         render::ComponentRegistry registry = makeRegistry();
-        sixteen::SixteenTools tools { [] (int, int) { return true; }, kitManifest() };
+        std::vector<std::pair<int, std::array<int, 16>>> patternCalls;   // every set_pattern the panel's tools received
+        sixteen::SixteenTools tools { [] (int, int) { return true; }, kitManifest(),
+                                      [this] (int pad, const std::array<int, 16>& v)
+                                      {
+                                          patternCalls.push_back ({ pad, v });
+                                          return processor.setToolPattern (pad, v);
+                                      } };
         render::Panel panel { registry, {}, tools };
         audio::ParameterBridge bridge { processor, panel };   // after the panel: destroyed before it
         std::vector<Status> statuses;
@@ -225,6 +232,7 @@ public:
         replay();
         live();
         followUps();
+        groove();
         savedState();
     }
 
@@ -713,6 +721,86 @@ private:
             expect (r.program().contains ("p2 = Pad(2)") && r.program().contains ("swing = TextContent"), "merged: " + r.program());
             expectEquals (transport::parseStoredMessage (r.processor.panelSource()).content, r.program(), "the saved source is the merged program");
             expect (r.saved().isEmpty(), "a replay writes no recording");
+        }
+    }
+
+    void groove()
+    {
+        beginTest ("the preamble's groove example runs set_pattern for pads 1, 3 and 7");
+        {
+            Rig r;
+            r.panel.push (sixteenGrooveProgram() + "root = Stack([play, groove])\n");
+            r.panel.end();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (r.processor.getEngine().sequencer().storedPattern (0)[0] == 0, "nothing runs on load");
+            expect (r.patternCalls.empty(), "a Mutation runs only from a click");
+
+            auto* button = formtest::fmFind<juce::Button> (r.panel.reconciler().find ("groove"));
+            expect (button != nullptr, "the groove Button exists");
+
+            if (button != nullptr)
+            {
+                button->triggerClick();
+                formtest::fmWaitFor ([&] { return r.patternCalls.size() >= 3; }, 3000);
+            }
+
+            expectEquals ((int) r.patternCalls.size(), 3, "one set_pattern per pad");
+
+            if (r.patternCalls.size() == 3)
+            {
+                expectEquals (r.patternCalls[0].first, 1);
+                expectEquals (r.patternCalls[1].first, 3);
+                expectEquals (r.patternCalls[2].first, 7);
+                expectEquals (r.patternCalls[0].second[8], 112, "kick on step 9");
+                expectEquals (r.patternCalls[1].second[4], 112, "snare on step 5");
+                expectEquals (r.patternCalls[2].second[1], 60, "hat on every step");
+            }
+
+            // The play switch drives seq_play: a click moves the parameter.
+            expect (! (bool) *r.processor.parameters().getRawParameterValue ("seq_play"), "stopped to begin with");
+
+            if (auto* toggle = formtest::fmFind<juce::Button> (r.panel.reconciler().find ("play")))
+            {
+                toggle->triggerClick();
+                formtest::fmWaitFor ([&] { return *r.processor.parameters().getRawParameterValue ("seq_play") > 0.5f; }, 3000);
+                expect (*r.processor.parameters().getRawParameterValue ("seq_play") > 0.5f, "the play switch turned seq_play on");
+            }
+            else
+            {
+                expect (false, "the play switch exists");
+            }
+        }
+
+        beginTest ("set_pattern reaches the engine: pad n is index n - 1, steps fill 1 to 16, the rest are off");
+        {
+            SixteenProcessor p;
+            std::array<int, 16> steps {};
+
+            for (int i = 0; i < 16; ++i)
+                steps[(size_t) i] = i + 1;
+
+            expect (p.setToolPattern (1, steps), "pad 1");
+            expect (p.setToolPattern (16, steps), "pad 16");
+            expect (! p.setToolPattern (0, steps) && ! p.setToolPattern (17, steps), "pads outside 1 to 16 are refused");
+
+            const auto& seq = p.getEngine().sequencer();
+
+            for (const int index : { 0, 15 })
+            {
+                const auto& stored = seq.storedPattern (index);
+
+                for (int i = 0; i < 16; ++i)
+                    expectEquals ((int) stored[(size_t) i], i + 1, "pad index " + juce::String (index) + " step " + juce::String (i + 1));
+
+                for (size_t i = 16; i < stored.size(); ++i)
+                    expectEquals ((int) stored[i], 0, "step " + juce::String ((int) i + 1) + " is off");
+            }
+
+            expectEquals ((int) seq.storedPattern (1)[0], 0, "pad 2 is untouched");
+            expectEquals ((int) seq.storedPattern (14)[0], 0, "pad 15 is untouched");
         }
     }
 

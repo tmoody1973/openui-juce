@@ -202,3 +202,13 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new SixteenProcessor();
 }
+
+bool SixteenProcessor::setToolPattern (int pad, const std::array<int, 16>& velocities)
+{
+    dspcore::Sequencer::Pattern steps {};   // steps 17 to 64 stay off
+
+    for (size_t i = 0; i < velocities.size(); ++i)
+        steps[i] = (uint8_t) juce::jlimit (0, 127, velocities[i]);
+
+    return engine.setPattern (pad - 1, steps);   // under the engine's writer lock; false outside 0 to 15
+}

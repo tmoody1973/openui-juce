@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <dsp_core/dsp_core.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -36,6 +37,10 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     dspcore::Engine& getEngine() noexcept { return engine; }
+
+    /** Message thread: the set_pattern tool's write. `pad` is 1 to 16 (the engine's is 0 to 15); the 16 velocities
+        (0 = off) fill steps 1 to 16 of the engine's 64-step pattern and the rest are off. False for a bad pad. */
+    bool setToolPattern (int pad, const std::array<int, 16>& velocities);
     juce::AudioProcessorValueTreeState& parameters() noexcept { return apvts; }
 
     /** Message thread: the readout from the most recent drain. Until the first drain nothing is measured:

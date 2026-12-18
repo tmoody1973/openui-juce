@@ -34,6 +34,14 @@ namespace
         return entries.joinIntoString (", ");
     }
 
+    const char* const transportStatement = "$transport = {}";
+    const char* const playStatement = "play = SwitchGroup(\"transport\", [SwitchItem(\"Play\", \"\", \"seq_play\")], \"clear\", $transport)";
+    const char* const grooveStatements =
+        "kick = Mutation(\"set_pattern\", {pad: 1, steps: [112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0]})\n"
+        "snare = Mutation(\"set_pattern\", {pad: 3, steps: [0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0]})\n"
+        "hat = Mutation(\"set_pattern\", {pad: 7, steps: [90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60]})\n"
+        "groove = Button(\"Basic groove\", Action([@Run(kick), @Run(snare), @Run(hat)]))";
+
     juce::String sixteenPreamble (const juce::var& kitManifest)
     {
         return "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\n"
@@ -49,15 +57,17 @@ namespace
                "For a filter on every pad write sixteen Knobs, one per pad, each bound to its own pad{n}_cutoff, in one wrapping row Stack so they sit compactly.\n"
                "A Mutation runs only from a click (@Run in a Button's action), never on load. "
                "For a groove or swing request, keep the pads already on the panel and add two things. "
-               "First a play control bound to $seq_play: `$transport = {}` and `play = SwitchGroup(\"transport\", [SwitchItem(\"Play\", \"\", \"seq_play\")], \"clear\", $transport)`; "
+               "First a play control bound to $seq_play: `" + juce::String (transportStatement) + "` and `" + juce::String (playStatement) + "`; "
                "in a DAW the host's transport starts and stops play and this switch does nothing, so label it \"Play (in a DAW, the host plays)\". "
                "Second a Button that writes a basic groove with set_pattern, one @Run per pad in an ordered Action, using the kit's kick (pad 1), snare (pad 3) and closed hat (pad 7). "
                "Swing moves the even steps, so give the hat every step:\n"
-               "kick = Mutation(\"set_pattern\", {pad: 1, steps: [112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0]})\n"
-               "snare = Mutation(\"set_pattern\", {pad: 3, steps: [0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0]})\n"
-               "hat = Mutation(\"set_pattern\", {pad: 7, steps: [90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60]})\n"
-               "groove = Button(\"Basic groove\", Action([@Run(kick), @Run(snare), @Run(hat)]))";
+             + juce::String (grooveStatements);
     }
+}
+
+juce::String sixteenGrooveProgram()
+{
+    return juce::String (transportStatement) + "\n" + playStatement + "\n" + grooveStatements + "\n";
 }
 
 juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry)

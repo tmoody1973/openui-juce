@@ -41,15 +41,7 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     : AudioProcessorEditor (p), owner (p), seams (std::move (s)),
       services (makeServices()),
       tools ([&p] (int note, int velocity) { return p.getEngine().postNote (note, velocity); }, kitManifest(),
-             [&p] (int pad, const std::array<int, 16>& velocities)
-             {
-                 dspcore::Sequencer::Pattern steps {};   // the rest of the 64 steps stay off
-
-                 for (size_t i = 0; i < velocities.size(); ++i)
-                     steps[i] = (uint8_t) velocities[i];
-
-                 return p.getEngine().setPattern (pad - 1, steps);   // under the engine's writer lock; false for a bad pad
-             }),
+             [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); }),
       panelView (registerAll (registry, services), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },

@@ -16,3 +16,7 @@ juce::var sixteenPromptOptions (const juce::var& kitManifest);
 
 /** `generateSystemPrompt (sixteenLibrarySpec (registry), sixteenPromptOptions (kitManifest))`. */
 juce::String sixteenSystemPrompt (const openui::render::ComponentRegistry& registry, const juce::var& kitManifest);
+
+/** The groove example the preamble teaches, as statements: `$transport`, `play` (a SwitchGroup binding seq_play), the three
+    set_pattern Mutations and the `groove` Button. A program adds its own `root`. The preamble is built from the same text. */
+juce::String sixteenGrooveProgram();

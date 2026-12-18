@@ -40,10 +40,11 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p) : SixteenEditor (p, productio
 SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     : AudioProcessorEditor (p), owner (p), seams (std::move (s)),
       services (makeServices()),
+      waveformServices (makeWaveformServices()),
       tools ([&p] (int note, int velocity) { return p.getEngine().postNote (note, velocity); }, kitManifest(),
              [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); },
              p.toolSampleHost()),
-      panelView (registerAll (registry, services), {}, tools),
+      panelView (registerAll (registry, services, waveformServices), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },
                   [this] (const sixteen::RequestController::Status& status) { statusChanged (status); }, seams.recordings)
@@ -138,12 +139,13 @@ SixteenEditor::Seams SixteenEditor::productionSeams (SixteenProcessor& p)
              {} };
 }
 
-const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::render::ComponentRegistry& r, openui::audio::PadServices& s)
+const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::render::ComponentRegistry& r, openui::audio::PadServices& s, openui::audio::WaveformServices& w)
 {
     openui::render::registerStandardComponents (r);
     openui::audio::registerPadComponents (r, s);
     openui::audio::registerKnob (r);
     openui::audio::registerProgress (r);
+    openui::audio::registerWaveform (r, w);
     return r;
 }
 
@@ -157,6 +159,19 @@ openui::audio::PadServices SixteenEditor::makeServices()
     s.activity = &activity;
     s.onPadsShown = [this] (int shown) { controller.setPadsShown (shown); };
     return s;
+}
+
+/** A library sample's WAV bytes by manifest name, from the embedded kit and loops (the same resources the engine plays). */
+openui::audio::WaveformServices SixteenEditor::makeWaveformServices()
+{
+    openui::audio::WaveformServices w;
+    w.sampleBytes = [] (const juce::String& name)
+    {
+        int size = 0;
+        const auto* data = SixteenKitData::getNamedResource ((name + "_wav").toRawUTF8(), size);
+        return data != nullptr ? juce::MemoryBlock (data, (size_t) size) : juce::MemoryBlock();
+    };
+    return w;
 }
 
 void SixteenEditor::build (const juce::String& request)  { controller.build (request); }

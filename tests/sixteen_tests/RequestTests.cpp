@@ -250,6 +250,7 @@ namespace
                                 .getChildFile ("sixteen-request-tests-" + juce::String::toHexString (juce::Random().nextInt64()));
         SixteenProcessor processor;
         audio::PadServices services = makeServices();
+        audio::WaveformServices waveforms;
         render::ComponentRegistry registry = makeRegistry();
         std::vector<std::pair<int, std::array<int, 16>>> patternCalls;   // every set_pattern the panel's tools received
         sixteen::SixteenTools tools { [] (int, int) { return true; }, kitManifest(),
@@ -278,6 +279,7 @@ namespace
             audio::registerPadComponents (r, services);
             audio::registerKnob (r);
             audio::registerProgress (r);
+            audio::registerWaveform (r, waveforms);
             return r;
         }
     };
@@ -297,6 +299,7 @@ public:
     {
         tools();
         loadSample();
+        audition();
         replay();
         live();
         followUps();
@@ -305,6 +308,161 @@ public:
     }
 
 private:
+    /** S4: `audition_sample` through the preview player, every name a person can click, and the stop rules. */
+    void audition()
+    {
+        const auto blocks = [] (SixteenProcessor& p, int count)
+        {
+            juce::AudioBuffer<float> buffer (p.getTotalNumOutputChannels(), 512);
+            juce::MidiBuffer midi;
+
+            for (int i = 0; i < count; ++i)
+            {
+                buffer.clear();
+                p.processBlock (buffer, midi);
+            }
+        };
+
+        beginTest ("audition_sample plays a loop");
+        {
+            SixteenProcessor p;
+            p.prepareToPlay (48000.0, 512);
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, p.toolSampleHost());
+
+            const auto r = callToolLater (t, "audition_sample", R"({"name": "loop_swung_90"})");
+            expect (r.ok, r.message);
+            expectEquals (r.data["name"].toString(), juce::String ("loop_swung_90"));
+            expect ((double) r.data["seconds"] > 1.0, "a loop is longer than a second");
+            expectWithinAbsoluteError ((double) r.data["seconds"], p.getEngine().auditionSeconds ("loop_swung_90"), 0.01);
+            blocks (p, 2);
+            expect (p.getEngine().isAuditioning(), "the preview is sounding after the next audio block");
+
+            const auto kit = callToolLater (t, "audition_sample", R"({"name": "kick_deep"})");
+            expect (kit.ok && kit.data["name"].toString() == "kick_deep", "a different name switches to it");
+        }
+
+        beginTest ("audition_sample: the same name stops, and so does null");
+        {
+            SixteenProcessor p;
+            p.prepareToPlay (48000.0, 512);
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, p.toolSampleHost());
+
+            expect (callToolLater (t, "audition_sample", R"({"name": "loop_perc_128"})").ok);
+            blocks (p, 2);
+            expect (p.getEngine().isAuditioning());
+
+            const auto stop = callToolLater (t, "audition_sample", R"({"name": "loop_perc_128"})");
+            expect (stop.ok && (bool) stop.data["stopped"], "the playing name answers { stopped: true }");
+            blocks (p, 4);
+            expect (! p.getEngine().isAuditioning(), "faded out and stopped");
+
+            expect (callToolLater (t, "audition_sample", R"({"name": "loop_perc_128"})").data["name"].toString() == "loop_perc_128",
+                    "after a stop the same name plays again");
+            const auto none = callToolLater (t, "audition_sample", R"({"name": null})");
+            expect (none.ok && (bool) none.data["stopped"], "null stops");
+            blocks (p, 4);
+            expect (! p.getEngine().isAuditioning());
+            expect (callToolLater (t, "audition_sample", R"({"name": null})").ok, "null with nothing playing is not an error");
+        }
+
+        beginTest ("audition_sample: a sound that has ended plays again when its name is clicked again");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, p.toolSampleHost());
+            expect (callToolLater (t, "audition_sample", R"({"name": "hat_closed"})").ok);
+            juce::Thread::sleep ((int) (p.getEngine().auditionSeconds ("hat_closed") * 1000.0) + 100);
+            const auto again = callToolLater (t, "audition_sample", R"({"name": "hat_closed"})");
+            expect (again.ok && ! again.data.hasProperty ("stopped"), "it plays, not stops");
+        }
+
+        beginTest ("audition_sample: an unknown name is a tool-error");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, p.toolSampleHost());
+
+            for (const char* bad : { R"({"name": "no_such_sound"})", R"({})", R"({"name": 3})", R"({"name": "kick_deep", "pad": 1})" })
+            {
+                const auto r = callToolLater (t, "audition_sample", bad);
+                expect (! r.ok && r.code == "tool-error", juce::String (bad) + " is refused");
+            }
+
+            sixteen::SixteenTools none ([] (int, int) { return true; }, kitManifest());
+            const auto r = callToolLater (none, "audition_sample", R"({"name": "kick_deep"})");
+            expect (! r.ok && r.code == "tool-error", "a host that cannot audition refuses");
+        }
+
+        beginTest ("the preamble's samples example: a sortable Table, a Play Button per row, nothing runs on load");
+        {
+            std::vector<juce::String> played;
+            sixteen::SampleHost host;
+            host.audition = [&played] (const juce::String& name, std::function<void (sixteen::SampleAudition)> done)
+            {
+                played.push_back (name);
+                done ({ true, {}, 1.0 });
+            };
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, host);
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            audio::WaveformServices waves;
+            audio::registerWaveform (registry, waves);
+            render::Panel panel { registry, {}, t };
+            panel.setSize (900, 1200);
+            panel.push (sixteenSamplesProgram());
+            panel.end();
+            panel.flushForTesting();
+            formtest::fmPump();
+            panel.flushForTesting();
+
+            expect (panel.diagnostics().empty(), "no diagnostics: " + problems (panel.diagnostics()));
+            expect (played.empty(), "a Mutation runs only from a click");
+
+            std::vector<juce::Button*> buttons;
+            std::function<void (juce::Component*)> collect = [&] (juce::Component* c)
+            {
+                for (auto* child : c->getChildren())
+                {
+                    if (auto* b = dynamic_cast<juce::Button*> (child); b != nullptr && b->getButtonText() == "Play")
+                        buttons.push_back (b);
+
+                    collect (child);
+                }
+            };
+            collect (panel.reconciler().find ("table"));
+            expectEquals ((int) buttons.size(), 10, "a Play Button on each row of the Table's first page (10 rows a page)");
+
+            if (! buttons.empty())
+            {
+                buttons.front()->triggerClick();
+                formtest::fmWaitFor ([&] { return ! played.empty(); }, 3000);
+                expectEquals ((int) played.size(), 1);
+                bool known = false;
+                const auto manifest = kitManifest();
+
+                for (const auto& f : *manifest["files"].getArray())
+                    known = known || (! played.empty() && f["name"].toString() == played[0]);
+
+                expect (known, "the row's own name reached audition_sample: " + (played.empty() ? juce::String() : played[0]));
+            }
+        }
+
+        beginTest ("every list_samples row auditions, loops included");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, p.toolSampleHost());
+            int heard = 0;
+            const auto manifest = kitManifest();
+
+            for (const auto& f : *manifest["files"].getArray())
+            {
+                const auto r = callToolLater (t, "audition_sample", "{\"name\": \"" + f["name"].toString() + "\"}");
+                expect (r.ok && ! r.data.hasProperty ("stopped"), f["name"].toString() + " plays");
+                ++heard;
+            }
+
+            expectEquals (heard, 19);
+        }
+    }
+
     /** S3: `load_sample` on the loader thread, the cap's refusal with its numbers, and P12 through the tool. */
     void loadSample()
     {
@@ -405,7 +563,7 @@ private:
         {
             std::vector<std::pair<int, int>> posted;
             sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
-            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample"));
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample"));
 
             const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
             expect (hit.ok, hit.message);

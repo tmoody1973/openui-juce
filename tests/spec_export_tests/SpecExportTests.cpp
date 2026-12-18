@@ -23,6 +23,8 @@ public:
         openui::audio::registerPadComponents (sixteen, services);
         openui::audio::registerKnob (sixteen);
         openui::audio::registerProgress (sixteen);
+        openui::audio::WaveformServices waveforms;   // no Waveform is ever created here
+        openui::audio::registerWaveform (sixteen, waveforms);
 
         const auto manifest = kitManifest();
 

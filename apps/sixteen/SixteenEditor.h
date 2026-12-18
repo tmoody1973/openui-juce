@@ -66,8 +66,9 @@ public:
 
 private:
     static Seams productionSeams (SixteenProcessor&);
-    static const openui::render::ComponentRegistry& registerAll (openui::render::ComponentRegistry&, openui::audio::PadServices&);
+    static const openui::render::ComponentRegistry& registerAll (openui::render::ComponentRegistry&, openui::audio::PadServices&, openui::audio::WaveformServices&);
     openui::audio::PadServices makeServices();
+    static openui::audio::WaveformServices makeWaveformServices();
     bool padKeysCanHandleKeys() const;
     void grabFocusIfShown();
     void build (const juce::String& request);
@@ -84,6 +85,7 @@ private:
     openui::render::ComponentRegistry registry;   // standard components, Pad, PadGrid and Knob
     openui::audio::PadActivity activity;
     openui::audio::PadServices services;
+    openui::audio::WaveformServices waveformServices;
     sixteen::SixteenTools tools;
     openui::render::Panel panelView;              // light theme
     openui::audio::ParameterBridge bridge;

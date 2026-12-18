@@ -12,7 +12,7 @@
   license:            AGPLv3
   minimumCppStandard: 20
 
-  dependencies:       openui_juce juce_audio_processors
+  dependencies:       openui_juce juce_audio_processors juce_audio_utils
 
  END_JUCE_MODULE_DECLARATION
 
@@ -23,8 +23,10 @@
 
 #include <openui_juce/openui_juce.h>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_utils/juce_audio_utils.h>
 
 #include "bridge/ParameterBridge.h"
 #include "components/Pads.h"
 #include "components/Knob.h"
 #include "components/Progress.h"
+#include "components/Waveform.h"

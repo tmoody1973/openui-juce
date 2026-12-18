@@ -80,6 +80,20 @@ namespace
     const char* const lofiStatement = "lofi = SwitchGroup(\"mode\", [SwitchItem(\"1988 mode\", \"\", \"pads_lofi\")], \"clear\", $mode)";
     const char* const secondsStatement = "seconds = Progress($pads_seconds_left, 26, \"Seconds left\")";
 
+    // Request 4: a sortable Table of list_samples, a Play Button per row and a Waveform of the row last played. A Mutation is a
+    // named statement that reads its arguments from $variables, so a row's button first sets $sample and then runs `audition`.
+    const char* const samplesStatements =
+        "$sortField = \"name\"\n"
+        "$sample = \"\"\n"
+        "samples = Query(\"list_samples\", {}, [])\n"
+        "audition = Mutation(\"audition_sample\", {name: $sample})\n"
+        "sorted = @Sort(samples, $sortField, \"asc\")\n"
+        "sortBy = Select(\"sort\", [SelectItem(\"name\", \"Name\"), SelectItem(\"tempo\", \"Tempo\"), SelectItem(\"key\", \"Key\"), SelectItem(\"seconds\", \"Length\")], \"Sort by\", {}, $sortField)\n"
+        "table = Table([Col(\"Sample\", sorted.name), Col(\"Seconds\", sorted.seconds, \"number\"), Col(\"Tempo\", sorted.tempo, \"number\"), Col(\"Key\", sorted.key), "
+        "Col(\"Play\", @Each(sorted, \"s\", Button(\"Play\", Action([@Set($sample, s.name), @Run(audition)]), \"secondary\", \"normal\", \"small\")))])\n"
+        "wave = Waveform($sample)\n"
+        "root = Stack([sortBy, table, wave])\n";
+
     juce::String sixteenPreamble (const juce::var& kitManifest)
     {
         return "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\n"
@@ -106,13 +120,23 @@ namespace
              + juce::String (modeStatement) + "`, `" + lofiStatement + "` and `" + secondsStatement + "`. "
                "$pads_seconds_left is a read-only counter the host keeps (also $pads_seconds_used); never write to either, and never declare them. "
                "The 26 s limit on loaded samples is enforced by the pads_cap parameter: a second switch bound to $pads_cap turns it on, and until it is on a load past 26 s is not refused. "
-               "To put a library sample on a pad, run the load_sample Mutation from a Button's @Run. Say \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";
+               "To put a library sample on a pad, run the load_sample Mutation from a Button's @Run. "
+               "To list or hear the library (\"show me every sample with its tempo and key\"), replace the panel with a sortable Table of list_samples, a Play Button on every row and a Waveform of the row last played. "
+               "Every sample plays, the loops (loop_*) too; a loop cannot go on a pad. audition_sample plays the sample through a preview player and a second click on the playing one stops it. "
+               "A Mutation takes its arguments from $variables, so each row's Button sets $sample first and then runs the one `audition` Mutation:\n"
+             + sixteenSamplesProgram()
+             + "\nSay \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";
     }
 }
 
 juce::String sixteenGrooveProgram()
 {
     return juce::String (layoutStatements) + transportStatement + "\n" + playStatement + "\n" + grooveStatements + "\n" + filterStatements();
+}
+
+juce::String sixteenSamplesProgram()
+{
+    return samplesStatements;
 }
 
 juce::String sixteenLofiProgram()
@@ -177,7 +201,16 @@ juce::var sixteenToolDescriptors()
                                        { "required", juce::Array<juce::var> { "pad", "name" } },
                                        { "additionalProperties", false } }) } });
 
-    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample };
+    const auto auditionSample = jsonObject ({
+        { "name", "audition_sample" },
+        { "description", "Play one library sample (a name from list_samples, a kit sound or a loop) through the preview player, once, at its own pitch and level. "
+                         "It answers { name, seconds }. Sending null, or the name that is playing, stops it and answers { stopped: true }. It loads nothing onto a pad." },
+        { "inputSchema", jsonObject ({ { "type", "object" },
+                                       { "properties", jsonObject ({ { "name", jsonObject ({ { "type", juce::Array<juce::var> { "string", "null" } } }) } }) },
+                                       { "required", juce::Array<juce::var> { "name" } },
+                                       { "additionalProperties", false } }) } });
+
+    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample };
 }
 
 juce::var sixteenPromptOptions (const juce::var& kitManifest)

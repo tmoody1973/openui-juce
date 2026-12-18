@@ -346,6 +346,10 @@
     "Progress": {
       "signature": "Progress(value: number, max: number, label?: string)",
       "description": "A horizontal bar showing value out of max, with an optional label above it and \"value of max\" beside the label. value is any number: a $variable (a read-only counter such as $pads_seconds_left) or a computed one. It only shows; nothing a person does changes it."
+    },
+    "Waveform": {
+      "signature": "Waveform(name: string)",
+      "description": "The outline of one library sample, drawn under its name. name is a sample name from list_samples (for example \"kick_deep\" or \"loop_straight_120\"). It only shows; nothing a person does changes it."
     }
   },
   "componentGroups": [
@@ -810,6 +814,9 @@
       },
       "Progress": {
         "$ref": "#/$defs/Progress"
+      },
+      "Waveform": {
+        "$ref": "#/$defs/Waveform"
       }
     },
     "required": [
@@ -898,7 +905,8 @@
       "Pad",
       "PadGrid",
       "Knob",
-      "Progress"
+      "Progress",
+      "Waveform"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4408,6 +4416,18 @@
         "required": [
           "value",
           "max"
+        ],
+        "additionalProperties": false
+      },
+      "Waveform": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "additionalProperties": false
       },

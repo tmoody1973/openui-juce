@@ -161,10 +161,12 @@ target_sources(openui_audio_tests PRIVATE
     openui_audio_tests/BridgeTests.cpp
     openui_audio_tests/PadTests.cpp
     openui_audio_tests/KnobTests.cpp
-    openui_audio_tests/ProgressTests.cpp)
+    openui_audio_tests/ProgressTests.cpp
+    openui_audio_tests/WaveformTests.cpp)
 target_include_directories(openui_audio_tests PRIVATE render_tests)
 target_link_libraries(openui_audio_tests PRIVATE openui_audio juce::juce_audio_processors)
-target_compile_definitions(openui_audio_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)   # runDispatchLoopUntil
+target_compile_definitions(openui_audio_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1
+    OPENUI_FACTORY_SAMPLES_DIR="${CMAKE_SOURCE_DIR}/samples/factory")   # runDispatchLoopUntil
 add_test(NAME openui_audio_tests COMMAND openui_audio_tests)
 set_tests_properties(openui_audio_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 

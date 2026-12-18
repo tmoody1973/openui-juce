@@ -231,5 +231,29 @@ sixteen::SampleHost SixteenProcessor::toolSampleHost()
                      juce::MessageManager::callAsync ([answerTo, outcome] { answerTo (outcome); });
                  });
              },
-             [this] { return engine.samples().secondsLeft(); } };
+             [this] { return engine.samples().secondsLeft(); },
+             // audition_sample: the decode runs on the loader thread (Engine::audition's rule), after any pad load already queued.
+             // A stop or a newer request bumps the counter, so a job still waiting then never starts its sound.
+             [this] (const juce::String& name, std::function<void (sixteen::SampleAudition)> done)
+             {
+                 const auto request = ++auditionRequest;
+                 loader.addJob ([this, name, request, answerTo = std::move (done)]
+                 {
+                     sixteen::SampleAudition outcome;
+
+                     if (auditionRequest.load() == request)
+                     {
+                         outcome.ok = engine.audition (name);
+                         outcome.reason = outcome.ok ? juce::String() : "it could not be read";
+                         outcome.seconds = engine.auditionSeconds (name);
+                     }
+                     else
+                     {
+                         outcome.ok = true;   // superseded: the tool's own generation check answers "stopped"
+                     }
+
+                     juce::MessageManager::callAsync ([answerTo, outcome] { answerTo (outcome); });
+                 });
+             },
+             [this] { ++auditionRequest; engine.stopAudition(); } };
 }

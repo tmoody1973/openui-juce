@@ -2,6 +2,7 @@
 #include "PadKeys.h"
 
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace sixteen
@@ -76,7 +77,7 @@ namespace sixteen
     SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s, SampleHost h)
         : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)), sampleHost (std::move (h)) {}
 
-    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample" }; }
+    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample", "audition_sample" }; }
 
     void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
     {
@@ -88,6 +89,8 @@ namespace sixteen
             done (setPatternTool (args));
         else if (tool == "load_sample")
             loadSampleTool (args, std::move (done));
+        else if (tool == "audition_sample")
+            auditionTool (args, std::move (done));
         else
             done (toolError ("Sixteen has no tool named " + tool + "."));
     }
@@ -211,6 +214,78 @@ namespace sixteen
 
             openui::lang::ToolResult answer;
             answer.data = object ({ { "pad", padNumber }, { "name", name }, { "seconds", r.seconds } });
+            answerTo (std::move (answer));
+        });
+    }
+
+    void SixteenTools::auditionTool (const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
+    {
+        if (const auto why = unexpected ("audition_sample", args, { "name" }); why.isNotEmpty())
+            return done (toolError (why));
+
+        const auto* given = args.getDynamicObject();
+
+        if (given == nullptr || ! given->hasProperty ("name"))
+            return done (toolError ("audition_sample needs name, a sample from list_samples, or null to stop."));
+
+        const auto stop = [this, &done]
+        {
+            ++audition->generation;
+            audition->name = {};
+
+            if (sampleHost.stopAudition)
+                sampleHost.stopAudition();
+
+            openui::lang::ToolResult r;
+            r.data = object ({ { "stopped", true } });
+            done (std::move (r));
+        };
+
+        if (args["name"].isVoid())   // JSON null
+            return stop();
+
+        if (! args["name"].isString())
+            return done (toolError ("audition_sample name is a sample from list_samples, or null to stop."));
+
+        const auto name = args["name"].toString();
+        bool known = false;
+
+        if (const auto* files = manifest["files"].getArray())
+            for (const auto& f : *files)
+                known = known || f["name"].toString() == name;
+
+        if (! known)
+            return done (toolError ("audition_sample needs name, a sample from list_samples."));
+
+        if (! sampleHost.audition)
+            return done (toolError ("This host cannot audition samples."));
+
+        // The same name stops it while it still sounds; once it has ended on its own, clicking it again plays it again.
+        if (name == audition->name && juce::Time::getMillisecondCounterHiRes() < audition->endsAtMs)
+            return stop();
+
+        const auto generation = ++audition->generation;
+        audition->name = name;
+        audition->endsAtMs = std::numeric_limits<double>::infinity();
+
+        sampleHost.audition (name, [state = audition, name, generation, answerTo = std::move (done)] (SampleAudition r)
+        {
+            if (state->generation != generation)   // a stop or a newer audition came first: this one never sounded
+            {
+                openui::lang::ToolResult superseded;
+                superseded.data = object ({ { "stopped", true } });
+                return answerTo (std::move (superseded));
+            }
+
+            if (! r.ok)
+            {
+                state->name = {};
+                return answerTo (toolError ("Could not audition " + name + ": " + r.reason + "."));
+            }
+
+            state->endsAtMs = juce::Time::getMillisecondCounterHiRes() + r.seconds * 1000.0;
+            openui::lang::ToolResult answer;
+            answer.data = object ({ { "name", name }, { "seconds", r.seconds } });
             answerTo (std::move (answer));
         });
     }

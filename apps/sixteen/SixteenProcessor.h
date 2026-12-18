@@ -95,6 +95,7 @@ private:
     dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;
                                            r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
                                            return r; }();
+    std::atomic<int> auditionRequest { 0 };   // bumped on the message thread by every audition and stop; the loader job compares it
     juce::ThreadPool loader { juce::ThreadPoolOptions{}.withThreadName ("Sixteen loader").withNumberOfThreads (1) };   // after engine: destroyed first
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SixteenProcessor)

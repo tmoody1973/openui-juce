@@ -5,3 +5,4 @@
 #include "components/Pads.cpp"
 #include "components/Knob.cpp"
 #include "components/Progress.cpp"
+#include "components/Waveform.cpp"

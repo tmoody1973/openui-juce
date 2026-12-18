@@ -84,6 +84,8 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
         build (request);
     };
 
+    empty.setSuggestions (sixteen::bundledRequests());   // every bundled recording, so Replay has an answer for each key
+
     addAndMakeVisible (strip);
     addAndMakeVisible (panelView);
     addAndMakeVisible (empty);
@@ -94,6 +96,8 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     setSize (initialWidth, initialHeight);
 
     // A saved panel comes back with the project, with no model call (CLAUDE.md 4.2, saved state).
+    seenHostRestores = owner.hostRestoreCount();
+
     if (const auto saved = owner.panelSource(); saved.isNotEmpty())
         controller.restore (saved);
 
@@ -171,6 +175,14 @@ void SixteenEditor::statusChanged (const sixteen::RequestController::Status& sta
 // 30 Hz: the tempo, the OUT meter and the analysis variables, all from the processor's latest drain (lock-free for audio).
 void SixteenEditor::timerCallback()
 {
+    // The host restored a saved state while this window is open (a project or preset load): show its panel.
+    // ponytail: a saved state with no panel leaves the one shown; restore() ignores an empty source.
+    if (const auto restores = owner.hostRestoreCount(); restores != seenHostRestores)
+    {
+        seenHostRestores = restores;
+        controller.restore (owner.panelSource());
+    }
+
     if (tempo != nullptr)
         strip.setTempo (tempo->load());
 

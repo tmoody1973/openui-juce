@@ -90,6 +90,7 @@ private:
     sixteen::ui::EmptyPanel empty;
 
     std::atomic<float>* tempo = nullptr;          // seq_tempo's raw value, read on the 30 Hz timer
+    int seenHostRestores = 0;                     // SixteenProcessor::hostRestoreCount() as last handled
     bool hasProgram = false;                      // a program has started (streaming, done or restored)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SixteenEditor)

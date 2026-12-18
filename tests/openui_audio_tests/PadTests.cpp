@@ -233,6 +233,30 @@ struct PadTests : juce::UnitTest
             expectEquals ((int) r.panel.runtime().actionErrors().size(), 1, "still once");
         }
 
+        beginTest ("a second PadGrid is diagnosed and stays empty");
+        {
+            PadRig r;
+            juce::String program = "root = Stack([g1, g2])\ng1 = PadGrid([";
+
+            for (int n = 1; n <= 16; ++n)
+                program << "p" << n << (n < 16 ? ", " : "])\n");
+
+            program << "g2 = PadGrid([q1, q2])\nq1 = Pad(1)\nq2 = Pad(2)\n";
+
+            for (int n = 1; n <= 16; ++n)
+                program << "p" << n << " = Pad(" << n << ")\n";
+
+            r.push (program);
+            r.finish();
+            expectEquals ((int) r.panel.runtime().actionErrors().size(), 1, problemText (r.panel.runtime().actionErrors()));
+            expect (r.pad ("q1")->getParentComponent() == nullptr && r.pad ("q2")->getParentComponent() == nullptr, "the second grid shows no pad");
+            expect (r.pad ("p16")->getParentComponent() != nullptr, "the first grid keeps its pads");
+            expectEquals (r.shownCounts.back(), 16, "the pad count is the first grid's");
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals ((int) r.panel.runtime().actionErrors().size(), 1, "still once");
+        }
+
         beginTest ("click posts note and velocity");
         {
             PadRig r;

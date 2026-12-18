@@ -3,34 +3,37 @@
 #include "Look.h"
 
 #include <functional>
+#include <vector>
 
 namespace sixteen::ui
 {
     /** What the panel area shows before any program arrives (docs/mockups/light/1-empty.html): a dashed outline, `PANEL
-        EMPTY`, the headline, the body text and one suggestion key. The key asks `onSuggestion` with the request it stands
-        for; the editor fills the field with it and builds. */
+        EMPTY`, the headline, the body text and a block of suggestion keys, two to a row with 2 px gaps, one
+        per request given to `setSuggestions`. A key asks `onSuggestion` with its request; the editor fills the field with it
+        and builds. */
     class EmptyPanel final : public juce::Component
     {
     public:
         static constexpr auto headline = "Ask for an instrument.";
         static constexpr auto body = "The panel is empty until you ask. Controls appear as the answer streams in, and each one "
                                      "plays as soon as it lands.";
-        static constexpr auto suggestionLabel = "Sixteen pads with a drum kit";
-        static constexpr auto suggestionRequest = "Give me sixteen pads with a drum kit";   // what a recording answers
-
         EmptyPanel();
 
         std::function<void (const juce::String& request)> onSuggestion;
 
-        juce::Button& suggestionKey()  { return suggestion; }
+        /** One key per request, labelled with it word for word (Replay matches the exact wording). Replaces any earlier keys. */
+        void setSuggestions (const std::vector<juce::String>& requests);
+
+        const juce::OwnedArray<Key>& suggestionKeys() const  { return keys; }
 
         void paint (juce::Graphics&) override;
         void resized() override;
 
     private:
         juce::Rectangle<int> column() const;
+        int blockHeight() const;
 
-        Key suggestion { suggestionLabel, font (14.0f, 500), juce::Justification::centredLeft, 14 };
+        juce::OwnedArray<Key> keys;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EmptyPanel)
     };

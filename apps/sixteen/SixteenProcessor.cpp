@@ -182,6 +182,7 @@ void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 
     setPanelSource (restored.getChildWithName (dspcore::savedstate::panel)["source"].toString());   // none saved: no panel
+    ++hostRestores;   // after the source: an editor that sees the count move reads the new source
     loadPadsInBackground();
 }
 

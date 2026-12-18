@@ -125,6 +125,8 @@ public:
         layout();
         enterBuilds();
         suggestionBuilds();
+        suggestionsListTheBundledRequests();
+        hostRestoreRedraws();
         escapeCancels();
         reopenRestores();
         typingNeverPlaysAPad();
@@ -234,12 +236,73 @@ private:
         SixteenEditor editor (processor, testSeams (posts, theFixture()));
         StripWatch watch (editor.statusStrip());
 
-        editor.emptyPanel().suggestionKey().triggerClick();
+        editor.emptyPanel().suggestionKeys().getFirst()->triggerClick();
         expect (formtest::fmWaitFor ([&] { return ! watch.seen.isEmpty(); }), "the strip moved");
         expectEquals (editor.requestBar().field().getText(), juce::String ("Give me sixteen pads with a drum kit"));
         expect (watch.seen[0].startsWith ("Streaming"), "Streaming: " + watch.seen.joinIntoString (" | "));
         expect (formtest::fmWaitFor ([&] { return editor.statusStrip().statusText() == "Done"; }, 20000), "then Done");
         expectEquals (pads (editor), 16);
+    }
+
+    void suggestionsListTheBundledRequests()
+    {
+        beginTest ("suggestions list the bundled requests in order");
+        const auto stored = [] (const juce::String& request)
+        {
+            return transport::writeStoredMessage ("root = Stack([])\n", juce::JSON::parse ("{\"request\": \"" + request + "\"}"), "sixteen@0.8.0");
+        };
+        const auto requests = sixteen::bundledRequestsIn ({ stored ("Second"), stored ("First"), "not a stored message", stored ("Third") });
+        expect (requests.size() >= 3 && requests[0] == "Second" && requests[1] == "First" && requests[2] == "Third",
+                "in the order given, requests read from each context: " + juce::String ((int) requests.size()));
+
+        // The window shows one key per bundled recording, labelled with the exact request, two to a row.
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        const auto bundled = sixteen::bundledRequests();
+        auto& keys = editor.emptyPanel().suggestionKeys();
+        expectEquals (keys.size(), (int) bundled.size(), "one key per bundled recording");
+        expect (! bundled.empty() && bundled.front() == "Give me sixteen pads with a drum kit", "the first recording's request");
+
+        for (int i = 0; i < keys.size(); ++i)
+        {
+            expectEquals (keys[i]->getButtonText(), bundled[(size_t) i]);
+            expect (keys[i]->getWidth() == 288 && keys[i]->getHeight() == 48, "288 x 48: " + keys[i]->getBounds().toString());
+
+            if (i % 2 == 1)
+                expect (keys[i]->getX() - keys[i - 1]->getRight() == 2 && keys[i]->getY() == keys[i - 1]->getY(), "a 2 px gap in the row");
+
+            if (i >= 2)
+                expect (keys[i]->getY() - keys[i - 2]->getBottom() == 2 && keys[i]->getX() == keys[i - 2]->getX(), "a 2 px gap between rows");
+        }
+
+        // More keys than one row wrap in the same block, inside the panel.
+        auto& empty = editor.emptyPanel();
+        empty.setSuggestions ({ "a", "b", "c", "d", "e", "f", "g", "h", "i" });
+        expectEquals (empty.suggestionKeys().size(), 9);
+        const auto last = empty.suggestionKeys().getLast();
+        expect (last->getX() == empty.suggestionKeys().getFirst()->getX() && empty.getLocalBounds().contains (last->getBounds()),
+                "the ninth key opens the fifth row, inside the panel: " + last->getBounds().toString());
+    }
+
+    void hostRestoreRedraws()
+    {
+        beginTest ("host restore while the editor is open redraws the panel");
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        expect (editor.emptyPanel().isVisible(), "empty at first");
+        expectEquals (pads (editor), 0);
+
+        SixteenProcessor saved;
+        saved.setPanelSource (fixture());
+        juce::MemoryBlock state;
+        saved.getStateInformation (state);
+        processor.setStateInformation (state.getData(), (int) state.getSize());   // the host, while the editor is open
+
+        expect (formtest::fmWaitFor ([&] { return pads (editor) == 16; }), "the saved panel is shown: " + juce::String (pads (editor)));
+        expectEquals (editor.statusStrip().statusText(), juce::String ("Restored"));
+        expect (! editor.emptyPanel().isVisible(), "no empty state over it");
     }
 
     void escapeCancels()

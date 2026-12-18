@@ -45,7 +45,10 @@ namespace sixteen
 
         if (text.isEmpty())
         {
-            report (Status::Kind::idle, "Type a request first, or use the suggestion.");   // no stopRunning(): a running reply is untouched
+            // No stopRunning(): a running reply is untouched, and so is its status (reporting Idle would clear the indicator).
+            if (! running)
+                report (Status::Kind::idle, "Type a request first, or use the suggestion.");
+
             return;
         }
 

@@ -52,6 +52,10 @@ public:
     void setPanelSource (const juce::String&);
     juce::String panelSource() const;
 
+    /** How many times the host has restored saved state (setStateInformation). An open editor compares it with the count it
+        last saw and redraws its panel from panelSource() when it moved. Any thread. */
+    int hostRestoreCount() const noexcept  { return hostRestores.load(); }
+
 private:
     static BusesProperties makeBuses();
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);
@@ -68,6 +72,7 @@ private:
     std::atomic<float>* padsCapRaw = nullptr;   // apvts raw value of pads_cap; read on the message thread only
     std::atomic<bool> tapPrepared { false };    // the tap is only read between prepareToPlay and releaseResources
     int appliedPadsCap = -1;                    // last value sent to the sample store; -1 = not yet
+    std::atomic<int> hostRestores { 0 };
     juce::CriticalSection panelLock;            // guards panelText; never taken on the audio thread
     juce::String panelText;
     dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;

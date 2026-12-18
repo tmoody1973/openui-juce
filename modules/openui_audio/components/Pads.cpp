@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <map>
+
 namespace openui::audio
 {
     //==========================================================================
@@ -193,11 +196,32 @@ namespace openui::audio
     //==========================================================================
     namespace
     {
+        class PadGridComponent;
+
+        /** The live grids of each host's services, oldest first (message thread only). The oldest owns the 16 pads; a later
+            one is diagnosed and stays empty, so two grids never fight over the pad count. */
+        std::map<const PadServices*, std::vector<PadGridComponent*>>& liveGrids()
+        {
+            static std::map<const PadServices*, std::vector<PadGridComponent*>> grids;
+            return grids;
+        }
+
         /** Four by four, placed by each Pad's own number: 13 to 16 on the top row, 1 to 4 on the bottom. */
         class PadGridComponent final : public render::RenderedComponent
         {
         public:
-            explicit PadGridComponent (PadServices& s) : services (s) {}
+            explicit PadGridComponent (PadServices& s) : services (s)  { liveGrids()[&services].push_back (this); }
+
+            ~PadGridComponent() override
+            {
+                auto& mine = liveGrids()[&services];
+                mine.erase (std::remove (mine.begin(), mine.end(), this), mine.end());
+
+                if (mine.empty())
+                    liveGrids().erase (&services);
+                else if (auto* next = mine.front(); next != nullptr && wasFirst)
+                    render::afterPass (*next, [next] { next->rebuild(); });   // the next grid takes over the pads
+            }
 
             void update (const render::ComponentProps&, const render::RenderContext& ctx) override
             {
@@ -258,17 +282,23 @@ namespace openui::audio
                 return juce::jmax (1, (std::min (width, gridWidthPx) - gapPx * (gridColumns - 1)) / gridColumns);
             }
 
+            bool isFirst() const  { return liveGrids()[&services].front() == this; }
+
             void rebuild()
             {
                 std::array<Pad*, padCount> seen {};
                 std::vector<Pad*> shown;
                 problems.clear();
+                wasFirst = isFirst();
+
+                if (! wasFirst)
+                    problems.add (secondGridProblem);
 
                 for (auto& c : candidates)
                 {
                     auto* pad = c.getComponent();
 
-                    if (pad == nullptr)
+                    if (pad == nullptr || ! wasFirst)
                         continue;
 
                     const auto n = pad->number();
@@ -296,7 +326,7 @@ namespace openui::audio
                 resized();
                 queueReport();
 
-                if (services.onPadsShown && (int) shown.size() != lastShown)
+                if (wasFirst && services.onPadsShown && (int) shown.size() != lastShown)
                 {
                     lastShown = (int) shown.size();
                     services.onPadsShown (lastShown);
@@ -341,13 +371,16 @@ namespace openui::audio
                     lang::Diagnostic d;
                     d.source = "host";
                     d.code = "runtime-error";
-                    d.component = "Pad";
+                    d.component = message == secondGridProblem ? "PadGrid" : "Pad";
                     d.message = message;
                     runtime->reportHostDiagnostic (d);
                 }
             }
 
+            inline static const juce::String secondGridProblem { "A second PadGrid was ignored; only the first is shown." };
+
             PadServices& services;
+            bool wasFirst = true;   // as of the last rebuild
             lang::Runtime* runtime = nullptr;
             bool streaming = false;
             int lastShown = -1;

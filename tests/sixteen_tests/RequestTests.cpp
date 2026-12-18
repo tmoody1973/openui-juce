@@ -385,6 +385,25 @@ private:
             expect (server.lastRequest().empty(), "the server saw no request");
         }
 
+        beginTest ("empty Build during a running reply leaves the streaming status");
+        {
+            LoopbackServer slow ({ { 0, delta ("root = Stack([p1])\n") }, { 800, delta ("p1 = Pad(1)\n") }, { 0, stop() } });
+            Rig r;
+            r.controller->setTransportConfig (configFor (slow));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("one");
+            expect (! r.statuses.empty() && r.statuses.back().kind == Kind::streaming, "streaming");
+            const auto before = r.statuses.size();
+            r.controller->build ("   ");
+            expectEquals ((int) r.statuses.size(), (int) before, "no status for an empty Build while a reply runs");
+            expect (r.statuses.back().kind == Kind::streaming, "the status is still streaming");
+            expect (r.waitForEnd(), "the reply was not cancelled");
+            expect (r.statuses.back().kind == Kind::done, "and it ends Done");
+
+            for (auto& st : r.statuses)
+                expect (st.kind != Kind::idle, "never Idle: " + st.message);
+        }
+
         beginTest ("live without a key says why");
         {
             Rig r;

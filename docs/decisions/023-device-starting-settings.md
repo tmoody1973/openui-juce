@@ -26,7 +26,9 @@ first appears, and never behind the person's back afterwards. Request 6 (an EQ a
 
 **What we gave up.** One more rule for a reader of the code to learn, and a model can now set sound values on arrival,
 within one device's own parameters. A badly chosen starting value is heard immediately (it is still clamped to the
-parameter's range).
+parameter's range). "Once" means once per session: the record of which slots have been placed is not saved, so a device
+that was added and removed, then re-added after the project is reopened, gets its starting values again. A device still
+in the rack when the project is saved never does, because it comes back already switched on.
 
 **How we'll know if this was right.** Request 5's live reply produces a synth whose attack knob already reads slow and
 whose second oscillator is detuned, and reopening the saved project keeps any knob the person moved afterwards.

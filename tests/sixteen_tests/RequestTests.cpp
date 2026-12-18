@@ -703,6 +703,34 @@ private:
             expect (! called, "and nothing is written");
         }
 
+        beginTest ("list_samples rounds lengths to two decimals");
+        {
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest());
+            const auto r = callTool (t, "list_samples", "{}");
+            expect (r.ok, r.message);
+            bool found = false;
+
+            if (const auto* list = r.data.getArray())
+                for (const auto& row : *list)
+                    if (row["name"].toString() == "loop_swung_90")
+                    {
+                        found = true;
+                        expectEquals ((double) row["seconds"], 5.33, "5.3333 shows as 5.33");
+                    }
+
+            expect (found, "loop_swung_90 is in the library");
+        }
+
+        beginTest ("the prompt tells a follow-up to keep every top-level child of root");
+        {
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            const auto prompt = sixteenSystemPrompt (registry, kitManifest());
+            expect (prompt.contains ("list every top-level child root already has, in the same order"), "the keep-every-child rule");
+            expect (prompt.contains ("only when the person asks you to remove it"), "removal only on request");
+            expect (prompt.contains ("on a follow-up add the sort, the table and the waveform to root beside what is already there"), "samples guidance adds beside");
+        }
+
         beginTest ("list_samples lists the kit");
         {
             sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest());

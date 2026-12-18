@@ -114,7 +114,7 @@ namespace sixteen
 
         if (const auto* files = manifest["files"].getArray())
             for (const auto& f : *files)   // JSON null reads as void, and stays null in the answer
-                list.add (object ({ { "name", f["name"] }, { "seconds", f["seconds"] }, { "tempo", f["tempo"] }, { "key", f["key"] } }));
+                list.add (object ({ { "name", f["name"] }, { "seconds", f["seconds"].isVoid() ? f["seconds"] : juce::var (std::round ((double) f["seconds"] * 100.0) / 100.0) }, { "tempo", f["tempo"] }, { "key", f["key"] } }));
 
         openui::lang::ToolResult r;
         r.data = list;

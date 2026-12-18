@@ -141,6 +141,8 @@ namespace
                "p1 = Pad(1)\n"
                "A label is optional; leave it out to show the loaded sound's name. The loaded kit, by pad: "
              + kitByPad (kitManifest) + ".\n"
+               "On every follow-up, when you write root again, list every top-level child root already has, in the same order, and then add the new ones. "
+               "Remove a child only when the person asks you to remove it.\n"
                "A parameter's ID is its own $variable and needs no declaration: Knob($seq_swing, \"Swing\") is the swing, "
                "Knob($pad3_cutoff, \"Cutoff\") pad 3's filter cutoff (every pad has pad1_cutoff to pad16_cutoff; also pad{n}_level, pad{n}_pan, pad{n}_pitch). "
                "A bound Knob takes its range and unit from the parameter, so write no min or max for it. "
@@ -159,7 +161,8 @@ namespace
                "$pads_seconds_left is a read-only counter the host keeps (also $pads_seconds_used); never write to either, and never declare them. "
                "The 26 s limit on loaded samples is enforced by the pads_cap parameter: a second switch bound to $pads_cap turns it on, and until it is on a load past 26 s is not refused. "
                "To put a library sample on a pad, run the load_sample Mutation from a Button's @Run. "
-               "To list or hear the library (\"show me every sample with its tempo and key\"), replace the panel with a sortable Table of list_samples, a Play Button on every row and a Waveform of the row last played. "
+               "To list or hear the library (\"show me every sample with its tempo and key\"), add a sortable Table of list_samples, a Play Button on every row and a Waveform of the row last played. "
+               "The example below is a standalone root; on a follow-up add the sort, the table and the waveform to root beside what is already there, keeping every child root already has. "
                "Every sample plays, the loops (loop_*) too; a loop cannot go on a pad. audition_sample plays the sample through a preview player and a second click on the playing one stops it. "
                "A Mutation takes its arguments from $variables, so each row's Button sets $sample first and then runs the one `audition` Mutation:\n"
              + sixteenSamplesProgram()

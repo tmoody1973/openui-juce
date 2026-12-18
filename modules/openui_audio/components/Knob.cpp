@@ -1,4 +1,5 @@
 #include <cmath>
+#include <functional>
 #include <optional>
 
 namespace openui::audio
@@ -72,10 +73,10 @@ namespace openui::audio
                 g.setColour (t.keyInk);
                 g.drawLine ({ at (r - 15.0f), at (r - 9.0f) }, 2.0f);
 
-                if (hasKeyboardFocus (false))
+                if (hasKeyboardFocus (false))   // a thin graphite ring outside the track, not JUCE's or the browser's blue
                 {
-                    g.setColour (t.focus);
-                    g.drawEllipse (0.5f, 0.5f, size - 1.0f, size - 1.0f, 1.5f);
+                    g.setColour (t.ink);
+                    g.drawEllipse (0.5f, 0.5f, size - 1.0f, size - 1.0f, 1.0f);
                 }
             }
         };
@@ -85,6 +86,29 @@ namespace openui::audio
             auto options = juce::FontOptions (role.mono ? juce::Font::getDefaultMonospacedFontName() : juce::String(),
                                               role.size, role.weight >= 600 ? juce::Font::bold : juce::Font::plain);
             return juce::Font (options).withExtraKerningFactor (role.tracking / role.size);
+        }
+
+        /** How a value reads under the knob (mockup: "58%", "4.2 kHz", "0.30", "0 st", "-3 dB"). A parameter's own text that is a plain
+            number is rounded by the size of its range (a span of 10 or more shows whole numbers, 1 to 10 one decimal, below 1 two)
+            and given its unit, with Hz past 1000 as kHz; any other own text ("1/16") is shown as it is. */
+        juce::String readoutOf (double x, double span, const juce::String& unit, const std::function<juce::String (double)>& ownText)
+        {
+            if (ownText != nullptr && ! ownText (x).containsOnly ("0123456789.-+"))
+                return ownText (x);
+
+            const auto kilo = unit == "Hz" && std::abs (x) >= 1000.0;
+            const auto shown = kilo ? x / 1000.0 : x;
+            const auto decimals = kilo ? 1 : span >= 10.0 ? 0 : span >= 1.0 ? 1 : 2;
+            auto text = decimals == 0 ? juce::String (std::llround (shown)) : juce::String (shown, decimals);   // String (x, 0) is not "no decimals"
+
+            if (decimals > 0 && kilo && text.endsWith (".0"))
+                text = text.dropLastCharacters (2);
+
+            if (text.containsOnly ("-0."))
+                text = text.replace ("-", {});   // "-0" is 0
+
+            const auto suffix = kilo ? juce::String ("kHz") : unit;
+            return suffix.isEmpty() ? text : suffix == "%" ? text + suffix : text + " " + suffix;
         }
 
         std::optional<double> numberOf (const juce::var& v)
@@ -186,7 +210,7 @@ namespace openui::audio
                 repaint();
             }
 
-            int getPreferredWidth (int) override   { return knobWidthPx; }
+            int getPreferredWidth (int) override   { return juce::jmax (knobWidthPx, readoutPx + 2, namePx + 2); }
             int getPreferredHeight (int) override  { return dialPx + nameGapPx + nameHeightPx + valueHeightPx; }
 
             void resized() override
@@ -201,11 +225,11 @@ namespace openui::audio
 
                 g.setColour (t.ink);
                 g.setFont (roleFont (t.type.tiny));
-                g.drawText (label.toUpperCase(), area.removeFromTop (nameHeightPx), juce::Justification::centred, true);
+                g.drawText (label.toUpperCase(), area.removeFromTop (nameHeightPx), juce::Justification::centred, false);
 
                 g.setColour (t.muted);
                 g.setFont (roleFont (t.type.value));
-                g.drawText (dial.getTextFromValue (dial.getValue()), area.removeFromTop (valueHeightPx), juce::Justification::centred, true);
+                g.drawText (dial.getTextFromValue (dial.getValue()), area.removeFromTop (valueHeightPx), juce::Justification::centred, false);
             }
 
         private:
@@ -295,7 +319,46 @@ namespace openui::audio
                     dial.setNormalisableRange (range);
                 }
 
-                dial.textFromValueFunction = bound && bound->toText ? bound->toText : std::function<juce::String (double)>();
+                const auto span = range.end - range.start;
+                const auto unit = bound ? bound->unit : juce::String();
+                const auto own = bound ? bound->toText : std::function<juce::String (double)>();
+                const auto read = [span, unit, own] (double x) { return readoutOf (x, span, unit, own); };
+                dial.textFromValueFunction = read;
+                reserveReadout (range, read);
+            }
+
+            /** Room for the longest the readout (and the name) will ever be, so a changing value never moves or clips anything. */
+            void reserveReadout (const juce::NormalisableRange<double>& range, const std::function<juce::String (double)>& read)
+            {
+                const auto& t = theme::themeOf (*this);
+                const auto widest = [] (const juce::Font& font, const juce::StringArray& texts)
+                {
+                    float w = 0.0f;
+
+                    for (const auto& text : texts)
+                    {
+                        juce::GlyphArrangement glyphs;
+                        glyphs.addLineOfText (font, text, 0.0f, 0.0f);
+                        w = juce::jmax (w, glyphs.getBoundingBox (0, -1, true).getWidth());
+                    }
+
+                    return (int) std::ceil (w);
+                };
+
+                juce::StringArray candidates { read (range.start), read (range.end), read (0.0), read (999.9) };
+
+                for (int i = 1; i < 16; ++i)
+                    candidates.add (read (range.convertFrom0to1 ((double) i / 16.0)));
+
+                const auto newReadout = widest (roleFont (t.type.value), candidates);
+                const auto newName = widest (roleFont (t.type.tiny), { label.toUpperCase() });
+
+                if (newReadout != readoutPx || newName != namePx)
+                {
+                    readoutPx = newReadout;
+                    namePx = newName;
+                    invalidatePreferredSize();
+                }
             }
 
             /** A person moved an unbound knob: write its `$variable` (never while the statement is half-written). */
@@ -315,6 +378,7 @@ namespace openui::audio
             std::optional<render::BoundValue> bound;
             std::unique_ptr<render::BindingConnection> connection;
             double shownSkew = 1.0;
+            int readoutPx = 0, namePx = 0;
             bool dragging = false, statementOpen = false;
         };
     }

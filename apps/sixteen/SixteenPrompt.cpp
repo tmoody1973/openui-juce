@@ -42,6 +42,40 @@ namespace
         "hat = Mutation(\"set_pattern\", {pad: 7, steps: [90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60]})\n"
         "groove = Button(\"Basic groove\", Action([@Run(kick), @Run(snare), @Run(hat)]))";
 
+    // The layout of docs/mockups/light/2-pads.html: the pad grid on the left, a column of titled Cards on its right. A Card's
+    // children are limited to a list of components that has no Knob or Switch, so each Card holds an InlineHeader (the standard
+    // compact heading for inside a card; no standard component prints the mockup's tiny capitals, so the titles are written in
+    // capitals) and one Stack of controls.
+    const char* const layoutStatements =
+        "root = Stack([grid, side], \"row\")\n"
+        "side = Stack([grooveCard, filterCard], \"column\")\n"
+        "grooveCard = Card([InlineHeader(\"GROOVE\"), grooveBody])\n"
+        "grooveBody = Stack([play, swing, groove], \"row\", \"l\", \"end\")\n"
+        "swing = Knob($seq_swing, \"Swing\")\n";
+
+    /** The FILTERS Card: sixteen cutoff Knobs in four rows of four, in the pad grid's own order (13 to 16 on the top row,
+        1 to 4 on the bottom; PadGrid places a Pad by its number). */
+    juce::String filterStatements()
+    {
+        juce::String out = "filterCard = Card([InlineHeader(\"FILTERS\"), filters])\n"
+                           "filters = Stack([row4, row3, row2, row1], \"column\", \"s\")\n";
+
+        for (int row = 4; row >= 1; --row)
+        {
+            juce::StringArray names;
+
+            for (int column = 1; column <= 4; ++column)
+                names.add ("f" + juce::String ((row - 1) * 4 + column));
+
+            out << "row" << row << " = Stack([" << names.joinIntoString (", ") << "], \"row\", \"s\")\n";
+        }
+
+        for (int pad = 1; pad <= 16; ++pad)
+            out << "f" << pad << " = Knob($pad" << pad << "_cutoff, \"Pad " << pad << "\")\n";
+
+        return out;
+    }
+
     const char* const modeStatement = "$mode = {}";
     const char* const lofiStatement = "lofi = SwitchGroup(\"mode\", [SwitchItem(\"1988 mode\", \"\", \"pads_lofi\")], \"clear\", $mode)";
     const char* const secondsStatement = "seconds = Progress($pads_seconds_left, 26, \"Seconds left\")";
@@ -58,14 +92,16 @@ namespace
                "A parameter's ID is its own $variable and needs no declaration: Knob($seq_swing, \"Swing\") is the swing, "
                "Knob($pad3_cutoff, \"Cutoff\") pad 3's filter cutoff (every pad has pad1_cutoff to pad16_cutoff; also pad{n}_level, pad{n}_pan, pad{n}_pitch). "
                "A bound Knob takes its range and unit from the parameter, so write no min or max for it. "
-               "For a filter on every pad write sixteen Knobs, one per pad, each bound to its own pad{n}_cutoff, in one wrapping row Stack so they sit compactly.\n"
-               "A Mutation runs only from a click (@Run in a Button's action), never on load. "
-               "For a groove or swing request, keep the pads already on the panel and add two things. "
-               "First a play control bound to $seq_play: `" + juce::String (transportStatement) + "` and `" + juce::String (playStatement) + "`; "
-               "in a DAW the host's transport starts and stops play and this switch does nothing, so label it \"Play (in a DAW, the host plays)\". "
-               "Second a Button that writes a basic groove with set_pattern, one @Run per pad in an ordered Action, using the kit's kick (pad 1), snare (pad 3) and closed hat (pad 7). "
-               "Swing moves the even steps, so give the hat every step:\n"
-             + juce::String (grooveStatements)
+               "A Mutation runs only from a click (@Run in a Button's action), never on load.\n"
+               "When a follow-up adds controls to the pads, keep the PadGrid statement (grid) and every Pad exactly as they are and write root again as a row Stack: "
+               "the grid first, then a column Stack of Cards on its right, each Card opening with an InlineHeader in capitals. Do not repeat the pads. "
+               "A groove or swing request adds a GROOVE Card: a play control bound to $seq_play (a SwitchGroup holding a SwitchItem named seq_play, with a `$transport = {}` to bind it; "
+               "in a DAW the host's transport starts and stops play and this switch does nothing, so label it \"Play (in a DAW, the host plays)\"), "
+               "the Swing Knob, and a Button that writes a basic groove with set_pattern, one @Run per pad in an ordered Action, using the kit's kick (pad 1), snare (pad 3) and closed hat (pad 7). "
+               "Swing moves the even steps, so give the hat every step. "
+               "A filter request adds a FILTERS Card: sixteen Knobs, one per pad, each bound to its own pad{n}_cutoff, in four rows of four laid out as the pads are, "
+               "pads 13 to 16 on the top row and 1 to 4 on the bottom. Both Cards together, beside the pads already on the panel:\n"
+             + sixteenGrooveProgram()
              + "\nFor a \"1988 mode\" or lo-fi request, keep the pads and add a switch bound to $pads_lofi and a Progress that shows $pads_seconds_left out of 26 with a label: `"
              + juce::String (modeStatement) + "`, `" + lofiStatement + "` and `" + secondsStatement + "`. "
                "$pads_seconds_left is a read-only counter the host keeps (also $pads_seconds_used); never write to either, and never declare them. "
@@ -76,7 +112,7 @@ namespace
 
 juce::String sixteenGrooveProgram()
 {
-    return juce::String (transportStatement) + "\n" + playStatement + "\n" + grooveStatements + "\n";
+    return juce::String (layoutStatements) + transportStatement + "\n" + playStatement + "\n" + grooveStatements + "\n" + filterStatements();
 }
 
 juce::String sixteenLofiProgram()

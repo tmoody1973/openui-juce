@@ -890,13 +890,50 @@ private:
     {
         beginTest ("the preamble's groove example runs set_pattern for pads 1, 3 and 7");
         {
+            // Request 1's panel (the grid and its sixteen pads), then the follow-up exactly as the preamble teaches it.
+            juce::String pads = "grid = PadGrid([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16])\n";
+
+            for (int n = 1; n <= 16; ++n)
+                pads << "p" << n << " = Pad(" << n << ")\n";
+
             Rig r;
-            r.panel.push (sixteenGrooveProgram() + "root = Stack([play, groove])\n");
+            r.panel.setSize (1100, 900);
+            r.panel.push (pads + sixteenGrooveProgram());
             r.panel.end();
             r.panel.flushForTesting();
             formtest::fmPump();
+            r.panel.flushForTesting();
 
             expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (sixteenGrooveProgram().startsWith ("root = Stack([grid, side], \"row\")"), "root is a row Stack with the grid first");
+
+            // The layout of the mockup: the pads on the left, the Cards in a column on their right, the filters in the pads' order.
+            auto* grid = r.panel.reconciler().find ("grid");
+            auto* groovePanel = r.panel.reconciler().find ("grooveCard");
+            auto* filterPanel = r.panel.reconciler().find ("filterCard");
+            expect (grid != nullptr && groovePanel != nullptr && filterPanel != nullptr, "the grid and both Cards exist");
+
+            if (grid != nullptr && groovePanel != nullptr && filterPanel != nullptr)
+            {
+                expect (groovePanel->getScreenX() >= grid->getScreenBounds().getRight(), "the Cards sit to the right of the pads");
+                expect (filterPanel->getScreenX() == groovePanel->getScreenX(), "in one column");
+                expect (filterPanel->getScreenY() > groovePanel->getScreenY(), "GROOVE above FILTERS");
+                expect (groovePanel->getScreenY() <= grid->getScreenY() + 40, "the column starts level with the pads");
+
+                const auto at = [&] (int pad) { return r.panel.reconciler().find ("f" + juce::String (pad)); };
+
+                for (int pad = 1; pad <= 16; ++pad)
+                    expect (at (pad) != nullptr, "cutoff knob " + juce::String (pad));
+
+                if (at (1) != nullptr && at (4) != nullptr && at (13) != nullptr && at (16) != nullptr)
+                {
+                    expect (at (1)->getScreenX() == at (13)->getScreenX(), "pad 1 under pad 13");
+                    expect (at (1)->getScreenY() > at (13)->getScreenY(), "pad 1 is on the bottom row");
+                    expect (at (4)->getScreenX() == at (16)->getScreenX() && at (4)->getScreenX() > at (1)->getScreenX(), "pad 4 is bottom right");
+                    expect (at (2)->getScreenX() > at (1)->getScreenX() && at (2)->getScreenY() == at (1)->getScreenY(), "pad 2 is right of pad 1");
+                }
+            }
+
             expect (r.processor.getEngine().sequencer().storedPattern (0)[0] == 0, "nothing runs on load");
             expect (r.patternCalls.empty(), "a Mutation runs only from a click");
 

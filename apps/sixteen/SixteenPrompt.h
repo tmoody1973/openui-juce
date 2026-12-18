@@ -18,7 +18,7 @@ juce::var sixteenPromptOptions (const juce::var& kitManifest);
 juce::String sixteenSystemPrompt (const openui::render::ComponentRegistry& registry, const juce::var& kitManifest);
 
 /** The groove example the preamble teaches, as statements: `$transport`, `play` (a SwitchGroup binding seq_play), the three
-    set_pattern Mutations and the `groove` Button. A program adds its own `root`. The preamble is built from the same text. */
+    set_pattern Mutations and the `groove` Button; the layout (`root` a row Stack of `grid` and a column of Cards) and the sixteen cutoff Knobs. A program supplies `grid` and the pads. The preamble is built from the same text. */
 juce::String sixteenGrooveProgram();
 
 /** The 1988-mode example the preamble teaches, as statements: `$mode`, `lofi` (a SwitchGroup binding pads_lofi) and `seconds` (a

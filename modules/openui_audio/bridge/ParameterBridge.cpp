@@ -396,6 +396,7 @@ namespace openui::audio
             v.range = { r.start, r.end, b->kind == Kind::integer ? 1.0 : (double) r.interval, r.skew, r.symmetricSkew };
 
             auto* param = &b->param;
+            v.unit = param->getLabel();
             v.toText = [param] (double x) { return param->getText (param->convertTo0to1 ((float) x), 0); };
         }
 

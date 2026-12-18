@@ -27,6 +27,7 @@ namespace openui::render
         juce::StringArray choices;                    // choice: exact texts, in order
         juce::var defaultValue;
         std::function<juce::String (double)> toText;  // number: the parameter's own text
+        juce::String unit;                            // number: the parameter's unit label ("Hz", "%"), empty when it has none
     };
 
     /** One live link between a control and the host's value. Destroying it ends the link. */

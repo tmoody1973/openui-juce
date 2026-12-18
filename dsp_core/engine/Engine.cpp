@@ -25,13 +25,14 @@ namespace dspcore
     struct Engine::Nodes
     {
         std::unique_ptr<PadsDevice> pads;
+        std::unique_ptr<PreviewPlayer> preview;
         std::array<std::unique_ptr<SynthDevice>, numSynths> voices;
         std::array<std::unique_ptr<SynthFilter>, numSynths> filters;
         std::array<std::unique_ptr<FxSlot>, numFx> fx;
         std::unique_ptr<MasterDevice> master;
         std::unique_ptr<EngineTapDevice> tapDevice;
 
-        EngineNodeId padsId, masterId, tapId, inputId, outputId;
+        EngineNodeId padsId, previewId, masterId, tapId, inputId, outputId;
         std::array<EngineNodeId, numSynths> voiceIds, filterIds;
         std::array<EngineNodeId, numFx> fxIds;
     };
@@ -65,6 +66,8 @@ namespace dspcore
 
         n.pads = std::make_unique<PadsDevice> (refs.pads, refs.pad, refs.seq, store);
         n.padsId = add (*n.pads, 0, 2, &router.pads(), "Pads");
+        n.preview = std::make_unique<PreviewPlayer> (store);
+        n.previewId = add (*n.preview, 0, 2, nullptr, "Preview");
 
         for (size_t s = 0; s < numSynths; ++s)
         {
@@ -117,6 +120,8 @@ namespace dspcore
 
         if (isActive (DeviceId::pads))
             connect (n.padsId, n.masterId);
+
+        connect (n.previewId, n.masterId);   // Amendment 15: always, before master volume and the limiter
 
         for (size_t s = 0; s < numSynths; ++s)
         {
@@ -377,7 +382,32 @@ namespace dspcore
         if (sound.data == nullptr)
             return { false, "no factory sound \"" + ref.value + "\"", 0.0, 0.0 };
 
+        if (sound.loop)   // loops are library sounds to audition, not pad sounds
+            return { false, "\"" + ref.value + "\" is a loop; pads take one-shots", 0.0, 0.0 };
+
         return store.loadFromMemory (pad, sound.data, sound.size, ref.value);
+    }
+
+    bool Engine::audition (const juce::String& libraryName)
+    {
+        const auto sound = factory != nullptr ? factory (libraryName) : FactorySound {};
+        return sound.data != nullptr && store.loadPreviewFromMemory (sound.data, sound.size, libraryName).ok;
+    }
+
+    void Engine::stopAudition()
+    {
+        store.unloadPreview();   // an emptied slot: the audio thread fades out and stops
+    }
+
+    bool Engine::isAuditioning() const noexcept
+    {
+        return nodes->preview->busy();
+    }
+
+    double Engine::auditionSeconds (const juce::String& libraryName) const
+    {
+        const auto sound = factory != nullptr ? factory (libraryName) : FactorySound {};
+        return sound.data != nullptr ? store.memorySeconds (sound.data, sound.size) : 0.0;
     }
 
     void Engine::setPadSampleRef (int pad, const PadSampleRef& ref)

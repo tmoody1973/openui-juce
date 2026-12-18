@@ -17,8 +17,9 @@ namespace dspcore
     class Engine
     {
     public:
-        /** A factory kit sound by name ("kick_deep"): the WAV file's bytes, or null data if unknown. */
-        struct FactorySound { const void* data = nullptr; size_t size = 0; };
+        /** A factory sound by name ("kick_deep", "loop_swung_90"): the WAV file's bytes, or null data if unknown.
+            `loop` marks a library loop: it can be auditioned but never loaded onto a pad. */
+        struct FactorySound { const void* data = nullptr; size_t size = 0; bool loop = false; };
         using FactoryLookup = std::function<FactorySound (const juce::String& name)>;
 
         Engine (const ParamRefs& refs, bool effectTarget, FactoryLookup factory = {});
@@ -52,6 +53,23 @@ namespace dspcore
         /** Pad samples. A load through these records the pad's source for saved state. Loader thread. */
         LoadResult loadFactory (int pad, const juce::String& name);
         LoadResult loadFile (int pad, const juce::File& file);
+
+        /** The preview player (Amendment 15): plays one library sample (kit or loop) once, at the file's own pitch
+            and level, through the master. audition() decodes on the CALLING thread, which must be a loader thread
+            (never the audio thread; the message thread only for short sounds), then hands the buffer to the audio
+            thread by pointer exchange; it fades out what is playing and starts the new one. False, and nothing
+            changed, for an unknown name or an unreadable sound. It counts toward nothing: not the 26 s limit, not
+            saved state, not MIDI. */
+        bool audition (const juce::String& libraryName);
+
+        /** Message thread. Fades the preview out and stops it. */
+        void stopAudition();
+
+        /** Any thread. True from the first audio block that starts a preview until it ends or fades out. */
+        bool isAuditioning() const noexcept;
+
+        /** Length of a library sample (kit or loop) in seconds from its file header; 0 if unknown. Any thread. */
+        double auditionSeconds (const juce::String& libraryName) const;
 
         /** Records a pad's source without loading it (loadPadSampleRefs() loads it). */
         void setPadSampleRef (int pad, const PadSampleRef&);

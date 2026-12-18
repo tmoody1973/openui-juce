@@ -180,6 +180,7 @@ target_sources(dsp_tests PRIVATE
     dsp_tests/ParameterTests.cpp
     dsp_tests/PadStoreTests.cpp
     dsp_tests/PadVoiceTests.cpp
+    dsp_tests/PreviewPlayerTests.cpp
     dsp_tests/LinearEnvelopeTests.cpp
     dsp_tests/SynthTests.cpp
     dsp_tests/FxSlotTests.cpp

@@ -1,5 +1,6 @@
 #include "../../apps/sixteen/SixteenProcessor.h"
 
+#include <SixteenKitData.h>
 #include <juce_events/juce_events.h>
 
 #include <atomic>
@@ -82,6 +83,7 @@ public:
         testRestoreOffMessageThread();
         testAnalysisDrainsWithNoEditor();
         testPadsCapReachesStore();
+        testEverySampleAuditions();
         testDrainSkipsWhileWritersHoldLock();
     }
 
@@ -170,6 +172,34 @@ private:
         cap->setValueNotifyingHost (0.0f);
         stateTestPump (200);
         expect (! p->getEngine().samples().isCapEnabled(), "off again");
+    }
+
+    /** Amendment 15 through the product: every sound list_samples reports, loops included, auditions from the embedded
+        resources; a loop is still refused on a pad. */
+    void testEverySampleAuditions()
+    {
+        beginTest ("the embedded library: every manifest sound auditions, loops included; a loop never loads onto a pad");
+
+        int size = 0;
+        const auto* json = SixteenKitData::getNamedResource ("manifest_json", size);
+        const auto manifest = juce::JSON::parse (juce::String::fromUTF8 (json, size));
+        auto p = std::unique_ptr<SixteenProcessor> (dynamic_cast<SixteenProcessor*> (createPluginFilter()));
+        int heard = 0, loops = 0;
+
+        for (const auto& file : *manifest["files"].getArray())
+        {
+            const auto name = file["name"].toString();
+            expect (p->getEngine().audition (name), name + " auditions");
+            expectWithinAbsoluteError (p->getEngine().auditionSeconds (name), (double) file["seconds"], 0.01);
+            loops += file["kind"].toString() == "loop" ? 1 : 0;
+            ++heard;
+        }
+
+        expectEquals (heard, 19);
+        expectEquals (loops, 3);
+        expect (! p->getEngine().audition ("no_such_sound"));
+        expect (! p->getEngine().loadFactory (0, "loop_swung_90").ok, "loops are not pad sounds");
+        expect (p->getEngine().loadFactory (0, "kick_deep").ok);
     }
 
     void testInstrumentLayouts()

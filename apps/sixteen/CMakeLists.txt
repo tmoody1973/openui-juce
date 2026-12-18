@@ -1,10 +1,12 @@
 # Sixteen: the example instrument. One codebase, two plugin targets, because hosts list
 # instruments and effects separately. JucePlugin_IsSynth tells the code which one it is.
 
-# The factory kit, embedded read-only (never copied into the repo or the bundle as files).
+# The factory kit and loops, embedded read-only (never copied into the repo or the bundle as files). The loops are
+# there so the preview player can audition them (Amendment 15); they never load onto a pad.
 file(GLOB sixteen_kit_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/samples/factory/kit/*.wav")
+file(GLOB sixteen_loop_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/samples/factory/loops/*.wav")
 juce_add_binary_data(SixteenKit
-    SOURCES ${sixteen_kit_files} "${PROJECT_SOURCE_DIR}/samples/factory/manifest.json"
+    SOURCES ${sixteen_kit_files} ${sixteen_loop_files} "${PROJECT_SOURCE_DIR}/samples/factory/manifest.json"
     NAMESPACE SixteenKitData
     HEADER_NAME SixteenKitData.h)
 

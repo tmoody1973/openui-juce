@@ -2,6 +2,8 @@
 
 #include "AllocCounter.h"
 
+#include <map>
+
 // Spec 6: the engine's process path allocates and frees nothing, including inside AudioProcessorGraph
 // (patches/juce/0001-graph-reuse-output-buffer.patch). Counted on the processing thread after the first prepare.
 namespace
@@ -11,6 +13,27 @@ namespace
 
     constexpr double allocTestFs = 48000.0;
 
+    /** The real factory files by library name (kit or loops): the preview player's reference signals. */
+    Engine::FactorySound allocTestLookup (const juce::String& name)
+    {
+        static auto cache = [] { const juce::MemoryBlock warm; return std::map<juce::String, juce::MemoryBlock>(); }();   // leak counter first
+        const auto loop = name.startsWith ("loop_");
+        const auto dir = juce::File (__FILE__).getParentDirectory().getChildFile ("../../samples/factory").getChildFile (loop ? "loops" : "kit");
+        auto found = cache.find (name);
+
+        if (found == cache.end())
+        {
+            juce::MemoryBlock block;
+
+            if (! dir.getChildFile (name + ".wav").loadFileAsData (block))
+                return {};
+
+            found = cache.emplace (name, std::move (block)).first;
+        }
+
+        return { found->second.getData(), found->second.getSize(), loop };
+    }
+
     struct AllocRig
     {
         /** `channels` 1 is the effect target's mono layout (spec 1). */
@@ -18,7 +41,7 @@ namespace
         {
             juce::MessageManager::getInstance();   // this thread is the message thread
             refs = dspcore::addParameters (all);
-            engine = std::make_unique<Engine> (refs, effect);
+            engine = std::make_unique<Engine> (refs, effect, allocTestLookup);
             const auto kit = juce::File (__FILE__).getParentDirectory().getChildFile ("../../samples/factory/kit");
             engine->loadFile (0, kit.getChildFile ("kick_deep.wav"));
             engine->loadFile (6, kit.getChildFile ("hat_closed.wav"));
@@ -139,6 +162,16 @@ public:
         expectNone ("(h) effect target, mono: 400 blocks of random size 1..512", mono.run (allocRandomSizes (400, 90)));
         expectNone ("(i) effect target, mono: ten 4096-sample host blocks into an engine prepared for 512",
                     mono.run (std::vector<int> (10, 4096)));
+
+        // Amendment 15: the preview player. The decode and the pointer exchange happen on this (loader) thread
+        // outside the counted blocks; process() only reads the published buffer.
+        AllocRig preview;
+        expect (preview.engine->audition ("kick_deep"));
+        expectNone ("(k) auditioning: fade-in, playing, 100 random blocks", preview.run (allocRandomSizes (100, 91)));
+        expect (preview.engine->audition ("loop_swung_90"));
+        expectNone ("(l) a new sample fades the current one out and starts: 100 random blocks", preview.run (allocRandomSizes (100, 92)));
+        preview.engine->stopAudition();
+        expectNone ("(m) stopAudition: fade-out, then idle: 100 random blocks", preview.run (allocRandomSizes (100, 93)));
 
         // Parked 3b: FxSlot::reset() -> initialiseState() -> DryWetMixer::reset(), which resizes its buffer
         // (juce_DryWetMixer.cpp:96-104). After prepare() the size is already right, so nothing is allocated.

@@ -7,8 +7,9 @@ namespace dspcore
         constexpr double minFileRate = 8000.0, maxFileRate = 384000.0;
 
         /** Decodes the whole file: mono becomes two equal channels, anything wider keeps the first two.
-            Non-finite samples become 0. Peak is normalised to -6 dBFS; a silent file stays silent. */
-        std::unique_ptr<SampleBuffer> storeDecode (juce::AudioFormatReader& reader, const juce::String& name)
+            Non-finite samples become 0. A pad's peak is normalised to -6 dBFS (a silent file stays silent); the
+            preview keeps the file's own level. */
+        std::unique_ptr<SampleBuffer> storeDecode (juce::AudioFormatReader& reader, const juce::String& name, bool normalise)
         {
             const auto frames = (int) reader.lengthInSamples;
             const auto channels = juce::jlimit (1, 2, (int) reader.numChannels);
@@ -38,7 +39,7 @@ namespace dspcore
                 }
             }
 
-            if (peak > 0.0f)
+            if (normalise && peak > 0.0f)
                 out->audio.applyGain (juce::Decibels::decibelsToGain (storeTargetPeakDb) / peak);
 
             return out;
@@ -64,14 +65,33 @@ namespace dspcore
 
     LoadResult SampleStore::load (int pad, const juce::File& file)
     {
+        if (pad < 0 || pad >= numPads)   // the preview slot is not a pad
+            return refuse ("no such pad", 0.0, secondsLeft());
+
         return loadFromReader (pad, std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (file)),
                                file.getFileName());
     }
 
     LoadResult SampleStore::loadFromMemory (int pad, const void* data, size_t numBytes, const juce::String& name)
     {
+        if (pad < 0 || pad >= numPads)
+            return refuse ("no such pad", 0.0, secondsLeft());
+
         auto stream = std::make_unique<juce::MemoryInputStream> (data, numBytes, false);
         return loadFromReader (pad, std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (std::move (stream))), name);
+    }
+
+    LoadResult SampleStore::loadPreviewFromMemory (const void* data, size_t numBytes, const juce::String& name)
+    {
+        auto stream = std::make_unique<juce::MemoryInputStream> (data, numBytes, false);
+        return loadFromReader (previewSlot, std::unique_ptr<juce::AudioFormatReader> (formats.createReaderFor (std::move (stream))), name);
+    }
+
+    double SampleStore::memorySeconds (const void* data, size_t numBytes) const
+    {
+        auto stream = std::make_unique<juce::MemoryInputStream> (data, numBytes, false);
+        const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (std::move (stream)));
+        return reader != nullptr && reader->sampleRate > 0.0 ? (double) reader->lengthInSamples / reader->sampleRate : 0.0;
     }
 
     void SampleStore::unload (int pad)
@@ -83,6 +103,12 @@ namespace dspcore
         publish (pad, nullptr, 0.0);
     }
 
+    void SampleStore::unloadPreview()
+    {
+        const juce::ScopedLock lock (loadLock);
+        publish (previewSlot, nullptr, 0.0);
+    }
+
     LoadResult SampleStore::refuse (const juce::String& reason, double needed, double remaining) const
     {
         return { false, reason, needed, remaining };
@@ -90,7 +116,7 @@ namespace dspcore
 
     LoadResult SampleStore::loadFromReader (int pad, std::unique_ptr<juce::AudioFormatReader> reader, const juce::String& name)
     {
-        if (pad < 0 || pad >= numPads)
+        if (pad < 0 || pad > previewSlot)
             return refuse ("no such pad", 0.0, secondsLeft());
 
         // Trust boundary: a header can lie about its rate. With the rate in 8k..384k, the 60 s check
@@ -111,10 +137,10 @@ namespace dspcore
 
         const auto remaining = juce::jmax (0.0, capSeconds - usedExcluding (pad));
 
-        if (capEnabled.load() && needed > remaining + storeEpsilon)
+        if (pad != previewSlot && capEnabled.load() && needed > remaining + storeEpsilon)
             return refuse ("over the 26 s limit", needed, remaining);
 
-        auto fresh = storeDecode (*reader, name);
+        auto fresh = storeDecode (*reader, name, pad != previewSlot);
 
         if (fresh == nullptr)
             return refuse ("unreadable", needed, remaining);
@@ -174,6 +200,11 @@ namespace dspcore
     const SampleBuffer* SampleStore::current (int pad) const noexcept DSPCORE_NONBLOCKING
     {
         return pad >= 0 && pad < numPads ? slots[(size_t) pad].load() : nullptr;
+    }
+
+    const SampleBuffer* SampleStore::currentPreview() const noexcept DSPCORE_NONBLOCKING
+    {
+        return slots[(size_t) previewSlot].load();
     }
 
     void SampleStore::setReader (int reader, const SampleBuffer* buffer) noexcept DSPCORE_NONBLOCKING

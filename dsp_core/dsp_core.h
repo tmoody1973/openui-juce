@@ -53,6 +53,7 @@
 #include "pads/LoFi.h"
 #include "pads/SampleStore.h"
 #include "pads/PadVoice.h"
+#include "pads/PreviewPlayer.h"
 #include "seq/Swing.h"
 #include "seq/Clock.h"
 #include "seq/Sequencer.h"

@@ -22,12 +22,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout SixteenProcessor::makeLayout
 
 namespace
 {
-    /** A factory sound by manifest name, from the embedded kit ("kick_deep" is resource "kick_deep_wav"). */
+    /** A factory sound by manifest name, from the embedded kit and loops ("kick_deep" is resource "kick_deep_wav").
+        Loops are named loop_* (tools/kitgen); they audition but never load onto a pad. */
     dspcore::Engine::FactorySound sixteenKitSound (const juce::String& name)
     {
         int size = 0;
         const auto* data = SixteenKitData::getNamedResource ((name + "_wav").toRawUTF8(), size);
-        return { data, (size_t) juce::jmax (0, size) };
+        return { data, (size_t) juce::jmax (0, size), name.startsWith ("loop_") };
     }
 }
 

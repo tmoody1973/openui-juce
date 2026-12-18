@@ -48,15 +48,32 @@ namespace dspcore
         SampleStore();
         ~SampleStore();
 
+        /** The preview player's slot (Amendment 15): one more buffer beside the 16 pads, published and retired the
+            same way, but never normalised, never counted toward the 26 s limit and never saved. */
+        static constexpr int previewSlot = numPads;
+
         /** pad is 0-based. Loads are serialised; any non-audio thread may call. */
         LoadResult load (int pad, const juce::File& file);
         LoadResult loadFromMemory (int pad, const void* data, size_t numBytes, const juce::String& name);
 
+        /** Decodes `data` as a library sample into the preview slot: the file's own samples at the file's own level
+            (mono copied to both channels). Loader thread. */
+        LoadResult loadPreviewFromMemory (const void* data, size_t numBytes, const juce::String& name);
+
+        /** Length of an encoded sound in seconds, from its header alone; 0 if it cannot be read. Any thread. */
+        double memorySeconds (const void* data, size_t numBytes) const;
+
         /** Empties a pad (its buffer is retired as a replaced one is). Serialised with the loads. */
         void unload (int pad);
 
+        /** Empties the preview slot; the player fades out and stops. Serialised with the loads. */
+        void unloadPreview();
+
         /** Audio thread. Null when the pad has no sample. */
         const SampleBuffer* current (int pad) const noexcept DSPCORE_NONBLOCKING;
+
+        /** Audio thread. The preview slot's buffer; null when empty. Read it and name it with setReader() in one block. */
+        const SampleBuffer* currentPreview() const noexcept DSPCORE_NONBLOCKING;
 
         /** Audio thread: a voice posts the buffer it is playing (nullptr when idle).
             READER CONTRACT: a voice must call setReader (i, buffer) with the pointer it got from
@@ -92,9 +109,9 @@ namespace dspcore
         void retire (SampleBuffer*);
         void drainRetired();
 
-        juce::AudioFormatManager formats;
-        std::array<std::atomic<SampleBuffer*>, numPads> slots {};
-        std::array<std::atomic<double>, numPads> padSeconds {};
+        mutable juce::AudioFormatManager formats;   // createReaderFor () is not const; it only reads the format list
+        std::array<std::atomic<SampleBuffer*>, numPads + 1> slots {};   // the pads, then the preview slot
+        std::array<std::atomic<double>, numPads + 1> padSeconds {};   // the preview slot's entry is never summed
         std::array<std::atomic<const SampleBuffer*>, kMaxReaders> readers {};
         std::atomic<uint64_t> epoch { 0 };
         std::atomic<bool> capEnabled { false };

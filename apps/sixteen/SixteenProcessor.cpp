@@ -31,10 +31,12 @@ namespace
     }
 }
 
-SixteenProcessor::SixteenProcessor()
+SixteenProcessor::SixteenProcessor() : SixteenProcessor (dspcore::Engine::FactoryLookup (sixteenKitSound)) {}
+
+SixteenProcessor::SixteenProcessor (dspcore::Engine::FactoryLookup lookup)
     : AudioProcessor (makeBuses()),
       apvts (*this, nullptr, dspcore::savedstate::params, makeLayout (params)),
-      engine (params, JucePlugin_IsSynth == 0, sixteenKitSound)
+      engine (params, JucePlugin_IsSynth == 0, std::move (lookup))
 {
     padsCapRaw = apvts.getRawParameterValue ("pads_cap");
     jassert (padsCapRaw != nullptr);
@@ -211,4 +213,22 @@ bool SixteenProcessor::setToolPattern (int pad, const std::array<int, 16>& veloc
         steps[i] = (uint8_t) juce::jlimit (0, 127, velocities[i]);
 
     return engine.setPattern (pad - 1, steps);   // under the engine's writer lock; false outside 0 to 15
+}
+
+/** The load_sample tool's host. The decode and the pointer swap run on the loader thread (serial with the restore and kit
+    loads); the answer goes back to the message thread. It holds nothing of the processor, so an answer that lands after
+    the processor is gone is harmless. */
+sixteen::SampleHost SixteenProcessor::toolSampleHost()
+{
+    return { [this] (int pad, const juce::String& name, std::function<void (sixteen::SampleLoad)> done)
+             {
+                 loader.addJob ([this, pad, name, answerTo = std::move (done)]
+                 {
+                     const auto result = engine.loadFactory (pad - 1, name);   // also records the pad's source for the saved state
+                     const sixteen::SampleLoad outcome { result.ok, result.reason, result.neededSeconds, result.neededSeconds,
+                                                         engine.samples().secondsLeft() };
+                     juce::MessageManager::callAsync ([answerTo, outcome] { answerTo (outcome); });
+                 });
+             },
+             [this] { return engine.samples().secondsLeft(); } };
 }

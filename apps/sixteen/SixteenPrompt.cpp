@@ -42,6 +42,10 @@ namespace
         "hat = Mutation(\"set_pattern\", {pad: 7, steps: [90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60]})\n"
         "groove = Button(\"Basic groove\", Action([@Run(kick), @Run(snare), @Run(hat)]))";
 
+    const char* const modeStatement = "$mode = {}";
+    const char* const lofiStatement = "lofi = SwitchGroup(\"mode\", [SwitchItem(\"1988 mode\", \"\", \"pads_lofi\")], \"clear\", $mode)";
+    const char* const secondsStatement = "seconds = Progress($pads_seconds_left, 26, \"Seconds left\")";
+
     juce::String sixteenPreamble (const juce::var& kitManifest)
     {
         return "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\n"
@@ -61,13 +65,23 @@ namespace
                "in a DAW the host's transport starts and stops play and this switch does nothing, so label it \"Play (in a DAW, the host plays)\". "
                "Second a Button that writes a basic groove with set_pattern, one @Run per pad in an ordered Action, using the kit's kick (pad 1), snare (pad 3) and closed hat (pad 7). "
                "Swing moves the even steps, so give the hat every step:\n"
-             + juce::String (grooveStatements);
+             + juce::String (grooveStatements)
+             + "\nFor a \"1988 mode\" or lo-fi request, keep the pads and add a switch bound to $pads_lofi and a Progress that shows $pads_seconds_left out of 26 with a label: `"
+             + juce::String (modeStatement) + "`, `" + lofiStatement + "` and `" + secondsStatement + "`. "
+               "$pads_seconds_left is a read-only counter the host keeps (also $pads_seconds_used); never write to either, and never declare them. "
+               "The 26 s limit on loaded samples is enforced by the pads_cap parameter: a second switch bound to $pads_cap turns it on, and until it is on a load past 26 s is not refused. "
+               "To put a library sample on a pad, run the load_sample Mutation from a Button's @Run. Say \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";
     }
 }
 
 juce::String sixteenGrooveProgram()
 {
     return juce::String (transportStatement) + "\n" + playStatement + "\n" + grooveStatements + "\n";
+}
+
+juce::String sixteenLofiProgram()
+{
+    return juce::String (modeStatement) + "\n" + lofiStatement + "\n" + secondsStatement + "\n";
 }
 
 juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry)
@@ -118,7 +132,16 @@ juce::var sixteenToolDescriptors()
                                        { "required", juce::Array<juce::var> { "pad", "steps" } },
                                        { "additionalProperties", false } }) } });
 
-    return juce::Array<juce::var> { listSamples, triggerPad, setPattern };
+    const auto loadSample = jsonObject ({
+        { "name", "load_sample" },
+        { "description", "Load one library sample (a name from list_samples) onto a pad, replacing what it held. It answers { pad, name, seconds }. "
+                         "While the 26 s limit (pads_cap) is on it refuses a load that would pass 26 s of loaded samples and answers the seconds needed and the seconds remaining." },
+        { "inputSchema", jsonObject ({ { "type", "object" },
+                                       { "properties", jsonObject ({ { "pad", integer (1, 16) }, { "name", jsonObject ({ { "type", "string" } }) } }) },
+                                       { "required", juce::Array<juce::var> { "pad", "name" } },
+                                       { "additionalProperties", false } }) } });
+
+    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample };
 }
 
 juce::var sixteenPromptOptions (const juce::var& kitManifest)

@@ -342,6 +342,10 @@
     "Knob": {
       "signature": "Knob(value: $binding<number>, label?: string, min?: number, max?: number)",
       "description": "A rotary knob with its label under it and its value under that. value is a $variable. When the variable is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and ignores min and max; otherwise it runs from min to max (0 to 1 by default)."
+    },
+    "Progress": {
+      "signature": "Progress(value: number, max: number, label?: string)",
+      "description": "A horizontal bar showing value out of max, with an optional label above it and \"value of max\" beside the label. value is any number: a $variable (a read-only counter such as $pads_seconds_left) or a computed one. It only shows; nothing a person does changes it."
     }
   },
   "componentGroups": [
@@ -803,6 +807,9 @@
       },
       "Knob": {
         "$ref": "#/$defs/Knob"
+      },
+      "Progress": {
+        "$ref": "#/$defs/Progress"
       }
     },
     "required": [
@@ -890,7 +897,8 @@
       "VisualCardBlock",
       "Pad",
       "PadGrid",
-      "Knob"
+      "Knob",
+      "Progress"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4381,6 +4389,25 @@
         },
         "required": [
           "value"
+        ],
+        "additionalProperties": false
+      },
+      "Progress": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "max"
         ],
         "additionalProperties": false
       },

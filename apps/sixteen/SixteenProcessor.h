@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SampleHost.h"
+
 #include <array>
 #include <dsp_core/dsp_core.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -11,6 +13,9 @@ class SixteenProcessor final : public juce::AudioProcessor,
 {
 public:
     SixteenProcessor();
+
+    /** A processor whose factory sounds come from `lookup` instead of the embedded kit (tests, with their own signals). */
+    explicit SixteenProcessor (dspcore::Engine::FactoryLookup lookup);
     ~SixteenProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -42,6 +47,13 @@ public:
         (0 = off) fill steps 1 to 16 of the engine's 64-step pattern and the rest are off. False for a bad pad. */
     bool setToolPattern (int pad, const std::array<int, 16>& velocities);
     juce::AudioProcessorValueTreeState& parameters() noexcept { return apvts; }
+
+    /** The `load_sample` tool's host: `load` decodes a library sample on the loader thread, swaps it into the pad by pointer
+        exchange (the sample store's own rule) and answers on the message thread; `secondsLeft` is the store's. */
+    sixteen::SampleHost toolSampleHost();
+
+    /** Seconds of sample loaded now (0.1 s resolution is the editor's: this is exact), for `$pads_seconds_used`. Any thread. */
+    double sampleSecondsUsed()  { return engine.samples().secondsUsed(); }
 
     /** Message thread: the readout from the most recent drain. Until the first drain nothing is measured:
         integrated, momentary and short-term are -inf, peak and RMS -200 dB. */

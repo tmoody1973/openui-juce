@@ -13,4 +13,11 @@ namespace sixteen
         changed, so a steady meter or an unchanged `$spectrum` posts nothing. Reads the readout only: draining the
         analysis tap belongs to the processor's timer. */
     void publishAnalysis (openui::audio::ParameterBridge&, const dspcore::AnalysisReadout&);
+
+    /** The two read-only sample counters (spec 5): `pads_seconds_used` and `pads_seconds_left`. Pass these to addReadOnly too. */
+    const juce::StringArray& sampleSecondsNames();
+
+    /** Message thread: stores seconds of sample loaded (`used`, exact) as `$pads_seconds_used` at 0.1 s resolution and
+        `$pads_seconds_left` = max (0, 26 - used) at the same resolution. Stores only what changed. */
+    void publishSampleSeconds (openui::audio::ParameterBridge&, double usedSeconds);
 }

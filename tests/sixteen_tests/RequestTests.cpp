@@ -1,3 +1,4 @@
+#include "../../apps/sixteen/AnalysisFeed.h"
 #include "../../apps/sixteen/RequestController.h"
 #include "../../apps/sixteen/SixteenProcessor.h"
 #include "../../apps/sixteen/SixteenTools.h"
@@ -68,6 +69,71 @@ namespace
         got.code = "no answer";
         tools.call (name, juce::JSON::parse (argsJson), [&] (lang::ToolResult r) { got = std::move (r); });
         return got;
+    }
+
+    /** Calls a tool that may answer later (load_sample), then runs the message loop until it has. A tool that never answers
+        returns code "no answer". */
+    lang::ToolResult callToolLater (lang::ToolProvider& tools, const juce::String& name, const juce::String& argsJson, int ms = 5000)
+    {
+        auto got = std::make_shared<lang::ToolResult>();
+        auto answered = std::make_shared<bool> (false);
+        got->ok = false;
+        got->code = "no answer";
+        tools.call (name, juce::JSON::parse (argsJson), [got, answered] (lang::ToolResult r) { *got = std::move (r); *answered = true; });
+        formtest::fmWaitFor ([answered] { return *answered; }, ms);
+        return *got;
+    }
+
+    /** The signal tests/dsp_tests/PadStoreTests.cpp's padStoreQuiet makes for P12 (a 32-bit float mono WAV at 8 kHz of
+        0.1 * ((i % 5) - 2)), so load_sample is measured on the same samples as the sample store's own P12. */
+    juce::MemoryBlock quietWav (double seconds, double rate = 8000.0)
+    {
+        const auto frames = (int) std::lround (seconds * rate);
+        juce::AudioBuffer<float> buf (1, frames);
+
+        for (int i = 0; i < frames; ++i)
+            buf.setSample (0, i, 0.1f * (float) ((i % 5) - 2));
+
+        juce::MemoryBlock block;
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream> (block, false);
+            auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                           .withSampleRate (rate)
+                                                           .withNumChannels (1)
+                                                           .withBitsPerSample (32)
+                                                           .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+            writer->writeFromAudioSampleBuffer (buf, 0, frames);
+        }
+        return block;
+    }
+
+    /** Library sounds for the cap tests: "p12_long" 25.9 s and "p12_short" 0.2 s, served to a processor as its factory sounds. */
+    struct P12Sounds
+    {
+        juce::MemoryBlock longOne = quietWav (25.9), shortOne = quietWav (0.2);
+
+        dspcore::Engine::FactoryLookup lookup() const
+        {
+            return [this] (const juce::String& name) -> dspcore::Engine::FactorySound
+            {
+                if (name == "p12_long")   return { longOne.getData(), longOne.getSize() };
+                if (name == "p12_short")  return { shortOne.getData(), shortOne.getSize() };
+                return {};
+            };
+        }
+
+        static juce::var manifest()
+        {
+            return juce::JSON::parse (R"({"files":[{"name":"p12_long","seconds":25.9,"tempo":null,"key":null},
+                                                  {"name":"p12_short","seconds":0.2,"tempo":null,"key":null}]})");
+        }
+    };
+
+    void switchOn (SixteenProcessor& p, const juce::String& id)
+    {
+        if (auto* param = p.parameters().getParameter (id))
+            param->setValueNotifyingHost (1.0f);
     }
 
     std::string sse (const juce::String& event, const juce::String& data)
@@ -211,6 +277,7 @@ namespace
             render::registerStandardComponents (r);
             audio::registerPadComponents (r, services);
             audio::registerKnob (r);
+            audio::registerProgress (r);
             return r;
         }
     };
@@ -229,6 +296,7 @@ public:
     void runTest() override
     {
         tools();
+        loadSample();
         replay();
         live();
         followUps();
@@ -237,13 +305,107 @@ public:
     }
 
 private:
+    /** S3: `load_sample` on the loader thread, the cap's refusal with its numbers, and P12 through the tool. */
+    void loadSample()
+    {
+        beginTest ("load_sample loads off the message thread");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, p.toolSampleHost());
+            auto got = std::make_shared<lang::ToolResult>();
+            auto answered = std::make_shared<bool> (false);
+            t.call ("load_sample", juce::JSON::parse (R"({"pad": 5, "name": "crash"})"),
+                    [got, answered] (lang::ToolResult r) { *got = std::move (r); *answered = true; });
+            expect (! *answered, "the call returns before the sample is in: nothing is decoded on this thread");
+
+            // The message thread is not pumped here, so only the loader thread can finish the load.
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+            const auto loaded = [&]
+            {
+                const auto* b = p.getEngine().samples().current (4);
+                return b != nullptr && b->name == "crash";
+            };
+
+            while (! loaded() && juce::Time::getMillisecondCounterHiRes() < deadline)
+                juce::Thread::sleep (5);
+
+            expect (loaded(), "pad 5 now holds crash, swapped in by the loader thread");
+            expect (! *answered, "and the answer still waits for the message thread");
+            expect (formtest::fmWaitFor ([&] { return *answered; }, 5000), "the answer arrives on the message loop");
+            expect (got->ok, got->message);
+            expectEquals ((int) got->data["pad"], 5);
+            expectEquals (got->data["name"].toString(), juce::String ("crash"));
+            expectWithinAbsoluteError ((double) got->data["seconds"], 1.7, 1.0e-6);
+            expectEquals (p.getEngine().padSampleRef (4).value, juce::String ("crash"), "the pad's source is saved with the project");
+        }
+
+        beginTest ("cap refuses past 26 s with the numbers");
+        {
+            P12Sounds sounds;
+            SixteenProcessor p (sounds.lookup());
+            sixteen::SixteenTools t ([] (int, int) { return true; }, P12Sounds::manifest(), {}, p.toolSampleHost());
+            switchOn (p, "pads_cap");
+            expect (formtest::fmWaitFor ([&] { return p.getEngine().samples().isCapEnabled(); }, 3000), "the limit is on");
+
+            expect (callToolLater (t, "load_sample", R"({"pad": 1, "name": "p12_long"})").ok, "25.9 s fits");
+            const auto refused = callToolLater (t, "load_sample", R"({"pad": 2, "name": "p12_short"})");
+            expect (! refused.ok && refused.code == "tool-error", "0.2 s more does not");
+            expect (refused.message.isNotEmpty() && ! refused.message.contains ("/") && ! refused.message.contains ("\\"), "plain, path-free: " + refused.message);
+            expectWithinAbsoluteError ((double) refused.data["neededSeconds"], 0.2, 1.0e-9);
+            expectWithinAbsoluteError ((double) refused.data["remainingSeconds"], 0.1, 0.05);
+            expect (p.getEngine().samples().current (1) == nullptr, "nothing was loaded onto pad 2");
+
+            // remainingSeconds is max (0, 26 - used) whatever the reason.
+            for (const auto* bad : { R"({"pad": 3, "name": "nope"})", R"({"pad": 17, "name": "p12_short"})", R"({"pad": 3})",
+                                     R"({"pad": 3, "name": "p12_short", "gain": 1})" })
+            {
+                const auto r = callToolLater (t, "load_sample", bad);
+                expect (! r.ok && r.code == "tool-error" && r.message.isNotEmpty() && ! r.message.contains ("/"), juce::String ("tool-error for ") + bad);
+                expectWithinAbsoluteError ((double) r.data["remainingSeconds"], 0.1, 0.05, juce::String ("remaining for ") + bad);
+            }
+
+            sixteen::SixteenTools none ([] (int, int) { return true; }, P12Sounds::manifest());
+            const auto r = callToolLater (none, "load_sample", R"({"pad": 1, "name": "p12_short"})");
+            expect (! r.ok && r.code == "tool-error", "a host with no loader refuses");
+        }
+
+        beginTest ("P12 through load_sample");
+        {
+            P12Sounds sounds;
+            SixteenProcessor p (sounds.lookup());
+            sixteen::SixteenTools t ([] (int, int) { return true; }, P12Sounds::manifest(), {}, p.toolSampleHost());
+            switchOn (p, "pads_cap");
+            expect (formtest::fmWaitFor ([&] { return p.getEngine().samples().isCapEnabled(); }, 3000), "the limit is on");
+
+            // Panel and bridge, as the editor has them: the counter is read from the program's own state.
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            render::Panel panel { registry, {}, t };
+            audio::ParameterBridge bridge { p, panel };
+            bridge.addReadOnly (sixteen::sampleSecondsNames());
+
+            expect (callToolLater (t, "load_sample", R"({"pad": 1, "name": "p12_long"})").ok);
+            const auto refused = callToolLater (t, "load_sample", R"({"pad": 2, "name": "p12_short"})");
+            sixteen::publishSampleSeconds (bridge, p.sampleSecondsUsed());
+            panel.flushForTesting();
+            formtest::fmPump();
+
+            const auto left = (double) panel.runtime().store().get ("$pads_seconds_left");
+            logMessage ("P12 through load_sample: refused = " + juce::String (refused.ok ? "no" : "yes") + ", remainingSeconds = "
+                        + juce::String ((double) refused.data["remainingSeconds"], 4) + " s, $pads_seconds_left = " + juce::String (left, 4) + " s");
+            expect (! refused.ok, "refused");
+            expectWithinAbsoluteError ((double) refused.data["remainingSeconds"], 0.1, 0.05, "tool result: 0.1 +- 0.05 s");
+            expectWithinAbsoluteError (left, 0.1, 0.05, "$pads_seconds_left: 0.1 +- 0.05 s");
+        }
+    }
+
     void tools()
     {
         beginTest ("trigger_pad posts on and off");
         {
             std::vector<std::pair<int, int>> posted;
             sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
-            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern"));
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample"));
 
             const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
             expect (hit.ok, hit.message);
@@ -771,6 +933,39 @@ private:
             else
             {
                 expect (false, "the play switch exists");
+            }
+        }
+
+        beginTest ("the preamble's 1988 example turns pads_lofi on and shows the seconds left");
+        {
+            Rig r;
+            r.bridge.addReadOnly (sixteen::sampleSecondsNames());
+            sixteen::publishSampleSeconds (r.bridge, 9.87);   // the editor publishes before any panel is drawn
+            r.panel.push (sixteenLofiProgram() + "root = Stack([lofi, seconds])\n");
+            r.panel.end();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            auto* bar = dynamic_cast<audio::Progress*> (r.panel.reconciler().find ("seconds"));
+            expect (bar != nullptr, "the Progress is there");
+
+            if (bar != nullptr)
+            {
+                expectWithinAbsoluteError (bar->fraction(), 16.1 / 26.0, 1.0e-9, "seconds left out of 26");
+                expectEquals (bar->labelText(), juce::String ("Seconds left"));
+            }
+
+            expect (! (bool) *r.processor.parameters().getRawParameterValue ("pads_lofi"), "lo-fi off to begin with");
+
+            if (auto* toggle = formtest::fmFind<juce::Button> (r.panel.reconciler().find ("lofi")))
+            {
+                toggle->triggerClick();
+                formtest::fmWaitFor ([&] { return *r.processor.parameters().getRawParameterValue ("pads_lofi") > 0.5f; }, 3000);
+                expect (*r.processor.parameters().getRawParameterValue ("pads_lofi") > 0.5f, "the 1988 switch turned pads_lofi on");
+            }
+            else
+            {
+                expect (false, "the 1988 switch exists");
             }
         }
 

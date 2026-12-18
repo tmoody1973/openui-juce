@@ -1,5 +1,7 @@
 #include "AnalysisFeed.h"
 
+#include <cmath>
+
 namespace sixteen
 {
     const juce::StringArray& analysisNames()
@@ -28,5 +30,18 @@ namespace sixteen
                           { "loudness_integrated", r.integrated },
                           { "true_peak", r.truePeakDb },
                           { "spectrum", bands } });
+    }
+
+    const juce::StringArray& sampleSecondsNames()
+    {
+        static const juce::StringArray names { "pads_seconds_used", "pads_seconds_left" };
+        return names;
+    }
+
+    void publishSampleSeconds (openui::audio::ParameterBridge& bridge, double usedSeconds)
+    {
+        const auto tenth = [] (double seconds) { return std::round (seconds * 10.0) / 10.0; };
+        bridge.publish ({ { "pads_seconds_used", tenth (usedSeconds) },
+                          { "pads_seconds_left", tenth (juce::jmax (0.0, dspcore::SampleStore::capSeconds - usedSeconds)) } });
     }
 }

@@ -136,6 +136,7 @@ public:
         liveFailureKeepsTheEmptyState();
         padsFollowTheMockup();
         buildKeyFitsItsText();
+        secondsCountersFollowLoads();
     }
 
 private:
@@ -566,6 +567,36 @@ private:
         // Drawn whole: the space the key leaves its text (after padding, gap and icon) holds the whole word, so JUCE
         // draws it without an ellipsis.
         expect (key.textArea().getWidth() >= text, "text area " + juce::String (key.textArea().getWidth()) + " px for " + juce::String (text) + " px");
+    }
+
+    /** S3 / spec 5: `$pads_seconds_used` (0.1 s resolution) and `$pads_seconds_left` follow what the sample store holds, and a
+        program cannot move them. */
+    void secondsCountersFollowLoads()
+    {
+        beginTest ("seconds counters follow loads");
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        const auto read = [&] (const char* name) { return (double) editor.panel().runtime().store().get (name); };
+        const auto tenth = [] (double v) { return std::round (v * 10.0) / 10.0; };
+
+        // The kit loads on the loader thread; wait until the counter shows it.
+        expect (formtest::fmWaitFor ([&] { return read ("$pads_seconds_used") > 8.0; }, 5000), "the kit's seconds are counted");
+        const auto before = read ("$pads_seconds_used");
+        expectWithinAbsoluteError (before, tenth (processor.sampleSecondsUsed()), 1.0e-9, "0.1 s resolution");
+        expectWithinAbsoluteError (read ("$pads_seconds_left"), tenth (26.0 - processor.sampleSecondsUsed()), 1.0e-9, "left = 26 - used");
+
+        // Pad 1 holds kick_deep (0.65 s); crash is 1.7 s.
+        auto answered = std::make_shared<bool> (false);
+        processor.toolSampleHost().load (1, "crash", [answered] (sixteen::SampleLoad r) { *answered = r.ok; });
+        expect (formtest::fmWaitFor ([&] { return *answered; }, 5000), "crash loaded onto pad 1");
+        expect (formtest::fmWaitFor ([&] { return read ("$pads_seconds_used") > before + 0.5; }, 3000), "the counter moved with the load");
+        expectWithinAbsoluteError (read ("$pads_seconds_used") - before, 1.05, 0.11, "by crash minus kick_deep");
+        expectWithinAbsoluteError (read ("$pads_seconds_used") + read ("$pads_seconds_left"), 26.0, 0.11, "used and left add up to 26");
+
+        // Read-only: a program's write stands only until the next publish.
+        editor.panel().runtime().setState ("$pads_seconds_left", 99.0);
+        expect (formtest::fmWaitFor ([&] { return read ("$pads_seconds_left") < 26.0; }, 3000), "the host's value is back");
     }
 };
 

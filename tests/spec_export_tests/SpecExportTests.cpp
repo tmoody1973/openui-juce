@@ -22,6 +22,7 @@ public:
         openui::render::registerStandardComponents (sixteen);
         openui::audio::registerPadComponents (sixteen, services);
         openui::audio::registerKnob (sixteen);
+        openui::audio::registerProgress (sixteen);
 
         const auto manifest = kitManifest();
 

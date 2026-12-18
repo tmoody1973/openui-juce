@@ -49,6 +49,19 @@ namespace sixteen
             return {};
         }
 
+        /** A refusal of `load_sample`: the plain message, and the two numbers in the data too (`remaining` is max (0, 26 - used)). */
+        openui::lang::ToolResult sampleRefusal (const juce::String& message, double needed, double remaining)
+        {
+            auto r = toolError (message);
+            auto* data = new juce::DynamicObject();
+            data->setProperty ("neededSeconds", needed);
+            data->setProperty ("remainingSeconds", remaining);
+            r.data = juce::var (data);
+            return r;
+        }
+
+        juce::String seconds (double s)  { return juce::String (s, 1) + " s"; }
+
         juce::var object (std::initializer_list<std::pair<const char*, juce::var>> properties)
         {
             auto* o = new juce::DynamicObject();
@@ -60,10 +73,10 @@ namespace sixteen
         }
     }
 
-    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s)
-        : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)) {}
+    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s, SampleHost h)
+        : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)), sampleHost (std::move (h)) {}
 
-    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern" }; }
+    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample" }; }
 
     void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
     {
@@ -73,6 +86,8 @@ namespace sixteen
             done (triggerPad (args));
         else if (tool == "set_pattern")
             done (setPatternTool (args));
+        else if (tool == "load_sample")
+            loadSampleTool (args, std::move (done));
         else
             done (toolError ("Sixteen has no tool named " + tool + "."));
     }
@@ -157,5 +172,46 @@ namespace sixteen
         openui::lang::ToolResult r;
         r.data = object ({ { "pad", *pad }, { "steps", on } });
         return r;
+    }
+
+    void SixteenTools::loadSampleTool (const juce::var& args, std::function<void (openui::lang::ToolResult)> done) const
+    {
+        const auto left = [this] { return sampleHost.secondsLeft ? juce::jmax (0.0, sampleHost.secondsLeft()) : 0.0; };
+
+        if (const auto why = unexpected ("load_sample", args, { "pad", "name" }); why.isNotEmpty())
+            return done (sampleRefusal (why, 0.0, left()));
+
+        const auto pad = wholeIn (args["pad"], 1, 16);
+
+        if (! pad)
+            return done (sampleRefusal ("load_sample needs pad, a whole number from 1 to 16.", 0.0, left()));
+
+        const auto name = args["name"].toString();
+        bool known = false;
+
+        if (const auto* files = manifest["files"].getArray())
+            for (const auto& f : *files)
+                known = known || (args["name"].isString() && f["name"].toString() == name);
+
+        if (! known)
+            return done (sampleRefusal ("load_sample needs name, a sample from list_samples.", 0.0, left()));
+
+        if (! sampleHost.load)
+            return done (sampleRefusal ("This host cannot load samples.", 0.0, left()));
+
+        sampleHost.load (*pad, name, [answerTo = std::move (done), name, padNumber = *pad] (SampleLoad r)
+        {
+            if (! r.ok)
+            {
+                const auto message = r.reason == "over the 26 s limit"
+                                       ? "Loading " + name + " needs " + seconds (r.neededSeconds) + " but only " + seconds (r.remainingSeconds) + " of the 26 s limit are left."
+                                       : "Could not load " + name + ": " + r.reason + ".";
+                return answerTo (sampleRefusal (message, r.neededSeconds, r.remainingSeconds));
+            }
+
+            openui::lang::ToolResult answer;
+            answer.data = object ({ { "pad", padNumber }, { "name", name }, { "seconds", r.seconds } });
+            answerTo (std::move (answer));
+        });
     }
 }

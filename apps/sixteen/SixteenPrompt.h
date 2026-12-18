@@ -7,7 +7,7 @@
 /** `registry`'s LibrarySpec with Sixteen's identity: `id "sixteen"`, `version "0.8.0"`, root `Stack`. */
 juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry);
 
-/** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, `trigger_pad`, then `set_pattern`. */
+/** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, `trigger_pad`, `set_pattern`, then `load_sample`. */
 juce::var sixteenToolDescriptors();
 
 /** `toolCalls` and `bindings` on, `editMode` off, the tools above and Sixteen's preamble, which names the loaded kit
@@ -20,3 +20,7 @@ juce::String sixteenSystemPrompt (const openui::render::ComponentRegistry& regis
 /** The groove example the preamble teaches, as statements: `$transport`, `play` (a SwitchGroup binding seq_play), the three
     set_pattern Mutations and the `groove` Button. A program adds its own `root`. The preamble is built from the same text. */
 juce::String sixteenGrooveProgram();
+
+/** The 1988-mode example the preamble teaches, as statements: `$mode`, `lofi` (a SwitchGroup binding pads_lofi) and `seconds` (a
+    Progress of $pads_seconds_left out of 26). A program adds its own `root`. The preamble is built from the same text. */
+juce::String sixteenLofiProgram();

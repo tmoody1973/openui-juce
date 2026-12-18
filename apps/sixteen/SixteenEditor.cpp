@@ -41,7 +41,8 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     : AudioProcessorEditor (p), owner (p), seams (std::move (s)),
       services (makeServices()),
       tools ([&p] (int note, int velocity) { return p.getEngine().postNote (note, velocity); }, kitManifest(),
-             [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); }),
+             [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); },
+             p.toolSampleHost()),
       panelView (registerAll (registry, services), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },
@@ -69,6 +70,7 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     }
 
     bridge.addReadOnly (sixteen::analysisNames());
+    bridge.addReadOnly (sixteen::sampleSecondsNames());
     tempo = owner.parameters().getRawParameterValue ("seq_tempo");
 
     // The mockups put the generated controls straight on the window's ground, not on a card.
@@ -95,6 +97,9 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     setResizeLimits (initialWidth, initialHeight, 4096, 4096);
     setResizable (true, true);   // after the children: the corner resizer stays on top
     setSize (initialWidth, initialHeight);
+
+    // The counters exist before a saved panel is drawn, so a Progress on $pads_seconds_left never starts with no value.
+    sixteen::publishSampleSeconds (bridge, owner.sampleSecondsUsed());
 
     // A saved panel comes back with the project, with no model call (CLAUDE.md 4.2, saved state).
     seenHostRestores = owner.hostRestoreCount();
@@ -130,6 +135,7 @@ const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::ren
     openui::render::registerStandardComponents (r);
     openui::audio::registerPadComponents (r, s);
     openui::audio::registerKnob (r);
+    openui::audio::registerProgress (r);
     return r;
 }
 
@@ -192,6 +198,7 @@ void SixteenEditor::timerCallback()
     const auto readout = owner.latestReadout();
     strip.setMeter (readout.peakDb[0], readout.peakDb[1]);
     sixteen::publishAnalysis (bridge, readout);
+    sixteen::publishSampleSeconds (bridge, owner.sampleSecondsUsed());
 }
 
 void SixteenEditor::paint (juce::Graphics& g)

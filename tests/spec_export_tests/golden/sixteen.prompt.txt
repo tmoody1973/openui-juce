@@ -10,6 +10,7 @@ kick = Mutation("set_pattern", {pad: 1, steps: [112, 0, 0, 0, 0, 0, 0, 0, 112, 0
 snare = Mutation("set_pattern", {pad: 3, steps: [0, 0, 0, 0, 112, 0, 0, 0, 0, 0, 0, 0, 112, 0, 0, 0]})
 hat = Mutation("set_pattern", {pad: 7, steps: [90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60, 90, 60]})
 groove = Button("Basic groove", Action([@Run(kick), @Run(snare), @Run(hat)]))
+For a "1988 mode" or lo-fi request, keep the pads and add a switch bound to $pads_lofi and a Progress that shows $pads_seconds_left out of 26 with a label: `$mode = {}`, `lofi = SwitchGroup("mode", [SwitchItem("1988 mode", "", "pads_lofi")], "clear", $mode)` and `seconds = Progress($pads_seconds_left, 26, "Seconds left")`. $pads_seconds_left is a read-only counter the host keeps (also $pads_seconds_used); never write to either, and never declare them. The 26 s limit on loaded samples is enforced by the pads_cap parameter: a second switch bound to $pads_cap turns it on, and until it is on a load past 26 s is not refused. To put a library sample on a pad, run the load_sample Mutation from a Button's @Run. Say "1988 mode" or "lo-fi" in the panel's words, never a product's name.
 
 ## Syntax Rules
 
@@ -192,6 +193,7 @@ MetricIndicatorWithStrikethrough(value: string, subtext?: string, previousValue?
 Pad(pad: number, label?: string) — One drum pad, numbered 1 to 16. It plays its loaded sound when hit. label defaults to that sound's name.
 PadGrid(pads: Pad[]) — A four-by-four grid of Pads, placed by each Pad's number: 13 to 16 on the top row, 1 to 4 on the bottom.
 Knob(value: $binding<number>, label?: string, min?: number, max?: number) — A rotary knob with its label under it and its value under that. value is a $variable. When the variable is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and ignores min and max; otherwise it runs from min to max (0 to 1 by default).
+Progress(value: number, max: number, label?: string) — A horizontal bar showing value out of max, with an optional label above it and "value of max" beside the label. value is any number: a $variable (a read-only counter such as $pads_seconds_left) or a computed one. It only shows; nothing a person does changes it.
 
 ## Built-in Functions
 
@@ -364,6 +366,8 @@ Use these with Query() for read operations or Mutation() for write operations. T
   Play one pad now, as if it were hit.
 - set_pattern(pad: number, steps: any[])
   Write one pad's sixteen-step pattern. Each step is a velocity from 1 to 127, or 0 for off (true plays at 100, false is off). It plays when the sequencer runs; the sequencer starts with seq_play.
+- load_sample(pad: number, name: string)
+  Load one library sample (a name from list_samples) onto a pad, replacing what it held. It answers { pad, name, seconds }. While the 26 s limit (pads_cap) is on it refuses a load that would pass 26 s of loaded samples and answers the seconds needed and the seconds remaining.
 
 CRITICAL: Use ONLY the tools listed above in Query() and Mutation() calls. Do NOT invent or guess tool names. If the user asks for functionality that doesn't match any available tool, use realistic mock data instead of fabricating a tool call.
 

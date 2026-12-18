@@ -171,6 +171,13 @@ void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     tree.getOrCreateChildWithName (dspcore::savedstate::panel, nullptr).setProperty ("source", panelSource(), nullptr);
 
+    juce::String placedFlags;   // one 0/1 per device id: the slots a panel has placed (decision 023)
+
+    for (const auto& flag : placed)
+        placedFlags << (flag.load() ? '1' : '0');
+
+    tree.getChildWithName (dspcore::savedstate::panel).setProperty ("placed", placedFlags, nullptr);
+
     juce::MemoryOutputStream stream (destData, false);
     tree.writeToStream (stream);
 }
@@ -195,6 +202,11 @@ void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 
     setPanelSource (restored.getChildWithName (dspcore::savedstate::panel)["source"].toString());   // none saved: no panel
+
+    const auto placedFlags = restored.getChildWithName (dspcore::savedstate::panel)["placed"].toString();   // none saved: all false
+
+    for (size_t i = 0; i < placed.size(); ++i)
+        placed[i] = (int) i < placedFlags.length() && placedFlags[(int) i] == '1';
     ++hostRestores;   // after the source: an editor that sees the count move reads the new source
     loadPadsInBackground();
 }
@@ -357,8 +369,7 @@ void SixteenProcessor::setDeviceActive (const juce::String& kind, int slot, bool
         placed[(size_t) *id] = true;
     }
 
-    if (! on)
-        placed[(size_t) *id] = true;   // whatever it held, it has had its place: switching it on again keeps it
+    placed[(size_t) *id] = true;   // on or off, it has had its place: switching it on again keeps it, and starting settings never repeat
 
     engine.setActive (*id, on);
 }
@@ -372,7 +383,7 @@ juce::StringArray SixteenProcessor::applyStartingSettings (const juce::String& k
     if (! id.has_value() || object == nullptr)
         return refused;
 
-    const auto first = ! placed[(size_t) *id] && ! engine.isActive (*id);
+    const auto first = ! placed[(size_t) *id];   // the engine's active flag does not count: a fresh instance has synth 1 on already
 
     for (const auto& property : object->getProperties())
     {

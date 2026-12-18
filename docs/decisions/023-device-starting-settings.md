@@ -1,7 +1,7 @@
 # 023: A Device can carry starting settings, applied once
 
 **Decision.** A `Device` in a generated panel may carry starting values for its own parameters (for example a slow
-attack and a detuned second oscillator). They are applied once, when the device's slot first turns on, and never
+attack and a detuned second oscillator). They are applied once, when a panel first places the device, and never
 again: not when a project reopens, not when the panel is rebuilt, not when the device is unmounted and remounted.
 
 **Why this came up.** On December 18, 2026, Task 8 built request 5, "A bass synth, two detuned oscillators, slow
@@ -26,9 +26,11 @@ first appears, and never behind the person's back afterwards. Request 6 (an EQ a
 
 **What we gave up.** One more rule for a reader of the code to learn, and a model can now set sound values on arrival,
 within one device's own parameters. A badly chosen starting value is heard immediately (it is still clamped to the
-parameter's range). "Once" means once per session: the record of which slots have been placed is not saved, so a device
-that was added and removed, then re-added after the project is reopened, gets its starting values again. A device still
-in the rack when the project is saved never does, because it comes back already switched on.
+parameter's range). The record of which slots a panel has placed is saved with the project, so a device a panel has placed never gets its
+starting values again, even after a reopen. A slot switched on only by the fresh-instance default (synth 1 starts on so a
+MIDI keyboard can play it) still counts as not yet placed, so a request that fills synth 1 gets its starting values. A
+project saved before this record existed has no placed slots, so its panel's starting values apply once more on the next
+placement.
 
 **How we'll know if this was right.** Request 5's live reply produces a synth whose attack knob already reads slow and
 whose second oscillator is detuned, and reopening the saved project keeps any knob the person moved afterwards.

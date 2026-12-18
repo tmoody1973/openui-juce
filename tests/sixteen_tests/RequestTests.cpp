@@ -1404,6 +1404,50 @@ private:
             near (r.hostValue ("synth2_attack"), 5.0f, "left alone");
         }
 
+        beginTest ("starting settings: synth 1 (switched on by a fresh instance) still gets them at its first placement");
+        {
+            Rig r;
+            load (r, "root = Stack([bass])\nbass = Device(\"synth\", 1, [], null, \"Bass\", {attack: 1500, osc2_detune: 12, osc2_level: -6})\n");
+            near (r.hostValue ("synth1_attack"), 1500.0f, "attack, ms");
+            near (r.hostValue ("synth1_osc2_detune"), 12.0f, "detune, cents");
+            near (r.hostValue ("synth1_osc2_level"), -6.0f, "level, dB");
+            r.setHost ("synth1_attack", 200.0f);
+            patch (r, "root = Stack([])\n");
+            patch (r, "root = Stack([bass])\nbass = Device(\"synth\", 1, [], null, \"Bass\", {attack: 1500})\n");
+            near (r.hostValue ("synth1_attack"), 200.0f, "a remount leaves synth 1 alone");
+        }
+
+        beginTest ("starting settings: the record of placed slots is saved, so a reopened project never re-applies them");
+        {
+            const auto synth1 = "root = Stack([bass])\nbass = Device(\"synth\", 1, [], null, \"Bass\", {attack: 1500})\n";
+            juce::MemoryBlock state;
+            {
+                Rig r;
+                load (r, synth1);
+                r.setHost ("synth1_attack", 200.0f);
+                r.processor.getStateInformation (state);
+            }
+            Rig reopened;
+            reopened.processor.setStateInformation (state.getData(), (int) state.getSize());
+            load (reopened, synth1);
+            near (reopened.hostValue ("synth1_attack"), 200.0f, "the person's value stands after a reopen");
+        }
+
+        beginTest ("starting settings: an older saved state with no placed record applies them at first placement");
+        {
+            Rig saved;
+            juce::MemoryBlock state;
+            saved.processor.getStateInformation (state);
+            auto tree = juce::ValueTree::readFromData (state.getData(), state.getSize());
+            tree.getChildWithName (dspcore::savedstate::panel).removeProperty ("placed", nullptr);
+            juce::MemoryBlock old;
+            { juce::MemoryOutputStream out (old, false); tree.writeToStream (out); }
+            Rig r;
+            r.processor.setStateInformation (old.getData(), (int) old.getSize());
+            load (r, "root = Stack([bass])\nbass = Device(\"synth\", 1, [], null, \"Bass\", {attack: 1500})\n");
+            near (r.hostValue ("synth1_attack"), 1500.0f, "applied");
+        }
+
         beginTest ("starting settings: an unknown or wrongly typed key is dropped with a diagnostic, the rest still applies");
         {
             Rig r;

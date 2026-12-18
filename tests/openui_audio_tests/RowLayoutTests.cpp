@@ -86,6 +86,32 @@ struct RowLayoutTests : juce::UnitTest
                 expectEquals (swing->getWidth(), swing->getPreferredWidth (960));
         }
 
+        beginTest ("fixed items wider than the row overflow it at full width; the others shrink to nothing");
+        {
+            RowRig r;
+            r.panel.setSize (300, 900);   // 5 knobs at 64 px with gaps need about 380 px
+            r.show ("root = Stack([k1, k2, k3, k4, k5, card], \"row\")\ncard = Card([TextContent(\"Groove\")])\n"
+                    "k1 = Knob($seq_swing, \"A\")\nk2 = Knob($seq_swing, \"B\")\nk3 = Knob($seq_swing, \"C\")\n"
+                    "k4 = Knob($seq_swing, \"D\")\nk5 = Knob($seq_swing, \"E\")\n");
+
+            for (const auto* name : { "k1", "k2", "k3", "k4", "k5" })
+            {
+                auto* k = dynamic_cast<render::RenderedComponent*> (r.find (name));
+                expect (k != nullptr, juce::String (name) + " exists");
+
+                if (k != nullptr)
+                    expectEquals (k->getWidth(), k->getPreferredWidth (300), juce::String (name) + " keeps its width");
+            }
+
+            auto* last = r.find ("k5");
+            expect (last != nullptr && last->getRight() > r.find ("root")->getWidth(), "the fixed items overflow the row");
+            auto* card = r.find ("card");
+            expect (card != nullptr, "the Card exists");
+
+            if (card != nullptr)
+                expectEquals (card->getWidth(), 0, "the Card gets no width");
+        }
+
         beginTest ("CardTitle prints its text in capitals in the Knob caption's font");
         {
             RowRig r;

@@ -10,9 +10,6 @@ using Kind = sixteen::RequestController::Status::Kind;
 
 namespace
 {
-    // docs/mockups/light/1-empty.html: the panel area sits 20 px below the strip and above the bar, 24 px in from the sides.
-    constexpr int panelPadX = 24, panelPadY = 20;
-
     juce::var kitManifest()
     {
         int size = 0;

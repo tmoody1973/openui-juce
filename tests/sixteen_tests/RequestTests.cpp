@@ -1,7 +1,10 @@
 #include "../../apps/sixteen/AnalysisFeed.h"
 #include "../../apps/sixteen/RequestController.h"
 #include "../../apps/sixteen/SixteenProcessor.h"
+#include "../../apps/sixteen/SixteenEditor.h"
 #include "../../apps/sixteen/SixteenTools.h"
+#include "../../apps/sixteen/ui/RequestBar.h"
+#include "../../apps/sixteen/ui/StatusStrip.h"
 #include "../../apps/sixteen/SixteenPrompt.h"
 
 #include <openui_audio/openui_audio.h>
@@ -1086,8 +1089,8 @@ private:
         }
     }
 
-    /** Task 6L: the groove example over request 1's pads at the editor's default panel size (960 x 640 less the 48 px status
-        strip, the 64 px request bar and 24 / 20 px of padding: 912 x 488). */
+    /** Task 6L: the groove example over request 1's pads at the editor's default panel size, derived from the editor's own
+        constants (SixteenEditor::resized: the window less the status strip, the request bar and the panel padding). */
     void grooveLayout()
     {
         beginTest ("the groove example lays out as the mockup: the grid keeps its width, GROOVE is a column, FILTERS two rows of eight");
@@ -1098,7 +1101,10 @@ private:
                 pads << "p" << n << " = Pad(" << n << ")\n";
 
             Rig r;
-            r.panel.setSize (912, 488);
+            const auto panelWidth = SixteenEditor::initialWidth - 2 * SixteenEditor::panelPadX;
+            const auto panelHeight = SixteenEditor::initialHeight - sixteen::ui::StatusStrip::height - sixteen::ui::RequestBar::height
+                                     - 2 * SixteenEditor::panelPadY;
+            r.panel.setSize (panelWidth, panelHeight);
             r.panel.push (pads + sixteenGrooveProgram());
             r.panel.end();
             r.panel.flushForTesting();
@@ -1124,7 +1130,7 @@ private:
                 expectEquals (c->getWidth(), c->getPreferredWidth (card->getWidth()), "natural width");
 
             expect (swing->getScreenY() < play->getScreenY() && play->getScreenY() < groove->getScreenY(), "Swing, Play, Basic groove top to bottom");
-            expect (swing->getBottom() <= play->getY() + 0 || swing->getScreenBounds().getBottom() <= play->getScreenY(), "no overlap");
+            expect (swing->getScreenBounds().getBottom() <= play->getScreenY(), "Swing ends above Play (screen coordinates)");
 
             const auto f = [&] (int pad) { return find ("f" + juce::String (pad)); };
             auto* firstTop = f (9);
@@ -1145,8 +1151,8 @@ private:
             }
 
             const auto panelTop = r.panel.getScreenY();
-            expect (side->getScreenBounds().getBottom() - panelTop <= 488, "the side column fits the default panel height");
-            expect (side->getScreenBounds().getRight() - r.panel.getScreenX() <= 912, "and its width");
+            expect (side->getScreenBounds().getBottom() - panelTop <= panelHeight, "the side column fits the default panel height");
+            expect (side->getScreenBounds().getRight() - r.panel.getScreenX() <= panelWidth, "and its width");
             logMessage ("side column " + side->getBounds().toString() + ", FILTERS card " + find ("filterCard")->getBounds().toString()
                         + ", knob 1 " + (f (1) != nullptr ? juce::String (f (1)->getWidth()) : juce::String ("?")) + " wide, rows "
                         + (f (9) != nullptr ? juce::String (f (9)->getBounds().toString()) : juce::String ("?")));

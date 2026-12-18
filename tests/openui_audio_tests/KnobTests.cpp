@@ -162,7 +162,7 @@ struct KnobTests : juce::UnitTest
                 expect (! text.contains ("..."), "no ellipsis");
                 expect (knob->getPreferredWidth (0) >= (int) std::ceil (readoutWidth (*knob, text)), "room for the readout");
                 expect (knob->getPreferredWidth (0) < 64, "narrower than the full knob");
-                expect (knob->getWidth() == knob->getPreferredWidth (0) || knob->getWidth() > 0, "laid out");
+                expect (dial->getX() == (knob->getWidth() - 40) / 2, "the dial is centred in the knob's column");
             }
         }
 

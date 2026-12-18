@@ -132,6 +132,21 @@ Amendment 14, 2026-12-16, Tarik's decision at the Milestone 7 part 0 final revie
   (juce_AudioProcessorParameter.cpp:113). A host that automates a parameter reaches it from the audio thread. Nothing
   else is relaxed: no other lock, wait or allocation is allowed, including inside a listener that lock calls.
 
+Amendment 15, 2026-12-18, Tarik's decision for Milestone 7 part 2a (`docs/plans/2026-12-18-m7-part2a-design.md`):
+preview player.
+- One extra sample voice that is not a pad and has no host parameter. It plays one library sample (kit or loop) once
+  from start to end at the file's own pitch (read rate = file rate / fs, the pad voice's 4-point Hermite
+  interpolation), at 0 dB gain, centre, with no filter, lo-fi or envelope.
+- Start and stop use the pad voice's 5 ms raised-cosine fade (Amendment 11). Starting a new sample fades the current
+  one out first. When the sample ends it stops.
+- Its output joins the master sum, before master volume and the limiter, so it is heard at the same level as the rack
+  and shows in the meters and loudness (Tarik: audition sound counts in the broadcast loudness check).
+- Decoding runs on the loader thread; the decoded buffer reaches the audio thread by pointer exchange; the old buffer
+  is freed off the audio thread (rule 6). It does not count toward the 26-second limit, is not saved and is not
+  affected by MIDI or the sequencer.
+- Test: with fs equal to the file rate, output after the fade-in equals the file's samples within 1e-6; idle output
+  is exactly 0; process allocates nothing.
+
 ## Decisions for the owner
 
 Each item is a judgement call made in this draft. Strike through or change any of them

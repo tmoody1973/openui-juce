@@ -1,0 +1,14 @@
+]]>openui:content?library=sixteen%400.8.0
+root = Stack([panel, sortBy, table, wave], "column")
+panel = Stack([grid, side], "row")
+$sortField = "name"
+$sample = ""
+samples = Query("list_samples", {}, [])
+audition = Mutation("audition_sample", {name: $sample})
+sorted = @Sort(samples, $sortField, "asc")
+sortBy = Select("sort", [SelectItem("name", "Name"), SelectItem("tempo", "Tempo"), SelectItem("key", "Key"), SelectItem("seconds", "Length")], "Sort by", {}, $sortField)
+table = Table([Col("Sample", sorted.name), Col("Seconds", sorted.seconds, "number"), Col("Tempo", sorted.tempo, "number"), Col("Key", sorted.key), Col("Play", @Each(sorted, "s", Button("Play", Action([@Set($sample, s.name), @Run(audition)]), "secondary", "normal", "small")))])
+wave = Waveform($sample)
+]]>openui:context
+{"request": "Show me every sample with its tempo and key", "model": "claude-sonnet-5-5", "firstTextMs": 2446, "totalMs": 5895}
+]]>openui:end

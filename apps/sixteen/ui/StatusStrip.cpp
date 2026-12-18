@@ -11,8 +11,10 @@ namespace sixteen::ui
         constexpr int padX = 24, gap = 16, statusGap = 8, square = 8;
         constexpr int displayHeight = 32, displayPad = 10, displayGap = 12, meterWidth = 96, bar = 4, barGap = 3;
         constexpr int keyHeight = 28, keyGap = 2, keyPad = 12;
-        // NOTES.md (Sixteen logo): sixteen-mark.svg sits beside the word. 18 px square next to the 16 px word, 8 px apart.
-        constexpr int markSize = 18, markGap = 8;
+        // NOTES.md (Sixteen logo): sixteen-mark.svg sits beside the word. The SVG's own light ground fills ~18% each side
+        // and blends into the strip, so only the pad grid (~64% of the square) shows. Tarik (Dec 18): 18 px, then 28 px, read
+        // too small. A 36 px square shows an ~23 px grid; a 2 px gap plus the ~6.5 px ground border reads as ~8 px from the word.
+        constexpr int markSize = 36, markGap = 2;
         constexpr double meterFloorDb = -60.0;   // ponytail: linear in dB from -60 to 0; a ballistic meter if the bars look jumpy
 
         const juce::String wordmark { "Sixteen" };

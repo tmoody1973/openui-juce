@@ -32,6 +32,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         PRODUCT_NAME "${product_name}"
         COMPANY_NAME "openui-juce"
         BUNDLE_ID "org.openui-juce.${target}"
+        ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/brand/sixteen-app-icon.png"
         IS_SYNTH ${is_synth}
         NEEDS_MIDI_INPUT ${is_synth}
         NEEDS_MIDI_OUTPUT FALSE

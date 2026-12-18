@@ -37,8 +37,8 @@ namespace dspcore
         int latencySamples() const;
 
         /** Notes the engine did not get from the host (laptop keys, the model's trigger_pad). Velocity 1-127 is a
-            note-on, 0 a note-off, on MIDI channel 1-16 (default 1; the on-screen keyboard plays synth 2-4 on channels 3-4,
-            spec 2.2): routed exactly like an incoming event on that channel at sample 0 of the next block. ONE producer thread only, the message thread (the queue has a single writer). Never
+            note-on, 0 a note-off, on MIDI channel 1-16 (default 1; synths 1 to 3 play on channels 2 to 4,
+            spec 2.2: the on-screen keyboard): routed exactly like an incoming event on that channel at sample 0 of the next block. ONE producer thread only, the message thread (the queue has a single writer). Never
             allocates or blocks. False when the note is out of range (not counted) or the inbox is full (the newest
             is dropped and counted in droppedNotes()). */
         bool postNote (int note, int velocity, int channel = 1) noexcept;

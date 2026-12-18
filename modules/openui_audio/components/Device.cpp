@@ -86,12 +86,19 @@ namespace openui::audio
             return;
         }
 
+        // Another Device holds the slot when it has switched it on (older or younger), or when an older one is ready for it
+        // (first written wins). One that holds nothing, such as a dropped Device, never blocks.
+        bool olderSeen = true;
+
         for (auto* other : liveDevices()[&services])
         {
             if (other == this)
-                break;                                   // nobody older holds this slot
+            {
+                olderSeen = false;
+                continue;
+            }
 
-            if (other->key() == mine)
+            if (! held.has_value() && (other->held == mine || (olderSeen && other->ready && other->key() == mine)))
             {
                 problem = "Device " + kind + " " + juce::String (slot) + " is written twice; only the first is used.";
                 return;

@@ -1338,6 +1338,24 @@ private:
             expectEquals ((int) *p.parameters().getRawParameterValue ("fx3_type"), 2, "Delay is kind 2");
         }
 
+        beginTest ("devices keep rack order when one is switched off and on again");
+        {
+            SixteenProcessor p;
+            p.setDeviceActive ("synth", 2, true);
+            p.setDeviceActive ("synth", 3, true);
+            p.setDeviceActive ("effect", 1, true);
+            expect (p.devicePosition ("synth", 2) == 3 && p.devicePosition ("synth", 3) == 4 && p.devicePosition ("effect", 1) == 5, "A, B, C at 3, 4, 5");
+            p.setDeviceActive ("synth", 2, false);   // unmount and remount the first
+            p.setDeviceActive ("synth", 2, true);
+            expect (p.devicePosition ("synth", 2) == 3 && p.devicePosition ("synth", 3) == 4 && p.devicePosition ("effect", 1) == 5, "still A, B, C");
+
+            p.setDeviceActive ("synth", 2, false);
+            p.parameters().getParameter ("synth2_position")->setValueNotifyingHost (p.parameters().getParameter ("synth2_position")->convertTo0to1 (4.0f));
+            p.setDeviceActive ("synth", 2, true);   // its old place is taken by synth 3: it goes after the last
+            expectEquals (p.devicePosition ("synth", 2), 6, "a colliding position is replaced");
+            expectEquals (p.devicePosition ("synth", 3), 4);
+        }
+
         beginTest ("add_device switches the lowest free slot on and answers it");
         {
             SixteenProcessor p;
@@ -1370,6 +1388,10 @@ private:
                 expectEquals ((*names)[0].toString() + "," + (*names)[2].toString(), juce::String ("synth1,synth3"));
 
             expect (full.message.contains ("synth1") && ! full.message.contains ("/"), full.message);
+            expectEquals (full.message, juce::String ("Every synth slot is in use; remove one of these first: synth1, synth2, synth3."));
+            // The runtime hands a failed tool's message to the model and keeps `data` for the host (ToolResult has no other
+            // top-level field), so the exact payload is { replaceable } in data and the same names in the message.
+            expectEquals (juce::JSON::toString (full.data), juce::JSON::toString (juce::JSON::parse (R"({"replaceable":["synth1","synth2","synth3"]})")));
             const auto pads = callTool (t, "add_device", R"({"kind": "pads"})");
             expect (! pads.ok && pads.data["replaceable"].getArray() != nullptr && pads.data["replaceable"].getArray()->size() == 1, "the pads are on and cannot be added twice");
         }

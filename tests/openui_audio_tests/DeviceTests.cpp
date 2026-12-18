@@ -126,6 +126,22 @@ struct DeviceTests : juce::UnitTest
             expect (r.device ("b") != nullptr && r.device ("b")->isOn(), "the second now holds it");
         }
 
+        beginTest ("a Device that is not holding a slot never blocks the one that is, whichever is older");
+        {
+            DeviceRig r;
+            r.load ("root = Stack([a, b])\na = Device(\"synth\", 5, [])\nb = Device(\"synth\", 2, [])\n");   // a is dropped; b holds synth 2
+            expectEquals (r.ons(), 1, "b took the slot");
+            expect (r.device ("b") != nullptr && r.device ("b")->isOn(), "b holds synth 2");
+            r.panel.applyPatch ("a = Device(\"synth\", 2, [])\n");   // the older one is corrected later: it must not take the slot
+            r.panel.flushForTesting();
+            fmPump();
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals (r.ons(), 1, "the slot is not taken twice: " + r.problems());
+            expect (r.device ("b")->isOn() && ! r.device ("a")->isOn(), "b still holds it");
+            expect (r.problems().contains ("written twice"), r.problems());
+        }
+
         beginTest ("slot out of range is dropped");
         {
             for (const auto* program : { "root = Stack([a])\na = Device(\"synth\", 4, [])\n",

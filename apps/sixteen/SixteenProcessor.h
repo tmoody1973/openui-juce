@@ -110,6 +110,7 @@ private:
     std::atomic<bool> tapPrepared { false };    // the tap is only read between prepareToPlay and releaseResources
     int appliedPadsCap = -1;                    // last value sent to the sample store; -1 = not yet
     std::atomic<int> hostRestores { 0 };
+    std::array<bool, dspcore::numDeviceIds> placed {};   // devices a Device has switched on before: they keep their rack position (message thread)
     juce::CriticalSection panelLock;            // guards panelText; never taken on the audio thread
     juce::String panelText;
     dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;

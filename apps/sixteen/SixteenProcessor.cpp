@@ -323,18 +323,32 @@ void SixteenProcessor::setDeviceActive (const juce::String& kind, int slot, bool
     if (on && ! engine.isActive (*id))
     {
         int last = 0;   // a new device takes the place after the last active one (design 5a)
+        bool collides = false;
+        const auto mine = devicePosition (kind, slot);
 
         for (const auto other : rackOrder())
             if (other != *id && engine.isActive (other))
-                last = juce::jmax (last, devicePosition (kindOf (other), slotOf (other)));
+            {
+                const auto there = devicePosition (kindOf (other), slotOf (other));
+                last = juce::jmax (last, there);
+                collides = collides || there == mine;
+            }
 
-        if (auto* position = apvts.getParameter (dspcore::deviceName (*id) + "_position"))
-        {
-            position->beginChangeGesture();
-            position->setValueNotifyingHost (position->convertTo0to1 ((float) juce::jlimit (1, maxPosition, last + 1)));
-            position->endChangeGesture();
-        }
+        // A device that has been placed before keeps its place across an off and on (a panel rebuild must not reorder the rack);
+        // a first activation, or a place another active device has taken, goes after the last active device.
+        if ((! placed[(size_t) *id] || collides))
+            if (auto* position = apvts.getParameter (dspcore::deviceName (*id) + "_position"))
+            {
+                position->beginChangeGesture();
+                position->setValueNotifyingHost (position->convertTo0to1 ((float) juce::jlimit (1, maxPosition, last + 1)));
+                position->endChangeGesture();
+            }
+
+        placed[(size_t) *id] = true;
     }
+
+    if (! on)
+        placed[(size_t) *id] = true;   // whatever it held, it has had its place: switching it on again keeps it
 
     engine.setActive (*id, on);
 }

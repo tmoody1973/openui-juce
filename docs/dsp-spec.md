@@ -146,6 +146,10 @@ preview player.
   affected by MIDI or the sequencer.
 - Test: with fs equal to the file rate, output after the fade-in equals the file's samples within 1e-6; idle output
   is exactly 0; process allocates nothing.
+- Clarification, 2026-12-18, Tarik's decision after the Task 5 review: "When the sample ends it stops" uses the same
+  5 ms raised-cosine fade-out as the pad voice's sample end (Amendment 12), so a sample that does not end on silence
+  does not click. The fade covers the last 5 ms of the file. The 1e-6 test applies between the end of the fade-in and
+  the start of that final fade-out.
 
 ## Decisions for the owner
 

@@ -32,6 +32,8 @@ What gets built, if it happens:
 - The licence, source and creator are stored with the sample in saved state, so credit travels with the project.
 - Tests use a local fake server; no audio is downloaded while building (CLAUDE.md: the agent does not download
   audio). The first real download is Tarik's, in Live mode.
+  CLAUDE.md's "do not download audio" binds the agent while it builds. At run time, the player's own Sixteen
+  downloads a file only when the player asks for it ("Put on pad"), and only in Live mode.
 
 **What we gave up.** Freesound (needs a key per player, lossy previews, a daily cap on full files), Citizen DJ
 (no API, so it means bundling packs Tarik downloads and checks) and the Internet Archive (licence labels are

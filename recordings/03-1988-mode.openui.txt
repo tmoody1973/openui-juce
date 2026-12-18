@@ -1,0 +1,11 @@
+]]>openui:content?library=sixteen%400.8.0
+root = Stack([grid, side], "row")
+side = Stack([grooveCard, filterCard, lofiCard], "column")
+lofiCard = Card([CardTitle("1988 mode"), lofiBody])
+lofiBody = Stack([lofi, seconds], "column", "m", "start")
+$mode = {}
+lofi = SwitchGroup("mode", [SwitchItem("1988 mode", "", "pads_lofi", true), SwitchItem("Limit samples to 26 s", "", "pads_cap")], "clear", $mode)
+seconds = Progress($pads_seconds_left, 26, "Seconds left")
+]]>openui:context
+{"request": "Turn on 1988 mode", "model": "claude-sonnet-5-5", "firstTextMs": 8170, "totalMs": 9150}
+]]>openui:end

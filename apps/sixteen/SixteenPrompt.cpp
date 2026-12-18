@@ -51,7 +51,7 @@ juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry)
     const auto spec = registry.librarySpec ("Stack");
     auto* out = new juce::DynamicObject();
     out->setProperty ("id", "sixteen");
-    out->setProperty ("version", "0.7.0");
+    out->setProperty ("version", "0.8.0");
 
     for (const auto& p : spec.getDynamicObject()->getProperties())
         out->setProperty (p.name, p.value);
@@ -90,7 +90,7 @@ juce::var sixteenPromptOptions (const juce::var& kitManifest)
     return jsonObject ({ { "preamble", sixteenPreamble (kitManifest) },
                          { "toolCalls", true },
                          { "bindings", true },
-                         { "editMode", false },
+                         { "editMode", true },
                          { "tools", sixteenToolDescriptors() } });
 }
 

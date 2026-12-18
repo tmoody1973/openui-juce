@@ -4,7 +4,7 @@
 
 /** What Sixteen tells the model (R12): its LibrarySpec, its prompt options and the system prompt built from both. */
 
-/** `registry`'s LibrarySpec with Sixteen's identity: `id "sixteen"`, `version "0.7.0"`, root `Stack`. */
+/** `registry`'s LibrarySpec with Sixteen's identity: `id "sixteen"`, `version "0.8.0"`, root `Stack`. */
 juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry);
 
 /** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, then `trigger_pad`. */

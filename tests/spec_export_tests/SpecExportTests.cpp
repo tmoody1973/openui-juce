@@ -34,7 +34,7 @@ public:
             expectFileHolds (golden ("sixteen.options.json"), pretty (sixteenPromptOptions (manifest)));
 
             expectEquals (spec["id"].toString(), juce::String ("sixteen"));
-            expectEquals (spec["version"].toString(), juce::String ("0.7.0"));
+            expectEquals (spec["version"].toString(), juce::String ("0.8.0"));
             expectEquals (spec["root"].toString(), juce::String ("Stack"));
             expectEquals (spec["schema"]["$defs"]["PadGrid"]["properties"]["pads"]["items"]["$ref"].toString(), juce::String ("#/$defs/Pad"));
             expect (spec["schema"]["$defs"].hasProperty ("Pad"));   // the $ref resolves inside the exported file

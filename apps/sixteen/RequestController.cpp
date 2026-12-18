@@ -5,7 +5,7 @@ namespace sixteen
 {
     namespace
     {
-        constexpr auto library = "sixteen@0.7.0";
+        constexpr auto library = "sixteen@0.8.0";
 
         double nowMs()  { return juce::Time::getMillisecondCounterHiRes(); }
     }
@@ -51,6 +51,11 @@ namespace sixteen
 
         stopRunning();
 
+        // With a program shown the request is an edit (S1, spec/prompt.md 6.4): the model gets the program and answers with a
+        // patch, in a replay as in a live reply. The program is read after stopRunning(), so a half patch is already rolled back.
+        base = panel.runtime().programText();
+        editing = base.trim().isNotEmpty();
+
         if (currentMode == Mode::replay)
         {
             auto found = recordings != nullptr ? recordings (text) : std::nullopt;
@@ -83,7 +88,8 @@ namespace sixteen
 
         model = config->model;
         begin (text);
-        client->send (systemPrompt != nullptr ? systemPrompt() : juce::String(), text);
+        client->send (systemPrompt != nullptr ? systemPrompt() : juce::String(),
+                      editing ? text + "\n\nCurrent program:\n```openui\n" + base + "\n```" : text);
     }
 
     void RequestController::cancel()
@@ -123,12 +129,19 @@ namespace sixteen
         client.reset();
         replay.stop();
         running = false;
-        finishPanel();
+        abandonPatch();
     }
 
     void RequestController::begin (const juce::String& text)
     {
         running = true;
+
+        if (editing)
+        {
+            patching = true;
+            panel.beginPatch();
+        }
+
         request = text;
         received.clear();
         padsShown = 0;
@@ -146,7 +159,11 @@ namespace sixteen
             firstTextMs = nowMs() - startMs;
 
         received << text;
-        panel.push (text);   // after end(), the first push starts a new program
+
+        if (patching)
+            panel.pushPatch (text);
+        else
+            panel.push (text);   // after end(), the first push starts a new program
     }
 
     void RequestController::onLiveDone()
@@ -157,15 +174,15 @@ namespace sixteen
         running = false;
         finishPanel();
 
-        auto* context = new juce::DynamicObject();
+        juce::DynamicObject::Ptr context = new juce::DynamicObject();
         context->setProperty ("request", request);
         context->setProperty ("model", model);
         context->setProperty ("firstTextMs", firstTextMs < 0 ? juce::var() : juce::var (juce::roundToInt (firstTextMs)));
         context->setProperty ("totalMs", juce::roundToInt (nowMs() - startMs));
 
-        const auto stored = openui::transport::writeStoredMessage (received, juce::var (context), library);
+        const auto stored = openui::transport::writeStoredMessage (received, juce::var (context.get()), library);
         const auto notSaved = saveRecording (stored);
-        processor.setPanelSource (stored);
+        processor.setPanelSource (editing ? panelSourceNow (juce::var (context.get())) : stored);   // an edit saves the merged program, not the patch
         report (Status::Kind::done, notSaved.isEmpty() ? juce::String ("Done") : "Done. The reply was not saved: " + notSaved);
     }
 
@@ -176,7 +193,8 @@ namespace sixteen
 
         running = false;
         finishPanel();
-        processor.setPanelSource (openui::transport::writeStoredMessage (replaying.content, replaying.context, library));
+        processor.setPanelSource (editing ? panelSourceNow (replaying.context)
+                                          : openui::transport::writeStoredMessage (replaying.content, replaying.context, library));
         report (Status::Kind::done, "Done");
     }
 
@@ -186,14 +204,35 @@ namespace sixteen
             return;
 
         running = false;
-        finishPanel();   // keeps what arrived
+        abandonPatch();   // a fresh program keeps what arrived; a patch is dropped whole
         report (Status::Kind::error, plain);
     }
 
     void RequestController::finishPanel()
     {
-        if (panel.isStreaming())
+        if (std::exchange (patching, false))
+            panel.endPatch();
+        else if (panel.isStreaming())
             panel.end();
+    }
+
+    /** A patch cut short (new request, Cancel, error) is dropped whole: the panel goes back to the last complete program, so the
+        next request edits that and never a half-merged one. Showing `base` again changes no state and keeps each component.
+        A fresh program is cut short as before: finishPanel() keeps what arrived. */
+    void RequestController::abandonPatch()
+    {
+        if (std::exchange (patching, false))
+        {
+            panel.push (base);   // ends the patch (merging the half), then replaces it with the program the patch started from
+            panel.end();
+        }
+        else
+            finishPanel();
+    }
+
+    juce::String RequestController::panelSourceNow (const juce::var& context) const
+    {
+        return openui::transport::writeStoredMessage (panel.runtime().programText(), context, library);
     }
 
     // Empty when saved, else a plain reason with no path in it (it is shown to the person).

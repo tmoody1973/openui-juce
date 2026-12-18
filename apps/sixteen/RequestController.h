@@ -49,7 +49,8 @@ namespace sixteen
 
         void build (const juce::String& request);
 
-        /** Stops the request running, keeps what arrived, and reports Idle. Does nothing when nothing runs. */
+        /** Stops the request running and reports Idle. A fresh program keeps what arrived; an edit's patch is dropped whole and the
+            panel returns to the last complete program. Does nothing when nothing runs. */
         void cancel();
 
         /** Shows a saved panel (a stored message, as SixteenProcessor::panelSource keeps it) and reports Restored. */
@@ -68,6 +69,8 @@ namespace sixteen
         void onReplayDone();
         void onError (const juce::String&);
         void finishPanel();
+        void abandonPatch();
+        juce::String panelSourceNow (const juce::var& context) const;
         juce::String saveRecording (const juce::String& storedMessage) const;
         void report (Status::Kind, const juce::String& message);
 
@@ -87,6 +90,9 @@ namespace sixteen
         openui::transport::StoredMessage replaying;
 
         bool running = false;
+        bool editing = false;    // this request edits the program shown: its reply is a patch (S1)
+        bool patching = false;   // the panel has a patch open
+        juce::String base;       // the program shown when the request started
         int padsShown = 0;
         juce::String request, received, model;
         double startMs = 0, firstTextMs = -1;

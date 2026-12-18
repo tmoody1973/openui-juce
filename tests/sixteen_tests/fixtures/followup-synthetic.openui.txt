@@ -1,0 +1,6 @@
+]]>openui:content?library=sixteen%400.8.0
+swing = TextContent("Swing")
+root = Stack([p1, p2, swing])
+]]>openui:context
+{"request": "Add a swing label", "synthetic": true}
+]]>openui:end

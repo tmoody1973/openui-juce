@@ -32,6 +32,34 @@ namespace
 
     juce::String padsProgram()  { return transport::parseStoredMessage (fixture()).content; }
 
+    juce::String followUpFixture()
+    {
+        return juce::File (SIXTEEN_TEST_FIXTURES_DIR).getChildFile ("followup-synthetic.openui.txt").loadFileAsString();
+    }
+
+    // Two pads: the program every follow-up test edits.
+    const juce::String twoPads ("root = Stack([p1, p2])\np1 = Pad(1)\np2 = Pad(2)\n");
+
+    /** The user text of the last request a LoopbackServer saw: the JSON body's first message. */
+    juce::String sentUserText (const LoopbackServer& server)
+    {
+        const auto raw = juce::String (server.lastRequest());
+        const auto body = raw.fromFirstOccurrenceOf ("\r\n\r\n", false, false);
+        return juce::JSON::parse (body)["messages"][0]["content"].toString();
+    }
+
+    audio::Pad* firstPad (juce::Component& c)
+    {
+        if (auto* p = dynamic_cast<audio::Pad*> (&c))
+            return p;
+
+        for (auto* child : c.getChildren())
+            if (auto* found = firstPad (*child))
+                return found;
+
+        return nullptr;
+    }
+
     lang::ToolResult callTool (lang::ToolProvider& tools, const juce::String& name, const juce::String& argsJson)
     {
         lang::ToolResult got;
@@ -171,6 +199,7 @@ public:
         tools();
         replay();
         live();
+        followUps();
         savedState();
     }
 
@@ -262,6 +291,8 @@ private:
             const juce::String request ("Give me sixteen pads with a drum kit");
             const auto recording = sixteen::findRecording (request);
             expect (recording.has_value(), "recordings/01-sixteen-pads.openui.txt is embedded and found");
+            expect (recording.has_value() && recording->library == "sixteen@0.7.0",
+                    "ruling P1: a recording tagged with an older sixteen version is still found and replayed");
 
             if (recording.has_value())
             {
@@ -366,7 +397,7 @@ private:
                 const auto stored = transport::parseStoredMessage (text);
                 expect (stored.ended, "it has its end line");
                 expectEquals (stored.content, padsProgram());
-                expectEquals (stored.library, juce::String ("sixteen@0.7.0"));
+                expectEquals (stored.library, juce::String ("sixteen@0.8.0"));
                 const auto& context = stored.context;
                 expectEquals (context["request"].toString(), juce::String ("Give me sixteen pads with a drum kit"));
                 expectEquals (context["model"].toString(), juce::String ("test-model"));
@@ -453,6 +484,106 @@ private:
             r.panel.flushForTesting();
             expectEquals ((int) r.statuses.size(), (int) seen, "no callback after the controller is gone");
             expect (! r.program().contains ("p2 = Pad"), "no text after the controller is gone: " + r.program());
+        }
+    }
+
+    void followUps()
+    {
+        beginTest ("a follow-up request sends the current program");
+        {
+            LoopbackServer server (claudeReply ("swing = TextContent(\"Swing\")\nroot = Stack([p1, p2, swing])\n"));
+            Rig r;
+            r.panel.push (twoPads);
+            r.panel.end();
+            r.panel.flushForTesting();
+            r.controller->setTransportConfig (configFor (server));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("add a swing label");
+            expect (r.waitForEnd(), "the reply ended");
+            const auto sent = sentUserText (server);
+            expect (sent.contains ("add a swing label"), "the request is sent");
+            expect (sent.contains (twoPads), "with the exact current program: " + sent);
+            expect (sent.indexOfIgnoreCase ("add a swing label") < sent.indexOf (twoPads), "the request comes first");
+
+            LoopbackServer none (claudeReply (padsProgram()));   // with nothing shown, the request goes alone
+            Rig fresh;
+            fresh.controller->setTransportConfig (configFor (none));
+            fresh.controller->setMode (RequestController::Mode::live);
+            fresh.controller->build ("pads");
+            expect (fresh.waitForEnd(), "the fresh reply ended");
+            expectEquals (sentUserText (none), juce::String ("pads"), "no program, no extra text");
+        }
+
+        beginTest ("a follow-up merges by statement name");
+        {
+            LoopbackServer server (claudeReply ("swing = TextContent(\"Swing\")\nroot = Stack([p1, p2, swing])\n"));
+            Rig r;
+            r.panel.push (twoPads);
+            r.panel.end();
+            r.panel.setState ("$pad1_level", -6.0);
+            r.panel.flushForTesting();
+            auto* before = firstPad (r.panel);
+            expect (before != nullptr, "a pad is shown");
+            r.controller->setTransportConfig (configFor (server));
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->build ("add a swing label");
+            expect (r.waitForEnd(), "the reply ended");
+            expect (r.statuses.back().kind == Kind::done, "Done: " + r.statuses.back().message);
+            expect (firstPad (r.panel) == before, "p1 is the same component");
+            expectEquals (r.pads(), 2);
+            expectEquals ((double) r.panel.runtime().store().get ("$pad1_level"), -6.0, "the value survived");
+            const auto saved = transport::parseStoredMessage (r.processor.panelSource()).content;
+            expect (saved.contains ("p1 = Pad(1)") && saved.contains ("swing = TextContent"), "the saved source is the merged program: " + saved);
+            expectEquals (saved, r.program());
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            const auto files = r.saved();
+            expectEquals (files.size(), 1, "the reply itself is the recording");
+            expect (files.size() == 1 && ! transport::parseStoredMessage (files[0].loadFileAsString()).content.contains ("p1 = Pad"),
+                    "the recording holds the patch only");
+        }
+
+        beginTest ("a follow-up during a stream merges into the last complete program");
+        {
+            LoopbackServer slow ({ { 0, delta ("partial = TextContent(\"partial\")\nroot = Stack([p1, p2, partial])\n") }, { 1500, delta ("x = Text(\"late\")\n") },
+                                   { 0, stop() } });
+            LoopbackServer quick (claudeReply ("swing = TextContent(\"Swing\")\nroot = Stack([p1, p2, swing])\n"));
+            Rig r;
+            r.panel.push (twoPads);
+            r.panel.end();
+            r.panel.flushForTesting();
+            r.controller->setMode (RequestController::Mode::live);
+            r.controller->setTransportConfig (configFor (slow));
+            r.controller->build ("one");
+            expect (formtest::fmWaitFor ([&] { return r.program().contains ("partial"); }), "the first patch started");
+            r.controller->setTransportConfig (configFor (quick));
+            r.controller->build ("two");
+            expect (r.waitForEnd(), "the second reply ended");
+            formtest::fmPump (2000);
+            r.panel.flushForTesting();
+            const auto sent = sentUserText (quick);
+            expect (sent.contains (twoPads) && ! sent.contains ("partial"), "the second request carries the last complete program: " + sent);
+            expect (! r.program().contains ("partial") && ! r.program().contains ("late"), "the half patch is gone: " + r.program());
+            expect (r.program().contains ("swing = TextContent") && r.program().contains ("p1 = Pad(1)"), "the second patch merged: " + r.program());
+            expectEquals (r.pads(), 2);
+        }
+
+        beginTest ("replay of a follow-up recording merges");
+        {
+            Rig r ([] (const juce::String& request) { return sixteen::findRecordingIn ({ followUpFixture() }, request); });
+            r.panel.push (twoPads);
+            r.panel.end();
+            r.panel.setState ("$pad1_level", -6.0);
+            r.panel.flushForTesting();
+            auto* before = firstPad (r.panel);
+            r.controller->setMode (RequestController::Mode::replay);
+            r.controller->build ("Add a swing label");
+            expect (r.waitForEnd(), "the replay ended");
+            expect (r.statuses.back().kind == Kind::done, "Done: " + r.statuses.back().message);
+            expect (firstPad (r.panel) == before, "p1 is the same component");
+            expectEquals ((double) r.panel.runtime().store().get ("$pad1_level"), -6.0, "the value survived");
+            expect (r.program().contains ("p2 = Pad(2)") && r.program().contains ("swing = TextContent"), "merged: " + r.program());
+            expectEquals (transport::parseStoredMessage (r.processor.panelSource()).content, r.program(), "the saved source is the merged program");
+            expect (r.saved().isEmpty(), "a replay writes no recording");
         }
     }
 

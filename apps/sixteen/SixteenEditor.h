@@ -68,9 +68,11 @@ public:
 
 private:
     static Seams productionSeams (SixteenProcessor&);
-    static const openui::render::ComponentRegistry& registerAll (openui::render::ComponentRegistry&, openui::audio::PadServices&, openui::audio::WaveformServices&);
+    static const openui::render::ComponentRegistry& registerAll (openui::render::ComponentRegistry&, openui::audio::PadServices&, openui::audio::WaveformServices&,
+                                                                 openui::audio::DeviceServices&);
     openui::audio::PadServices makeServices();
     static openui::audio::WaveformServices makeWaveformServices();
+    openui::audio::DeviceServices makeDeviceServices();
     bool padKeysCanHandleKeys() const;
     void grabFocusIfShown();
     void build (const juce::String& request);
@@ -88,6 +90,8 @@ private:
     openui::audio::PadActivity activity;
     openui::audio::PadServices services;
     openui::audio::WaveformServices waveformServices;
+    openui::audio::DeviceServices deviceServices;
+    bool closing = false;                         // the window is going away: its Devices leave the rack as they are, not switched off
     sixteen::SixteenTools tools;
     openui::render::Panel panelView;              // light theme
     openui::audio::ParameterBridge bridge;

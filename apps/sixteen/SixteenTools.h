@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RackHost.h"
 #include "SampleHost.h"
 
 #include <openui_juce/openui_juce.h>
@@ -18,7 +19,12 @@ namespace sixteen
         `load_sample { pad: 1-16, name }` loads library sample `name` onto the pad through the host's loader thread and answers
         later, on the message thread, `{ pad, name, seconds }`; a refusal (an unknown name, a bad pad, the 26 s limit) carries
         `neededSeconds` and `remainingSeconds` (always max (0, 26 - used)) in its data and its numbers in its message. `audition_sample { name: string | null }` plays library sample `name` (a kit sound or a loop) through the host's preview player and answers
-        later, on the message thread, `{ name, seconds }`; `{ name: null }`, or the name already playing, stops it and answers `{ stopped: true }`. Bad input answers `{ ok = false, code "tool-error", message }`. Runs on the Runtime's thread (the
+        later, on the message thread, `{ name, seconds }`; `{ name: null }`, or the name already playing, stops it and answers `{ stopped: true }`. `list_modules {}` answers `[{ device, kind, active, type }]` for every slot and the master (`type` is an effect's, else null);
+        `list_devices {}` answers `[{ device, kind, active, position, bypass, input }]` for the twelve rack slots (`input` an effect's, else null);
+        `list_parameters { device? }` answers `[{ id, name, min, max, unit, default }]` for one active device ("pads", "synth2", "fx5", "seq",
+        "master"), or for every active device, the sequencer and the master; `add_device { kind, position?, effect_type? }` switches the lowest
+        free slot of `kind` ("pads", "synth", "effect") on and answers `{ device, kind, slot, position }`; with no free slot it is a tool-error
+        whose data carries `replaceable`, the devices of that kind that could be removed. Bad input answers `{ ok = false, code "tool-error", message }`. Runs on the Runtime's thread (the
         message thread); `post` is the engine's lock-free note inbox (Engine::postNote) and returns false when it refused. */
     class SixteenTools final : public openui::lang::ToolProvider
     {
@@ -26,7 +32,7 @@ namespace sixteen
         /** `pad` is 1 to 16; `setPattern` returns false when it refused (a null one refuses every call). */
         using SetPattern = std::function<bool (int pad, const std::array<int, 16>& velocities)>;
 
-        SixteenTools (std::function<bool (int note, int velocity)> post, juce::var kitManifest, SetPattern setPattern = {}, SampleHost samples = {});
+        SixteenTools (std::function<bool (int note, int velocity)> post, juce::var kitManifest, SetPattern setPattern = {}, SampleHost samples = {}, RackHost rack = {});
 
         juce::StringArray toolNames() const override;
         void call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done) override;
@@ -36,12 +42,17 @@ namespace sixteen
         openui::lang::ToolResult triggerPad (const juce::var& args) const;
         openui::lang::ToolResult setPatternTool (const juce::var& args) const;
         void loadSampleTool (const juce::var& args, std::function<void (openui::lang::ToolResult)> done) const;
+        openui::lang::ToolResult listModules (const juce::var& args) const;
+        openui::lang::ToolResult listDevices (const juce::var& args) const;
+        openui::lang::ToolResult listParameters (const juce::var& args) const;
+        openui::lang::ToolResult addDevice (const juce::var& args) const;
         void auditionTool (const juce::var& args, std::function<void (openui::lang::ToolResult)> done);
 
         std::function<bool (int, int)> post;
         juce::var manifest;
         SetPattern setPattern;
         SampleHost sampleHost;
+        RackHost rackHost;
 
         /** What is auditioning, kept on the message thread (the engine's flag lags one audio block). Shared with the host's
             answer so that an answer landing after these tools are gone touches nothing of theirs. */

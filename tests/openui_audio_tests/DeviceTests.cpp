@@ -1,0 +1,189 @@
+#include <openui_audio/openui_audio.h>
+
+#include "FormTestHarness.h"
+
+using namespace openui;
+using namespace openui::formtest;
+
+namespace
+{
+    struct Call { juce::String kind; int slot; bool on; };
+
+    struct DeviceRig
+    {
+        DeviceRig()  { panel.setSize (420, 320); }
+
+        void push (const juce::String& text)  { panel.push (text); panel.flushForTesting(); }
+
+        void finish()
+        {
+            panel.end();
+            panel.flushForTesting();
+            fmPump();
+            panel.flushForTesting();
+        }
+
+        void load (const juce::String& program)  { push (program); finish(); }
+
+        audio::Device* device (const juce::String& statement)  { return dynamic_cast<audio::Device*> (panel.reconciler().find (statement)); }
+
+        int ons() const  { return (int) std::count_if (calls.begin(), calls.end(), [] (const Call& c) { return c.on; }); }
+        int offs() const  { return (int) calls.size() - ons(); }
+
+        juce::String problems()
+        {
+            juce::StringArray out;
+
+            for (const auto& d : panel.runtime().actionErrors())
+                out.add (d.code + ": " + d.message);
+
+            return out.joinIntoString (" | ");
+        }
+
+        std::vector<Call> calls;
+        std::vector<std::pair<int, juce::String>> types;
+        audio::DeviceServices services = [this]
+        {
+            audio::DeviceServices s;
+            s.setActive = [this] (juce::String kind, int slot, bool on) { calls.push_back ({ kind, slot, on }); };
+            s.setEffectType = [this] (int slot, juce::String type) { types.emplace_back (slot, type); return type != "Nonsense"; };
+            s.position = [] (juce::String kind, int slot) { return kind == "synth" ? 2 + slot : 1; };
+            return s;
+        }();
+        render::ComponentRegistry registry = [this]
+        {
+            render::ComponentRegistry r;
+            render::registerStandardComponents (r);
+            audio::registerDevice (r, services);
+            return r;
+        }();
+        FmTools tools;
+        render::Panel panel { registry, {}, tools };
+    };
+}
+
+struct DeviceTests : juce::UnitTest
+{
+    DeviceTests() : juce::UnitTest ("Device", "audio") {}
+
+    void runTest() override
+    {
+        beginTest ("device switches its slot on when the stream ends");
+        {
+            DeviceRig r;
+            r.push ("root = Stack([bass])\nbass = Device(\"synth\", 2, [])\n");
+            expectEquals ((int) r.calls.size(), 0, "still streaming: nothing yet");
+            r.finish();
+            expectEquals ((int) r.calls.size(), 1, r.problems());
+
+            if (! r.calls.empty())
+                expect (r.calls[0].kind == "synth" && r.calls[0].slot == 2 && r.calls[0].on, "synth 2 on");
+
+            r.panel.applyPatch ("bass = Device(\"synth\", 2, [], \"\", \"Bass\")\n");
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals ((int) r.calls.size(), 1, "an edit that keeps the slot does not switch it again");
+            expect (r.device ("bass") != nullptr && r.device ("bass")->isOn() && r.device ("bass")->displayName() == "Bass", "named in place");
+            expectEquals (r.device ("bass")->shownPosition(), 4, "the header shows the host's position");
+        }
+
+        beginTest ("half-written Device does nothing");
+        {
+            DeviceRig r;
+            r.push ("root = Stack([bass])\nbass = Device(\"syn");
+            r.finish();
+            expectEquals ((int) r.calls.size(), 0);
+        }
+
+        beginTest ("unmount switches the slot off");
+        {
+            DeviceRig r;
+            r.load ("root = Stack([bass])\nbass = Device(\"effect\", 5, [], \"Delay\")\n");
+            expectEquals (r.ons(), 1);
+            r.panel.applyPatch ("root = Stack([])\n");
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals (r.offs(), 1, "the slot went off");
+
+            if (r.calls.size() == 2)
+                expect (r.calls[1].kind == "effect" && r.calls[1].slot == 5 && ! r.calls[1].on, "effect 5 off");
+        }
+
+        beginTest ("duplicate slot keeps the first");
+        {
+            DeviceRig r;
+            r.load ("root = Stack([a, b])\na = Device(\"synth\", 2, [])\nb = Device(\"synth\", 2, [])\n");
+            expectEquals (r.ons(), 1, "one switch-on");
+            expect (r.device ("a")->isOn() && ! r.device ("b")->isOn(), "the first holds the slot");
+            expect (r.problems().contains ("written twice"), r.problems());
+
+            r.panel.applyPatch ("root = Stack([b])\n");   // the first goes away: the second takes the slot over
+            r.panel.flushForTesting();
+            fmPump();
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals (r.ons(), 2, "switched off then on for the second");
+            expect (r.device ("b") != nullptr && r.device ("b")->isOn(), "the second now holds it");
+        }
+
+        beginTest ("slot out of range is dropped");
+        {
+            for (const auto* program : { "root = Stack([a])\na = Device(\"synth\", 4, [])\n",
+                                         "root = Stack([a])\na = Device(\"synth\", 0, [])\n",
+                                         "root = Stack([a])\na = Device(\"effect\", 9, [])\n",
+                                         "root = Stack([a])\na = Device(\"pads\", 2, [])\n" })
+            {
+                DeviceRig r;
+                r.load (program);
+                expectEquals ((int) r.calls.size(), 0, juce::String (program));
+                expect (r.problems().contains ("Device"), juce::String (program) + " -> [" + r.problems() + "]");
+            }
+        }
+
+        beginTest ("a fractional slot is dropped");
+        {
+            DeviceRig r;
+            r.load ("root = Stack([a])\na = Device(\"synth\", 1.5, [])\n");   // the schema says integer: the renderer drops it
+            expectEquals ((int) r.calls.size(), 0);
+        }
+
+        beginTest ("effect device sets its type through setEffectType");
+        {
+            DeviceRig r;
+            r.load ("root = Stack([fx])\nfx = Device(\"effect\", 3, [], \"Delay\")\n");
+            expectEquals ((int) r.types.size(), 1);
+
+            if (! r.types.empty())
+                expect (r.types[0].first == 3 && r.types[0].second == "Delay", "delay on effect 3");
+
+            r.panel.applyPatch ("fx = Device(\"effect\", 3, [], \"Reverb\")\n");
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals ((int) r.types.size(), 2, "a new type argument sets the type again");
+            expectEquals (r.ons(), 1, "and the slot is not switched again");
+
+            r.panel.applyPatch ("fx = Device(\"effect\", 3, [], \"Reverb\", \"Space\")\n");
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals ((int) r.types.size(), 2, "the same type is not set twice");
+
+            DeviceRig bad;
+            bad.load ("root = Stack([fx])\nfx = Device(\"effect\", 1, [], \"Delay\")\n");
+            bad.types.clear();
+            bad.panel.applyPatch ("fx = Device(\"effect\", 1, [], \"Reverb\")\n");
+            bad.panel.flushForTesting();
+            fmPump();
+            expectEquals ((int) bad.types.size(), 1);
+        }
+
+        beginTest ("a removed device stays off even though its statement is in the program");
+        {
+            DeviceRig r;
+            r.services.removed = [] (juce::String kind, int slot) { return kind == "synth" && slot == 2; };
+            r.load ("root = Stack([bass])\nbass = Device(\"synth\", 2, [])\n");
+            expectEquals (r.ons(), 0, "never switched on");
+        }
+    }
+};
+
+static DeviceTests deviceTests;

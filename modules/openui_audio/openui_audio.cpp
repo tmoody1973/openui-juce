@@ -7,3 +7,4 @@
 #include "components/CardTitle.cpp"
 #include "components/Progress.cpp"
 #include "components/Waveform.cpp"
+#include "components/Device.cpp"

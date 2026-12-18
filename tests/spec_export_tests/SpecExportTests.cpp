@@ -26,6 +26,8 @@ public:
         openui::audio::registerCardTitle (sixteen);
         openui::audio::WaveformServices waveforms;   // no Waveform is ever created here
         openui::audio::registerWaveform (sixteen, waveforms);
+        openui::audio::DeviceServices devices;   // no Device is ever created here
+        openui::audio::registerDevice (sixteen, devices);
 
         const auto manifest = kitManifest();
 

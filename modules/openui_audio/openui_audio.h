@@ -31,3 +31,4 @@
 #include "components/CardTitle.h"
 #include "components/Progress.h"
 #include "components/Waveform.h"
+#include "components/Device.h"

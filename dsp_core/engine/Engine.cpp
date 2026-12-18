@@ -233,12 +233,12 @@ namespace dspcore
             monoOut (audio, start, length);
     }
 
-    bool Engine::postNote (int note, int velocity) noexcept
+    bool Engine::postNote (int note, int velocity, int channel) noexcept
     {
-        if (note < 0 || note > 127 || velocity < 0 || velocity > 127)
+        if (note < 0 || note > 127 || velocity < 0 || velocity > 127 || channel < 1 || channel > 16)
             return false;
 
-        const auto written = inbox.write (1, [=] (int) { return PostedNote { (juce::uint8) note, (juce::uint8) velocity }; });
+        const auto written = inbox.write (1, [=] (int) { return PostedNote { (juce::uint8) note, (juce::uint8) velocity, (juce::uint8) channel }; });
 
         if (written == 0)
             ++dropped;
@@ -246,7 +246,7 @@ namespace dspcore
         return written == 1;
     }
 
-    /** Once per process(): the posted notes become channel-1 events at sample 0, the same bytes the host would send
+    /** Once per process(): the posted notes become events on their own channel at sample 0, the same bytes the host would send
         (a velocity-0 post is a note-off). Nothing allocates: postedMidi was sized in prepare(). */
     void Engine::drainInbox() noexcept DSPCORE_NONBLOCKING
     {
@@ -254,7 +254,7 @@ namespace dspcore
 
         inbox.drain ([this] (const PostedNote& n)
         {
-            const juce::uint8 bytes[3] { (juce::uint8) (n.velocity > 0 ? 0x90 : 0x80), n.note, n.velocity };
+            const juce::uint8 bytes[3] { (juce::uint8) ((n.velocity > 0 ? 0x90 : 0x80) | (n.channel - 1)), n.note, n.velocity };
             postedMidi.addEvent (bytes, 3, 0);
         });
     }

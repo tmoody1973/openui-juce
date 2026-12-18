@@ -623,6 +623,23 @@ private:
         program cannot move them. */
     void secondsCountersFollowLoads()
     {
+        beginTest ("a Device in the panel switches its slot on, and closing the window leaves it on");
+        {
+            SixteenProcessor processor;
+            Posts posts;
+            {
+                SixteenEditor editor (processor, testSeams (posts));
+                editor.panel().push ("root = Stack([fx])\nfx = Device(\"effect\", 2, [], \"Delay\")\n");
+                editor.panel().end();
+                editor.panel().flushForTesting();
+                formtest::fmPump();
+                expect (processor.getEngine().isActive (dspcore::fxId (1)), "effect 2 is on while the Device is shown");
+                expectEquals ((int) *processor.parameters().getRawParameterValue ("fx2_type"), 2, "a delay");
+            }
+
+            expect (processor.getEngine().isActive (dspcore::fxId (1)), "the window closing is not a removal");
+        }
+
         beginTest ("seconds counters follow loads");
         SixteenProcessor processor;
         Posts posts;

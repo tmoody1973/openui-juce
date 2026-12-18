@@ -38,10 +38,11 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     : AudioProcessorEditor (p), owner (p), seams (std::move (s)),
       services (makeServices()),
       waveformServices (makeWaveformServices()),
+      deviceServices (makeDeviceServices()),
       tools ([&p] (int note, int velocity) { return p.getEngine().postNote (note, velocity); }, kitManifest(),
              [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); },
-             p.toolSampleHost()),
-      panelView (registerAll (registry, services, waveformServices), {}, tools),
+             p.toolSampleHost(), p.toolRackHost()),
+      panelView (registerAll (registry, services, waveformServices, deviceServices), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },
                   [this] (const sixteen::RequestController::Status& status) { statusChanged (status); }, seams.recordings)
@@ -120,6 +121,7 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
 // A key still held when the editor goes away must not leave its pad stuck on.
 SixteenEditor::~SixteenEditor()
 {
+    closing = true;   // before the Panel's Devices are destroyed: closing a window must not take devices off the rack
     stopTimer();
 
     if (padKeys != nullptr)
@@ -136,7 +138,8 @@ SixteenEditor::Seams SixteenEditor::productionSeams (SixteenProcessor& p)
              {} };
 }
 
-const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::render::ComponentRegistry& r, openui::audio::PadServices& s, openui::audio::WaveformServices& w)
+const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::render::ComponentRegistry& r, openui::audio::PadServices& s, openui::audio::WaveformServices& w,
+                                                                                      openui::audio::DeviceServices& d)
 {
     openui::render::registerStandardComponents (r);
     openui::audio::registerPadComponents (r, s);
@@ -144,6 +147,7 @@ const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::ren
     openui::audio::registerProgress (r);
     openui::audio::registerCardTitle (r);
     openui::audio::registerWaveform (r, w);
+    openui::audio::registerDevice (r, d);
     return r;
 }
 
@@ -170,6 +174,20 @@ openui::audio::WaveformServices SixteenEditor::makeWaveformServices()
         return data != nullptr ? juce::MemoryBlock (data, (size_t) size) : juce::MemoryBlock();
     };
     return w;
+}
+
+// The Devices' hand on the rack. A Device that is destroyed because the window closed leaves its slot as it was (`closing`).
+openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
+{
+    openui::audio::DeviceServices d;
+    d.setActive = [this] (juce::String kind, int slot, bool on)
+    {
+        if (on || ! closing)
+            owner.setDeviceActive (kind, slot, on);
+    };
+    d.setEffectType = [this] (int slot, juce::String type) { return owner.setDeviceEffectType (slot, type); };
+    d.position = [this] (juce::String kind, int slot) { return owner.devicePosition (kind, slot); };
+    return d;
 }
 
 void SixteenEditor::build (const juce::String& request)  { controller.build (request); }

@@ -254,6 +254,7 @@ namespace
         SixteenProcessor processor;
         audio::PadServices services = makeServices();
         audio::WaveformServices waveforms;
+        audio::DeviceServices devices = makeDevices();
         render::ComponentRegistry registry = makeRegistry();
         std::vector<std::pair<int, std::array<int, 16>>> patternCalls;   // every set_pattern the panel's tools received
         sixteen::SixteenTools tools { [] (int, int) { return true; }, kitManifest(),
@@ -261,7 +262,8 @@ namespace
                                       {
                                           patternCalls.push_back ({ pad, v });
                                           return processor.setToolPattern (pad, v);
-                                      } };
+                                      },
+                                      {}, processor.toolRackHost() };
         render::Panel panel { registry, {}, tools };
         audio::ParameterBridge bridge { processor, panel };   // after the panel: destroyed before it
         std::vector<Status> statuses;
@@ -275,6 +277,15 @@ namespace
             return s;
         }
 
+        audio::DeviceServices makeDevices()
+        {
+            audio::DeviceServices d;
+            d.setActive = [this] (juce::String kind, int slot, bool on) { processor.setDeviceActive (kind, slot, on); };
+            d.setEffectType = [this] (int slot, juce::String type) { return processor.setDeviceEffectType (slot, type); };
+            d.position = [this] (juce::String kind, int slot) { return processor.devicePosition (kind, slot); };
+            return d;
+        }
+
         render::ComponentRegistry makeRegistry()
         {
             render::ComponentRegistry r;
@@ -284,6 +295,7 @@ namespace
             audio::registerProgress (r);
             audio::registerCardTitle (r);
             audio::registerWaveform (r, waveforms);
+            audio::registerDevice (r, devices);
             return r;
         }
     };
@@ -608,7 +620,7 @@ private:
         {
             std::vector<std::pair<int, int>> posted;
             sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
-            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample"));
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample,list_modules,list_parameters,list_devices,add_device"));
 
             const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
             expect (hit.ok, hit.message);
@@ -1278,6 +1290,145 @@ private:
             {
                 expect (false, "the 1988 switch exists");
             }
+        }
+
+        beginTest ("list_devices reports the rack");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            const auto rack = callTool (t, "list_devices", "{}");
+            expect (rack.ok, rack.message);
+            const auto* list = rack.data.getArray();
+            expect (list != nullptr && list->size() == 12, "pads, three synths, eight effects");
+
+            if (list != nullptr && list->size() == 12)
+            {
+                expectEquals ((*list)[0]["device"].toString(), juce::String ("pads"));
+                expect ((bool) (*list)[0]["active"] && (int) (*list)[0]["position"] == 1 && ! (bool) (*list)[0]["bypass"], "pads are on at 1");
+                expect ((*list)[0]["input"].isVoid(), "pads have no input");
+                expect ((bool) (*list)[1]["active"] && (int) (*list)[1]["position"] == 2, "synth 1 is on at 2");
+                expect (! (bool) (*list)[2]["active"] && (*list)[2]["kind"].toString() == "synth", "synth 2 is off");
+                expectEquals ((*list)[4]["device"].toString(), juce::String ("fx1"));
+                expectEquals ((*list)[4]["input"].toString(), juce::String ("Auto"));
+                expectEquals ((int) (*list)[4]["position"], 5);
+            }
+
+            const auto modules = callTool (t, "list_modules", "{}");
+            expect (modules.ok && modules.data.getArray() != nullptr && modules.data.getArray()->size() == 13, "twelve slots and the master");
+            expect (! callTool (t, "list_devices", R"({"x": 1})").ok, "list_devices takes nothing");
+        }
+
+        beginTest ("a new device goes after the last active one");
+        {
+            SixteenProcessor p;
+            expectEquals (p.devicePosition ("pads", 1), 1);
+            expectEquals (p.devicePosition ("synth", 1), 2);
+            p.setDeviceActive ("effect", 3, true);
+            expect (p.getEngine().isActive (dspcore::fxId (2)), "fx3 on");
+            expectEquals (p.devicePosition ("effect", 3), 3, "after synth 1, not at its default of 7");
+            p.setDeviceActive ("synth", 2, true);
+            expectEquals (p.devicePosition ("synth", 2), 4, "after the effect");
+            p.setDeviceActive ("synth", 2, true);
+            expectEquals (p.devicePosition ("synth", 2), 4, "already on: it does not move");
+            p.setDeviceActive ("synth", 2, false);
+            expect (! p.getEngine().isActive (dspcore::synthId (1)), "synth 2 off");
+            expectEquals (p.devicePosition ("synth", 2), 4, "off keeps its place");
+            p.setDeviceActive ("pads", 2, true);   // a bad slot does nothing
+            expect (p.setDeviceEffectType (3, "delay") && ! p.setDeviceEffectType (3, "Nonsense") && ! p.setDeviceEffectType (9, "EQ"), "types by name");
+            expectEquals ((int) *p.parameters().getRawParameterValue ("fx3_type"), 2, "Delay is kind 2");
+        }
+
+        beginTest ("add_device switches the lowest free slot on and answers it");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            const auto first = callTool (t, "add_device", R"({"kind": "synth"})");
+            expect (first.ok, first.message);
+            expectEquals (first.data["device"].toString(), juce::String ("synth2"));
+            expectEquals ((int) first.data["position"], 3);
+            const auto delay = callTool (t, "add_device", R"({"kind": "effect", "effect_type": "Delay", "position": 2})");
+            expect (delay.ok, delay.message);
+            expectEquals (delay.data["device"].toString(), juce::String ("fx1"));
+            expectEquals ((int) delay.data["position"], 2);
+            expectEquals ((int) *p.parameters().getRawParameterValue ("fx1_type"), 2, "a delay");
+            expect (! callTool (t, "add_device", R"({"kind": "effect", "effect_type": "Nonsense"})").ok, "an unknown type is refused");
+            expect (! callTool (t, "add_device", R"({"kind": "synth", "effect_type": "Delay"})").ok, "effect_type is for effects");
+            expect (! callTool (t, "add_device", R"({"kind": "drum"})").ok && ! callTool (t, "add_device", R"({"kind": "synth", "position": 13})").ok, "bad kind and position");
+        }
+
+        beginTest ("add_device with no free slot names replaceable devices");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            expect (callTool (t, "add_device", R"({"kind": "synth"})").ok && callTool (t, "add_device", R"({"kind": "synth"})").ok);
+            const auto full = callTool (t, "add_device", R"({"kind": "synth"})");
+            expect (! full.ok && full.code == "tool-error", "all three synths are on");
+            const auto* names = full.data["replaceable"].getArray();
+            expect (names != nullptr && names->size() == 3, "the three synths could be replaced");
+
+            if (names != nullptr && names->size() == 3)
+                expectEquals ((*names)[0].toString() + "," + (*names)[2].toString(), juce::String ("synth1,synth3"));
+
+            expect (full.message.contains ("synth1") && ! full.message.contains ("/"), full.message);
+            const auto pads = callTool (t, "add_device", R"({"kind": "pads"})");
+            expect (! pads.ok && pads.data["replaceable"].getArray() != nullptr && pads.data["replaceable"].getArray()->size() == 1, "the pads are on and cannot be added twice");
+        }
+
+        beginTest ("list_parameters answers the active devices' ranges and units");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            expect (! callTool (t, "list_parameters", R"({"device": "synth2"})").ok, "synth 2 is not on yet");
+            expect (! callTool (t, "list_parameters", R"({"device": "nope"})").ok, "an unknown device");
+            callTool (t, "add_device", R"({"kind": "synth"})");
+            const auto answer = callTool (t, "list_parameters", R"({"device": "synth2"})");
+            expect (answer.ok, answer.message);
+            const juce::var* cutoff = nullptr;
+
+            if (const auto* list = answer.data.getArray())
+                for (const auto& row : *list)
+                    if (row["id"].toString() == "synth2_cutoff")
+                        cutoff = &row;
+
+            expect (cutoff != nullptr, "synth2_cutoff is listed");
+
+            if (cutoff != nullptr)
+            {
+                expectEquals ((*cutoff)["unit"].toString(), juce::String ("Hz"));
+                expectEquals ((double) (*cutoff)["min"], 20.0);
+                expectEquals ((double) (*cutoff)["max"], 20000.0);
+            }
+
+            const auto every = callTool (t, "list_parameters", "{}");
+            expect (every.ok && every.data.getArray() != nullptr, every.message);
+            bool hasSwing = false, hasFx = false;
+
+            if (const auto* list = every.data.getArray())
+                for (const auto& row : *list)
+                {
+                    hasSwing = hasSwing || row["id"].toString() == "seq_swing";
+                    hasFx = hasFx || row["id"].toString().startsWith ("fx");
+                }
+
+            expect (hasSwing && ! hasFx, "the sequencer is there and no effect is on");
+        }
+
+        beginTest ("the preamble's synth example switches synth 2 on through a Device");
+        {
+            Rig r;
+            expect (! r.processor.getEngine().isActive (dspcore::synthId (1)), "synth 2 starts off");
+            r.panel.push ("root = Stack([bass])\n" + sixteenSynthProgram());
+            r.panel.end();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (r.processor.getEngine().isActive (dspcore::synthId (1)), "the Device switched synth 2 on");
+            expectEquals (r.processor.devicePosition ("synth", 2), 3, "after the pads and synth 1");
+            expect (sixteenSystemPrompt (r.registry, kitManifest()).contains (sixteenSynthProgram()), "the prompt teaches exactly this text");
+            r.panel.applyPatch ("root = Stack([])\n");
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            expect (! r.processor.getEngine().isActive (dspcore::synthId (1)), "removing the statement switched it off");
         }
 
         beginTest ("set_pattern reaches the engine: pad n is index n - 1, steps fill 1 to 16, the rest are off");

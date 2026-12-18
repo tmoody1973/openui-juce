@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RackHost.h"
 #include "SampleHost.h"
 
 #include <array>
@@ -51,6 +52,21 @@ public:
     /** The `load_sample` tool's host: `load` decodes a library sample on the loader thread, swaps it into the pad by pointer
         exchange (the sample store's own rule) and answers on the message thread; `secondsLeft` is the store's. */
     sixteen::SampleHost toolSampleHost();
+
+    /** The rack tools' host (list_devices, list_parameters, add_device): reads the engine's active set and the parameters. */
+    sixteen::RackHost toolRackHost();
+
+    /** Message thread. What a Device component does to the rack. `kind` is "pads", "synth" or "effect", `slot` counts from 1.
+        Switching an inactive slot on places it after the last active device (`{device}_position`, with a gesture); switching it
+        off only deactivates it (the engine fades it). A bad kind or slot does nothing. */
+    void setDeviceActive (const juce::String& kind, int slot, bool on);
+
+    /** Message thread. Sets effect slot 1-8's type by name ("EQ", "Delay", ... any case) through Engine::setEffectType. False for
+        an unknown name or slot. */
+    bool setDeviceEffectType (int slot, const juce::String& type);
+
+    /** The device's `{device}_position`, 0 for a bad kind or slot. */
+    int devicePosition (const juce::String& kind, int slot) const;
 
     /** Test seam: runs on the loader thread after an audition job's staleness check and before its decode, so a test can land
         a stop in exactly that gap. Set before any audition; null in the product. */

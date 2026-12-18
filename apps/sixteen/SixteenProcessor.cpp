@@ -265,3 +265,179 @@ sixteen::SampleHost SixteenProcessor::toolSampleHost()
              },
              [this] { ++auditionRequest; engine.stopAudition(); } };
 }
+
+//==============================================================================
+// The rack (Device component, rack tools). Message thread throughout.
+namespace
+{
+    using dspcore::DeviceId;
+
+    constexpr int maxPosition = 12;   // the position parameters run 1 to 12 (dsp_core/params)
+
+    std::optional<DeviceId> rackDevice (const juce::String& kind, int slot)
+    {
+        if (kind == "pads" && slot == 1)               return DeviceId::pads;
+        if (kind == "synth" && slot >= 1 && slot <= 3) return dspcore::synthId (slot - 1);
+        if (kind == "effect" && slot >= 1 && slot <= 8) return dspcore::fxId (slot - 1);
+        return std::nullopt;
+    }
+
+    /** The rack's twelve slots in order, then the master. */
+    std::vector<DeviceId> rackOrder()
+    {
+        std::vector<DeviceId> ids { DeviceId::pads };
+
+        for (int i = 0; i < 3; ++i) ids.push_back (dspcore::synthId (i));
+        for (int i = 0; i < 8; ++i) ids.push_back (dspcore::fxId (i));
+
+        return ids;
+    }
+
+    /** 1 for the pads, 1 to 3 for a synth, 1 to 8 for an effect. */
+    int slotOf (DeviceId id)
+    {
+        return id == DeviceId::pads ? 1 : (int) id < (int) DeviceId::fx1 ? (int) id - (int) DeviceId::synth1 + 1 : (int) id - (int) DeviceId::fx1 + 1;
+    }
+
+    juce::String kindOf (DeviceId id)
+    {
+        return id == DeviceId::pads ? "pads" : id == DeviceId::master ? "master"
+             : (int) id < (int) DeviceId::fx1 ? "synth" : "effect";
+    }
+}
+
+int SixteenProcessor::devicePosition (const juce::String& kind, int slot) const
+{
+    const auto id = rackDevice (kind, slot);
+    const auto* raw = id.has_value() ? apvts.getRawParameterValue (dspcore::deviceName (*id) + "_position") : nullptr;
+    return raw != nullptr ? (int) std::lround (raw->load()) : 0;
+}
+
+void SixteenProcessor::setDeviceActive (const juce::String& kind, int slot, bool on)
+{
+    const auto id = rackDevice (kind, slot);
+
+    if (! id.has_value())
+        return;
+
+    if (on && ! engine.isActive (*id))
+    {
+        int last = 0;   // a new device takes the place after the last active one (design 5a)
+
+        for (const auto other : rackOrder())
+            if (other != *id && engine.isActive (other))
+                last = juce::jmax (last, devicePosition (kindOf (other), slotOf (other)));
+
+        if (auto* position = apvts.getParameter (dspcore::deviceName (*id) + "_position"))
+        {
+            position->beginChangeGesture();
+            position->setValueNotifyingHost (position->convertTo0to1 ((float) juce::jlimit (1, maxPosition, last + 1)));
+            position->endChangeGesture();
+        }
+    }
+
+    engine.setActive (*id, on);
+}
+
+bool SixteenProcessor::setDeviceEffectType (int slot, const juce::String& type)
+{
+    if (slot < 1 || slot > 8)
+        return false;
+
+    for (const auto& row : dspcore::fxKindTable)
+        if (type.equalsIgnoreCase (row.name))
+            return engine.setEffectType (slot - 1, row.value);
+
+    return false;
+}
+
+sixteen::RackHost SixteenProcessor::toolRackHost()
+{
+    sixteen::RackHost host;
+
+    host.devices = [this]
+    {
+        std::vector<sixteen::RackDevice> rack;
+
+        for (const auto id : rackOrder())
+        {
+            sixteen::RackDevice d;
+            d.device = dspcore::deviceName (id);
+            d.kind = kindOf (id);
+            d.slot = slotOf (id);
+            d.active = engine.isActive (id);
+            d.position = devicePosition (d.kind, d.slot);
+
+            if (const auto* bypass = apvts.getRawParameterValue (d.device + "_bypass"))
+                d.bypass = bypass->load() > 0.5f;
+
+            if (d.kind == "effect")
+            {
+                if (auto* input = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (d.device + "_input")))
+                    d.input = input->getCurrentChoiceName();
+
+                if (const auto* type = apvts.getRawParameterValue (d.device + "_type"))
+                    if (const auto* row = dspcore::findKind ((int) std::lround (type->load())))
+                        d.type = row->name;
+            }
+
+            rack.push_back (std::move (d));
+        }
+
+        return rack;
+    };
+
+    host.parameters = [this] (const juce::String& device)
+    {
+        std::vector<juce::String> prefixes;
+
+        if (device.isNotEmpty())
+            prefixes.push_back (device == "pads" ? juce::String ("pad") : device + "_");
+        else
+        {
+            for (const auto id : rackOrder())
+                if (engine.isActive (id))
+                    prefixes.push_back (id == DeviceId::pads ? juce::String ("pad") : dspcore::deviceName (id) + "_");
+
+            prefixes.push_back ("seq_");
+            prefixes.push_back ("master_");
+        }
+
+        std::vector<sixteen::RackParameter> out;
+
+        for (auto* p : getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+            {
+                const auto id = ranged->getParameterID();
+
+                if (std::any_of (prefixes.begin(), prefixes.end(), [&id] (const juce::String& prefix) { return id.startsWith (prefix); }))
+                {
+                    const auto range = ranged->getNormalisableRange();
+                    out.push_back ({ id, ranged->getName (64), ranged->getLabel(), (double) range.start, (double) range.end,
+                                     (double) range.convertFrom0to1 (ranged->getDefaultValue()) });
+                }
+            }
+
+        return out;
+    };
+
+    host.activate = [this] (const juce::String& kind, int slot, int position, const juce::String& effectType)
+    {
+        if (effectType.isNotEmpty() && ! setDeviceEffectType (slot, effectType))
+            return false;
+
+        setDeviceActive (kind, slot, true);
+
+        if (position > 0)
+            if (auto* p = apvts.getParameter (dspcore::deviceName (*rackDevice (kind, slot)) + "_position"))
+            {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit (1, maxPosition, position)));
+                p->endChangeGesture();
+            }
+
+        return true;
+    };
+
+    return host;
+}

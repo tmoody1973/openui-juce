@@ -49,6 +49,14 @@ table = Table([Col("Sample", sorted.name), Col("Seconds", sorted.seconds, "numbe
 wave = Waveform($sample)
 root = Stack([sortBy, table, wave])
 
+To add a synth, an effect or the drum pads as a device of the rack, write a Device: Device(kind, slot, children, type?, name?), kind "pads" (slot 1), "synth" (slot 1 to 3) or "effect" (slot 1 to 8, with type EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter), children one Stack of that device's controls. Its slot is switched on while the Device is in the panel and off when you remove its statement, so write it once, keep it when you edit the panel, and leave it out only to remove the device. Never write two Devices for one slot: take the lowest slot of its kind the panel does not already use. A new device goes after the last one in the chain. A synth's second oscillator starts silent (synth{n}_osc2_level at its minimum): a request for two detuned oscillators turns that level up and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:
+bass = Device("synth", 2, [bassKnobs])
+bassKnobs = Stack([bassDetune, bassLevel, bassAttack, bassCutoff], "row", "m", "start")
+bassDetune = Knob($synth2_osc2_detune, "Osc 2 detune")
+bassLevel = Knob($synth2_osc2_level, "Osc 2 level")
+bassAttack = Knob($synth2_attack, "Attack")
+bassCutoff = Knob($synth2_cutoff, "Cutoff")
+
 Say "1988 mode" or "lo-fi" in the panel's words, never a product's name.
 
 ## Syntax Rules
@@ -235,6 +243,7 @@ Knob(value: $binding<number>, label?: string, min?: number, max?: number, size?:
 Progress(value: number, max: number, label?: string) — A horizontal bar showing value out of max, with an optional label above it and "value of max" beside the label. value is any number: a $variable (a read-only counter such as $pads_seconds_left) or a computed one. It only shows; nothing a person does changes it.
 CardTitle(text: string) — The small tracked-capitals title at the top of a Card ("Groove" prints as GROOVE). Use it in place of InlineHeader as the first child of a Card.
 Waveform(name: string) — The outline of one library sample, drawn under its name. name is a sample name from list_samples (for example "kick_deep" or "loop_straight_120"). It only shows; nothing a person does changes it.
+Device(kind: "pads" | "synth" | "effect", slot: number, children: any[], type?: "EQ" | "Compressor" | "Delay" | "Reverb" | "Chorus" | "Phaser" | "Drive" | "Limiter", name?: string) — One device of the rack: its slot is switched on while it is on the panel and off when it is removed. kind "pads" (slot 1), "synth" (slot 1 to 3) or "effect" (slot 1 to 8, with type the effect: EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter). Two Devices never share a slot. It draws the device's header (its place in the chain, name and kind) over its children, one Stack of the device's controls. name defaults to the kind and slot, or the effect's type.
 
 ## Built-in Functions
 
@@ -411,6 +420,14 @@ Use these with Query() for read operations or Mutation() for write operations. T
   Load one library sample (a name from list_samples) onto a pad, replacing what it held. It answers { pad, name, seconds }. While the 26 s limit (pads_cap) is on it refuses a load that would pass 26 s of loaded samples and answers the seconds needed and the seconds remaining.
 - audition_sample(name: any)
   Play one library sample (a name from list_samples, a kit sound or a loop) through the preview player, once, at its own pitch and level. It answers { name, seconds }. Sending null, or the name that is playing, stops it and answers { stopped: true }. It loads nothing onto a pad.
+- list_modules()
+  List every slot of the rack: { device, kind, active, type }. device is pads, synth1 to synth3, fx1 to fx8 or master; type is an effect's.
+- list_parameters(device?: string)
+  List the parameters of the devices that are on: { id, name, min, max, unit, default }. device (pads, synth1 to synth3, fx1 to fx8, seq or master) limits it to one. An id is the $variable a Knob or switch binds to.
+- list_devices()
+  List the rack: { device, kind, active, position, bypass, input } for pads, synth1 to synth3 and fx1 to fx8. position is the place in the chain, from 1.
+- add_device(kind: "pads" | "synth" | "effect", position?: number, effect_type?: "EQ" | "Compressor" | "Delay" | "Reverb" | "Chorus" | "Phaser" | "Drive" | "Limiter")
+  For a button: switch on the lowest free slot of a kind. It answers { device, kind, slot, position }. With no free slot it fails and names the devices of that kind that could be removed. A request for a device is a Device in the panel, not this tool.
 
 CRITICAL: Use ONLY the tools listed above in Query() and Mutation() calls. Do NOT invent or guess tool names. If the user asks for functionality that doesn't match any available tool, use realistic mock data instead of fabricating a tool call.
 

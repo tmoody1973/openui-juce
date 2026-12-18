@@ -201,6 +201,7 @@ public:
         testReleaseStopsTheEpoch();
         testPostedNotePlaysAtSampleZero();
         testPostedNotesRouteLikeMidi();
+        testPostedNoteChannel();
         testInboxFullDropsNewest();
         testPadHitCountsFollowPattern();
         testMidiNoteCountsOnItsPad();
@@ -816,6 +817,31 @@ private:
         expect (! posted.engine->postNote (128, 100) && ! posted.engine->postNote (60, 128) && ! posted.engine->postNote (-1, 1),
                 "out-of-range values are refused");
         expectEquals (posted.engine->droppedNotes(), 0, "a refusal is not a drop");
+    }
+
+    void testPostedNoteChannel()
+    {
+        beginTest ("postNote on channel 3 reaches synth 2 only");
+        EngineRig posted, incoming, onlyOne;
+
+        for (auto* rig : { &posted, &incoming, &onlyOne })
+        {
+            rig->engine->setActive (dspcore::DeviceId::synth2, rig != &onlyOne);
+            rig->engine->prepare (engineTestFs, 512);
+        }
+
+        expect (posted.engine->postNote (60, 100, 3));
+        const auto a = oneBlock (*posted.engine, 512);
+        const auto b = oneBlock (*incoming.engine, 512, engineTestNote (3, 60, 0));
+        expectGreaterThan (engineTestPeak (a), 0.0f, "synth 2 sounds");
+        expect (a == b, "routed exactly like an incoming channel-3 note-on");
+
+        // Synth 1 is active in every rig; the same post with synth 2 off is silent, so synth 1 did not play.
+        expect (onlyOne.engine->postNote (60, 100, 3));
+        expectEquals (engineTestPeak (oneBlock (*onlyOne.engine, 512)), 0.0f, "synth 1 stays silent");
+
+        expect (! posted.engine->postNote (60, 100, 0) && ! posted.engine->postNote (60, 100, 17), "channels run 1 to 16");
+        expect (posted.engine->postNote (60, 0, 3), "a note-off on the same channel");
     }
 
     void testInboxFullDropsNewest()

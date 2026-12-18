@@ -1,6 +1,7 @@
 #include "SixteenTools.h"
 #include "PadKeys.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -74,10 +75,11 @@ namespace sixteen
         }
     }
 
-    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s, SampleHost h)
-        : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)), sampleHost (std::move (h)) {}
+    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s, SampleHost h, RackHost r)
+        : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)), sampleHost (std::move (h)), rackHost (std::move (r)) {}
 
-    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample", "audition_sample" }; }
+    juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample", "audition_sample",
+                                                                         "list_modules", "list_parameters", "list_devices", "add_device" }; }
 
     void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
     {
@@ -91,6 +93,14 @@ namespace sixteen
             loadSampleTool (args, std::move (done));
         else if (tool == "audition_sample")
             auditionTool (args, std::move (done));
+        else if (tool == "list_modules")
+            done (listModules (args));
+        else if (tool == "list_devices")
+            done (listDevices (args));
+        else if (tool == "list_parameters")
+            done (listParameters (args));
+        else if (tool == "add_device")
+            done (addDevice (args));
         else
             done (toolError ("Sixteen has no tool named " + tool + "."));
     }
@@ -288,5 +298,145 @@ namespace sixteen
             answer.data = object ({ { "name", name }, { "seconds", r.seconds } });
             answerTo (std::move (answer));
         });
+    }
+
+    //==========================================================================
+    namespace
+    {
+        juce::var orNull (const juce::String& s)  { return s.isEmpty() ? juce::var() : juce::var (s); }
+
+        openui::lang::ToolResult answered (juce::var data)
+        {
+            openui::lang::ToolResult r;
+            r.data = std::move (data);
+            return r;
+        }
+    }
+
+    openui::lang::ToolResult SixteenTools::listModules (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("list_modules", args, {}); why.isNotEmpty())
+            return toolError (why);
+
+        if (! rackHost.devices)
+            return toolError ("This host has no rack.");
+
+        juce::Array<juce::var> list;
+
+        for (const auto& d : rackHost.devices())
+            list.add (object ({ { "device", d.device }, { "kind", d.kind }, { "active", d.active }, { "type", orNull (d.type) } }));
+
+        list.add (object ({ { "device", "master" }, { "kind", "master" }, { "active", true }, { "type", juce::var() } }));
+        return answered (list);
+    }
+
+    openui::lang::ToolResult SixteenTools::listDevices (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("list_devices", args, {}); why.isNotEmpty())
+            return toolError (why);
+
+        if (! rackHost.devices)
+            return toolError ("This host has no rack.");
+
+        juce::Array<juce::var> list;
+
+        for (const auto& d : rackHost.devices())
+            list.add (object ({ { "device", d.device }, { "kind", d.kind }, { "active", d.active }, { "position", d.position },
+                                { "bypass", d.bypass }, { "input", orNull (d.input) } }));
+
+        return answered (list);
+    }
+
+    openui::lang::ToolResult SixteenTools::listParameters (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("list_parameters", args, { "device" }); why.isNotEmpty())
+            return toolError (why);
+
+        if (! rackHost.devices || ! rackHost.parameters)
+            return toolError ("This host has no rack.");
+
+        const auto device = args["device"].isVoid() ? juce::String() : args["device"].toString();
+
+        if (device.isNotEmpty() && device != "seq" && device != "master")
+        {
+            const auto rack = rackHost.devices();
+            const auto found = std::find_if (rack.begin(), rack.end(), [&] (const RackDevice& d) { return d.device == device; });
+
+            if (found == rack.end())
+                return toolError ("list_parameters needs device to be pads, synth1 to synth3, fx1 to fx8, seq or master.");
+
+            if (! found->active)
+                return toolError (device + " is not on the rack; add it first.");
+        }
+
+        juce::Array<juce::var> list;
+
+        for (const auto& p : rackHost.parameters (device))
+            list.add (object ({ { "id", p.id }, { "name", p.name }, { "min", p.min }, { "max", p.max }, { "unit", orNull (p.unit) },
+                                { "default", p.defaultValue } }));
+
+        return answered (list);
+    }
+
+    openui::lang::ToolResult SixteenTools::addDevice (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("add_device", args, { "kind", "position", "effect_type" }); why.isNotEmpty())
+            return toolError (why);
+
+        if (! rackHost.devices || ! rackHost.activate)
+            return toolError ("This host has no rack.");
+
+        const auto kind = args["kind"].toString();
+
+        if (kind != "pads" && kind != "synth" && kind != "effect")
+            return toolError ("add_device needs kind to be pads, synth or effect.");
+
+        const auto positionArg = args["position"];
+        const auto position = positionArg.isVoid() ? std::optional<int> (0) : wholeIn (positionArg, 1, 12);
+
+        if (! position.has_value())
+            return toolError ("add_device position must be a whole number from 1 to 12.");
+
+        const auto effectType = args["effect_type"].isVoid() ? juce::String() : args["effect_type"].toString();
+
+        if (effectType.isNotEmpty() && kind != "effect")
+            return toolError ("add_device takes effect_type only for an effect.");
+
+        const auto rack = rackHost.devices();
+        const RackDevice* free = nullptr;
+        juce::Array<juce::var> replaceable;
+
+        for (const auto& d : rack)
+            if (d.kind == kind)
+            {
+                if (! d.active && free == nullptr)
+                    free = &d;
+                else if (d.active)
+                    replaceable.add (d.device);
+            }
+
+        if (free == nullptr)
+        {
+            auto r = toolError ("Every " + kind + " slot is in use; remove one of these first: " + [&]
+            {
+                juce::StringArray names;
+
+                for (const auto& v : replaceable)
+                    names.add (v.toString());
+
+                return names.joinIntoString (", ");
+            }() + ".");
+            r.data = object ({ { "replaceable", replaceable } });
+            return r;
+        }
+
+        if (! rackHost.activate (kind, free->slot, *position, effectType))
+            return toolError (effectType + " is not an effect Sixteen has; use EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter.");
+
+        for (const auto& d : rackHost.devices())
+            if (d.device == free->device)
+                return answered (object ({ { "device", d.device }, { "kind", d.kind }, { "slot", d.slot }, { "position", d.position } }));
+
+        return toolError ("The rack lost " + free->device + ".");
     }
 }

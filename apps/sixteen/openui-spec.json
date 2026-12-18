@@ -354,6 +354,10 @@
     "Waveform": {
       "signature": "Waveform(name: string)",
       "description": "The outline of one library sample, drawn under its name. name is a sample name from list_samples (for example \"kick_deep\" or \"loop_straight_120\"). It only shows; nothing a person does changes it."
+    },
+    "Device": {
+      "signature": "Device(kind: \"pads\" | \"synth\" | \"effect\", slot: number, children: any[], type?: \"EQ\" | \"Compressor\" | \"Delay\" | \"Reverb\" | \"Chorus\" | \"Phaser\" | \"Drive\" | \"Limiter\", name?: string)",
+      "description": "One device of the rack: its slot is switched on while it is on the panel and off when it is removed. kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type the effect: EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter). Two Devices never share a slot. It draws the device's header (its place in the chain, name and kind) over its children, one Stack of the device's controls. name defaults to the kind and slot, or the effect's type."
     }
   },
   "componentGroups": [
@@ -824,6 +828,9 @@
       },
       "Waveform": {
         "$ref": "#/$defs/Waveform"
+      },
+      "Device": {
+        "$ref": "#/$defs/Device"
       }
     },
     "required": [
@@ -914,7 +921,8 @@
       "Knob",
       "Progress",
       "CardTitle",
-      "Waveform"
+      "Waveform",
+      "Device"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4454,6 +4462,51 @@
         },
         "required": [
           "name"
+        ],
+        "additionalProperties": false
+      },
+      "Device": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "pads",
+              "synth",
+              "effect"
+            ]
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "children": {
+            "type": "array",
+            "items": {
+            }
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "EQ",
+              "Compressor",
+              "Delay",
+              "Reverb",
+              "Chorus",
+              "Phaser",
+              "Drive",
+              "Limiter"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "slot",
+          "children"
         ],
         "additionalProperties": false
       },

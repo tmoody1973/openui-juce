@@ -94,6 +94,15 @@ namespace
         "wave = Waveform($sample)\n"
         "root = Stack([sortBy, table, wave])\n";
 
+    // Request 5: a synth is a Device; its controls are Knobs bound to its own parameters. The Device switches the slot on.
+    const char* const synthStatements =
+        "bass = Device(\"synth\", 2, [bassKnobs])\n"
+        "bassKnobs = Stack([bassDetune, bassLevel, bassAttack, bassCutoff], \"row\", \"m\", \"start\")\n"
+        "bassDetune = Knob($synth2_osc2_detune, \"Osc 2 detune\")\n"
+        "bassLevel = Knob($synth2_osc2_level, \"Osc 2 level\")\n"
+        "bassAttack = Knob($synth2_attack, \"Attack\")\n"
+        "bassCutoff = Knob($synth2_cutoff, \"Cutoff\")\n";
+
     juce::String sixteenPreamble (const juce::var& kitManifest)
     {
         return "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\n"
@@ -125,6 +134,14 @@ namespace
                "Every sample plays, the loops (loop_*) too; a loop cannot go on a pad. audition_sample plays the sample through a preview player and a second click on the playing one stops it. "
                "A Mutation takes its arguments from $variables, so each row's Button sets $sample first and then runs the one `audition` Mutation:\n"
              + sixteenSamplesProgram()
+             + "\nTo add a synth, an effect or the drum pads as a device of the rack, write a Device: Device(kind, slot, children, type?, name?), "
+               "kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter), "
+               "children one Stack of that device's controls. Its slot is switched on while the Device is in the panel and off when you remove its statement, so write it once, keep it when you edit the panel, "
+               "and leave it out only to remove the device. Never write two Devices for one slot: take the lowest slot of its kind the panel does not already use. "
+               "A new device goes after the last one in the chain. A synth's second oscillator starts silent (synth{n}_osc2_level at its minimum): a request for two detuned oscillators "
+               "turns that level up and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. "
+               "Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:\n"
+             + sixteenSynthProgram()
              + "\nSay \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";
     }
 }
@@ -137,6 +154,11 @@ juce::String sixteenGrooveProgram()
 juce::String sixteenSamplesProgram()
 {
     return samplesStatements;
+}
+
+juce::String sixteenSynthProgram()
+{
+    return synthStatements;
 }
 
 juce::String sixteenLofiProgram()
@@ -210,7 +232,38 @@ juce::var sixteenToolDescriptors()
                                        { "required", juce::Array<juce::var> { "name" } },
                                        { "additionalProperties", false } }) } });
 
-    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample };
+    const auto noArguments = jsonObject ({ { "type", "object" }, { "properties", jsonObject ({}) }, { "additionalProperties", false } });
+    const auto text = jsonObject ({ { "type", "string" } });
+    const auto effectTypes = juce::Array<juce::var> { "EQ", "Compressor", "Delay", "Reverb", "Chorus", "Phaser", "Drive", "Limiter" };
+
+    const auto listModules = jsonObject ({
+        { "name", "list_modules" },
+        { "description", "List every slot of the rack: { device, kind, active, type }. device is pads, synth1 to synth3, fx1 to fx8 or master; type is an effect's." },
+        { "inputSchema", noArguments } });
+
+    const auto listParameters = jsonObject ({
+        { "name", "list_parameters" },
+        { "description", "List the parameters of the devices that are on: { id, name, min, max, unit, default }. device (pads, synth1 to synth3, fx1 to fx8, seq or master) limits it to one. "
+                         "An id is the $variable a Knob or switch binds to." },
+        { "inputSchema", jsonObject ({ { "type", "object" }, { "properties", jsonObject ({ { "device", text } }) }, { "additionalProperties", false } }) } });
+
+    const auto listDevices = jsonObject ({
+        { "name", "list_devices" },
+        { "description", "List the rack: { device, kind, active, position, bypass, input } for pads, synth1 to synth3 and fx1 to fx8. position is the place in the chain, from 1." },
+        { "inputSchema", noArguments } });
+
+    const auto addDevice = jsonObject ({
+        { "name", "add_device" },
+        { "description", "For a button: switch on the lowest free slot of a kind. It answers { device, kind, slot, position }. With no free slot it fails and names the devices of that kind that could be removed. "
+                         "A request for a device is a Device in the panel, not this tool." },
+        { "inputSchema", jsonObject ({ { "type", "object" },
+                                       { "properties", jsonObject ({ { "kind", jsonObject ({ { "type", "string" }, { "enum", juce::Array<juce::var> { "pads", "synth", "effect" } } }) },
+                                                                      { "position", integer (1, 12) },
+                                                                      { "effect_type", jsonObject ({ { "type", "string" }, { "enum", effectTypes } }) } }) },
+                                       { "required", juce::Array<juce::var> { "kind" } },
+                                       { "additionalProperties", false } }) } });
+
+    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample, listModules, listParameters, listDevices, addDevice };
 }
 
 juce::var sixteenPromptOptions (const juce::var& kitManifest)

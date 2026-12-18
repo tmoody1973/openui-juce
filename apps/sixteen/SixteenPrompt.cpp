@@ -91,8 +91,9 @@ namespace
         "sortBy = Select(\"sort\", [SelectItem(\"name\", \"Name\"), SelectItem(\"tempo\", \"Tempo\"), SelectItem(\"key\", \"Key\"), SelectItem(\"seconds\", \"Length\")], \"Sort by\", {}, $sortField)\n"
         "table = Table([Col(\"Sample\", sorted.name), Col(\"Seconds\", sorted.seconds, \"number\"), Col(\"Tempo\", sorted.tempo, \"number\"), Col(\"Key\", sorted.key), "
         "Col(\"Play\", @Each(sorted, \"s\", Button(\"Play\", Action([@Set($sample, s.name), @Run(audition)]), \"secondary\", \"normal\", \"small\")))])\n"
-        "wave = Waveform($sample)\n"
-        "root = Stack([sortBy, table, wave])\n";
+        "wave = Waveform($sample)\n";
+    // Only sixteenSamplesProgram() adds this line; the prompt never shows it, so no one can copy it into a follow-up and wipe the panel.
+    const char* const samplesRootStatement = "root = Stack([sortBy, table, wave])\n";
 
     // Request 5, the layout of docs/mockups/light/3-synth.html: a synth is a Device, and its body is a column of three bands. Oscillator 1,
     // Oscillator 2 and Filter are Cards side by side; Envelope and Output (a Scope) are Cards in the next row; then a KEYS title and a
@@ -141,7 +142,7 @@ namespace
                "p1 = Pad(1)\n"
                "A label is optional; leave it out to show the loaded sound's name. The loaded kit, by pad: "
              + kitByPad (kitManifest) + ".\n"
-               "On every follow-up, when you write root again, list every top-level child root already has, in the same order, and then add the new ones. "
+               "On every follow-up, when you write root again, list every top-level child root already has, in the same order, and then add the new ones, unless the person asks to move, replace or remove one. "
                "Remove a child only when the person asks you to remove it.\n"
                "A parameter's ID is its own $variable and needs no declaration: Knob($seq_swing, \"Swing\") is the swing, "
                "Knob($pad3_cutoff, \"Cutoff\") pad 3's filter cutoff (every pad has pad1_cutoff to pad16_cutoff; also pad{n}_level, pad{n}_pan, pad{n}_pitch). "
@@ -162,10 +163,13 @@ namespace
                "The 26 s limit on loaded samples is enforced by the pads_cap parameter: a second switch bound to $pads_cap turns it on, and until it is on a load past 26 s is not refused. "
                "To put a library sample on a pad, run the load_sample Mutation from a Button's @Run. "
                "To list or hear the library (\"show me every sample with its tempo and key\"), add a sortable Table of list_samples, a Play Button on every row and a Waveform of the row last played. "
-               "The example below is a standalone root; on a follow-up add the sort, the table and the waveform to root beside what is already there, keeping every child root already has. "
+               "sortBy, table and wave are root's children in a first request. On a follow-up they are added below what is already there: "
+               "write the earlier root as its own statement named panel, with the same children, direction and order it had, and write root again as a column Stack: root = Stack([panel, sortBy, table, wave], \"column\"). "
+               "That keeps the pads and every earlier Card, and puts the sort, the table and the waveform in a new row under them, never inside the pads' row. "
+               "The statements below do not include root.\n"
                "Every sample plays, the loops (loop_*) too; a loop cannot go on a pad. audition_sample plays the sample through a preview player and a second click on the playing one stops it. "
                "A Mutation takes its arguments from $variables, so each row's Button sets $sample first and then runs the one `audition` Mutation:\n"
-             + sixteenSamplesProgram()
+             + juce::String (samplesStatements)
              + "\nTo add a synth, an effect or the drum pads as a device of the rack, write a Device: Device(kind, slot, children, type?, name?, settings?), "
                "kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter), "
                "children one Stack of that device's controls. Its slot is switched on while the Device is in the panel and off when you remove its statement, so write it once, keep it when you edit the panel, "
@@ -189,7 +193,7 @@ juce::String sixteenGrooveProgram()
 
 juce::String sixteenSamplesProgram()
 {
-    return samplesStatements;
+    return juce::String (samplesStatements) + samplesRootStatement;
 }
 
 juce::String sixteenSynthProgram()

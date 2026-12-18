@@ -30,6 +30,8 @@ namespace
         return juce::JSON::parse (juce::String::fromUTF8 (json, size));
     }
 
+    bool twoDecimals (double s)  { return std::abs (s * 100.0 - std::round (s * 100.0)) < 1.0e-9; }
+
     juce::String fixture()
     {
         return juce::File (SIXTEEN_TEST_FIXTURES_DIR).getChildFile ("pads-synthetic.openui.txt").loadFileAsString();
@@ -358,6 +360,7 @@ private:
             expect (r.ok, r.message);
             expectEquals (r.data["name"].toString(), juce::String ("loop_swung_90"));
             expect ((double) r.data["seconds"] > 1.0, "a loop is longer than a second");
+            expect (twoDecimals ((double) r.data["seconds"]), "audition_sample answers seconds rounded to two decimals");
             expectWithinAbsoluteError ((double) r.data["seconds"], p.getEngine().auditionSeconds ("loop_swung_90"), 0.01);
             blocks (p, 2);
             expect (p.getEngine().isAuditioning(), "the preview is sounding after the next audio block");
@@ -559,6 +562,7 @@ private:
             expectEquals ((int) got->data["pad"], 5);
             expectEquals (got->data["name"].toString(), juce::String ("crash"));
             expectWithinAbsoluteError ((double) got->data["seconds"], 1.7, 1.0e-6);
+            expect (twoDecimals ((double) got->data["seconds"]), "load_sample answers seconds rounded to two decimals");
             expectEquals (p.getEngine().padSampleRef (4).value, juce::String ("crash"), "the pad's source is saved with the project");
         }
 
@@ -726,9 +730,12 @@ private:
             render::ComponentRegistry registry;
             render::registerStandardComponents (registry);
             const auto prompt = sixteenSystemPrompt (registry, kitManifest());
+            expect (sixteenSamplesProgram().contains ("root = Stack([sortBy, table, wave])"), "the program for a first request still has its root");
             expect (prompt.contains ("list every top-level child root already has, in the same order"), "the keep-every-child rule");
             expect (prompt.contains ("only when the person asks you to remove it"), "removal only on request");
-            expect (prompt.contains ("on a follow-up add the sort, the table and the waveform to root beside what is already there"), "samples guidance adds beside");
+            expect (prompt.contains ("unless the person asks to move, replace or remove one"), "the order rule allows move, replace and remove");
+            expect (prompt.contains ("On a follow-up they are added below what is already there"), "samples guidance adds below");
+            expect (! prompt.contains ("root = Stack([sortBy"), "no copyable samples root that would wipe the panel");
         }
 
         beginTest ("list_samples lists the kit");

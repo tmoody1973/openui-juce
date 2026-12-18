@@ -62,6 +62,8 @@ namespace sixteen
             return r;
         }
 
+        double roundedSeconds (double s)  { return std::round (s * 100.0) / 100.0; }
+        juce::var roundedSeconds (const juce::var& s)  { return s.isVoid() ? s : juce::var (roundedSeconds ((double) s)); }
         juce::String seconds (double s)  { return juce::String (s, 1) + " s"; }
 
         juce::var object (std::initializer_list<std::pair<const char*, juce::var>> properties)
@@ -114,7 +116,7 @@ namespace sixteen
 
         if (const auto* files = manifest["files"].getArray())
             for (const auto& f : *files)   // JSON null reads as void, and stays null in the answer
-                list.add (object ({ { "name", f["name"] }, { "seconds", f["seconds"].isVoid() ? f["seconds"] : juce::var (std::round ((double) f["seconds"] * 100.0) / 100.0) }, { "tempo", f["tempo"] }, { "key", f["key"] } }));
+                list.add (object ({ { "name", f["name"] }, { "seconds", f["seconds"].isVoid() ? f["seconds"] : roundedSeconds (f["seconds"]) }, { "tempo", f["tempo"] }, { "key", f["key"] } }));
 
         openui::lang::ToolResult r;
         r.data = list;
@@ -223,7 +225,7 @@ namespace sixteen
             }
 
             openui::lang::ToolResult answer;
-            answer.data = object ({ { "pad", padNumber }, { "name", name }, { "seconds", r.seconds } });
+            answer.data = object ({ { "pad", padNumber }, { "name", name }, { "seconds", roundedSeconds (r.seconds) } });
             answerTo (std::move (answer));
         });
     }
@@ -295,7 +297,7 @@ namespace sixteen
 
             state->endsAtMs = juce::Time::getMillisecondCounterHiRes() + r.seconds * 1000.0;
             openui::lang::ToolResult answer;
-            answer.data = object ({ { "name", name }, { "seconds", r.seconds } });
+            answer.data = object ({ { "name", name }, { "seconds", roundedSeconds (r.seconds) } });
             answerTo (std::move (answer));
         });
     }

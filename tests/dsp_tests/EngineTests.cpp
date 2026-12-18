@@ -202,6 +202,8 @@ public:
         testPostedNotePlaysAtSampleZero();
         testPostedNotesRouteLikeMidi();
         testInboxFullDropsNewest();
+        testPadHitCountsFollowPattern();
+        testMidiNoteCountsOnItsPad();
     }
 
 private:
@@ -221,6 +223,62 @@ private:
         synth.engine->setActive (DeviceId::master, false);
         synth.engine->setActive (DeviceId::input, true);
         expect (synth.engine->isActive (DeviceId::master) && ! synth.engine->isActive (DeviceId::input), "master stays, no input in the instrument");
+    }
+
+    void testPadHitCountsFollowPattern()
+    {
+        beginTest ("pad hit counts follow a playing pattern");
+        EngineRig rig;
+        rig.engine->prepare (engineTestFs, 512);
+
+        const std::array<std::pair<int, size_t>, 3> plan { { { 0, 4 }, { 2, 8 }, { 6, 2 } } };   // pad index, step spacing
+
+        for (const auto& [pad, spacing] : plan)
+        {
+            expect (rig.engine->loadFactory (pad, "kick_deep").ok);
+            dspcore::Sequencer::Pattern steps {};
+
+            for (size_t i = 0; i < 16; i += spacing)
+                steps[i] = 100;
+
+            rig.engine->sequencer().setPattern (pad, steps);
+        }
+
+        for (int pad = 0; pad < dspcore::numPads; ++pad)
+            expectEquals ((int) rig.engine->padHitCount (pad), 0, "nothing has played yet");
+
+        rig.refs.seq.play->setValueNotifyingHost (1.0f);   // no host transport: the internal clock
+        const auto bar = (int) (16.0 * engineTestFs * 60.0 / (4.0 * rig.refs.seq.tempo->get()));
+        rig.run ((int) (bar * 0.99), 512);                 // every step of one bar, none of the next
+
+        expectEquals ((int) rig.engine->padHitCount (0), 4, "pad 1: steps 1, 5, 9, 13");
+        expectEquals ((int) rig.engine->padHitCount (2), 2, "pad 3: steps 1, 9");
+        expectEquals ((int) rig.engine->padHitCount (6), 8, "pad 7: every other step");
+
+        for (int pad = 0; pad < dspcore::numPads; ++pad)
+            if (pad != 0 && pad != 2 && pad != 6)
+                expectEquals ((int) rig.engine->padHitCount (pad), 0, "pad " + juce::String (pad + 1) + " never played");
+    }
+
+    void testMidiNoteCountsOnItsPad()
+    {
+        beginTest ("a MIDI note lights its pad");
+        EngineRig rig;
+        rig.engine->prepare (engineTestFs, 512);
+
+        for (int n = 0; n < dspcore::numPads; ++n)
+        {
+            expect (rig.engine->loadFactory (n, "kick_deep").ok);
+            rig.run (512, 512, engineTestNote (1, 36 + n, 0));
+            expectEquals ((int) rig.engine->padHitCount (n), 1, "note " + juce::String (36 + n) + " counts on pad " + juce::String (n + 1));
+
+            if (n + 1 < dspcore::numPads)
+                expectEquals ((int) rig.engine->padHitCount (n + 1), 0, "and on no later pad");
+        }
+
+        rig.engine->postNote (36, 100);   // the message-thread inbox counts too
+        rig.run (512, 512);
+        expectEquals ((int) rig.engine->padHitCount (0), 2, "a posted note");
     }
 
     void testPadPlays()

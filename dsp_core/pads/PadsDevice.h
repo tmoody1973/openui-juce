@@ -1,5 +1,8 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
+
 namespace dspcore
 {
     /** One pad: two playing voices plus one slot where a stolen voice fades out (spec 3.1). The
@@ -30,6 +33,12 @@ namespace dspcore
 
         /** Audio thread only (the standalone's clicks and keys arrive as MIDI). pad is 0-based. */
         void trigger (int pad, int velocity) noexcept DSPCORE_NONBLOCKING;
+
+        /** How many times a pad voice has started on this pad (from any source); only ever grows. Any thread. */
+        std::uint32_t hitCount (int pad) const noexcept
+        {
+            return pad >= 0 && pad < numPads ? hits[(size_t) pad].load (std::memory_order_relaxed) : 0u;
+        }
 
         /** Choke hook (design 6.4): pads sharing a non-zero group release each other on note-on.
             All 0 in Milestone 6, so nothing is ever choked. */
@@ -62,6 +71,7 @@ namespace dspcore
         SampleStore& store;
         Sequencer seq;
         std::array<PadChannel, numPads> channels;
+        std::array<std::atomic<std::uint32_t>, numPads> hits {};   // trigger() on the audio thread; the editor reads
 
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> padsLevel;
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> lofiMix;

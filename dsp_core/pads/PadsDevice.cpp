@@ -346,6 +346,7 @@ namespace dspcore
         auto& voice = ch.voices[(size_t) ch.role[(size_t) acquirePlayingSlot (pad)]];
         voice.begin (note);
         voice.order = ++noteCounter;
+        hits[(size_t) pad].fetch_add (1, std::memory_order_relaxed);
     }
 
     //==============================================================================

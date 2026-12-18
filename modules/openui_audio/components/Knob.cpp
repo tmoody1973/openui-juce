@@ -73,10 +73,11 @@ namespace openui::audio
                 g.setColour (t.keyInk);
                 g.drawLine ({ at (r - 15.0f), at (r - 9.0f) }, 2.0f);
 
-                if (hasKeyboardFocus (false))   // a thin graphite ring outside the track, not JUCE's or the browser's blue
+                if (hasKeyboardFocus (false) || getProperties().contains ("focusRingForTest"))   // a graphite ring outside the track, not JUCE's or the browser's blue; a headless test has no focus to give
                 {
                     g.setColour (t.ink);
-                    g.drawEllipse (0.5f, 0.5f, size - 1.0f, size - 1.0f, 1.0f);
+                    const auto w = t.focusWidth;   // 2 px under the high-contrast theme
+                    g.drawEllipse (w * 0.5f, w * 0.5f, size - w, size - w, w);
                 }
             }
         };
@@ -96,7 +97,7 @@ namespace openui::audio
             if (ownText != nullptr && ! ownText (x).containsOnly ("0123456789.-+"))
                 return ownText (x);
 
-            const auto kilo = unit == "Hz" && std::abs (x) >= 1000.0;
+            const auto kilo = unit == "Hz" && std::llround (std::abs (x)) >= 1000;   // on the rounded value: 999.9 Hz is "1 kHz", not "1000 Hz"
             const auto shown = kilo ? x / 1000.0 : x;
             const auto decimals = kilo ? 1 : span >= 10.0 ? 0 : span >= 1.0 ? 1 : 2;
             auto text = decimals == 0 ? juce::String (std::llround (shown)) : juce::String (shown, decimals);   // String (x, 0) is not "no decimals"

@@ -10,7 +10,9 @@
 #include <openui_audio/openui_audio.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -72,6 +74,7 @@ private:
     void chooseLive();
     void statusChanged (const sixteen::RequestController::Status&);
     void timerCallback() override;
+    void flashPlayedPads();
 
     SixteenProcessor& owner;
     Seams seams;
@@ -90,6 +93,8 @@ private:
     sixteen::ui::EmptyPanel empty;
 
     std::atomic<float>* tempo = nullptr;          // seq_tempo's raw value, read on the 30 Hz timer
+    std::array<std::uint32_t, 16> seenPadHits {};   // Engine::padHitCount as the timer last saw it, pad 1 at index 0
+    std::array<bool, 16> flashing {};               // lit by a hit alone: the next quiet tick darkens it. A key or click clears this
     int seenHostRestores = 0;                     // SixteenProcessor::hostRestoreCount() as last handled
     bool hasProgram = false;                      // a program has started (streaming, done or restored)
 

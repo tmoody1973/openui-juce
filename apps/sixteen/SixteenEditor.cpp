@@ -64,7 +64,12 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
             if (seams.post != nullptr)
                 seams.post (note, velocity);
 
-            activity.set (note - sixteen::noteForPad (1) + 1, velocity > 0);
+            const auto pad = note - sixteen::noteForPad (1) + 1;
+
+            if (pad >= 1 && pad <= 16)
+                flashing[(size_t) pad - 1] = false;   // a held key's light is the key's, whatever a flash was doing
+
+            activity.set (pad, velocity > 0);
         });
         setWantsKeyboardFocus (true);
     }
@@ -106,6 +111,9 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
 
     if (const auto saved = owner.panelSource(); saved.isNotEmpty())
         controller.restore (saved);
+
+    for (int i = 0; i < 16; ++i)   // a reopened window does not flash for hits that came before it
+        seenPadHits[(size_t) i] = owner.getEngine().padHitCount (i);
 
     timerCallback();
     startTimerHz (30);
@@ -195,10 +203,38 @@ void SixteenEditor::timerCallback()
     if (tempo != nullptr)
         strip.setTempo (tempo->load());
 
+    flashPlayedPads();
+
     const auto readout = owner.latestReadout();
     strip.setMeter (readout.peakDb[0], readout.peakDb[1]);
     sixteen::publishAnalysis (bridge, readout);
     sixteen::publishSampleSeconds (bridge, owner.sampleSecondsUsed());
+}
+
+/** A pad whose hit count moved since the last tick (the sequencer, a MIDI note or a key played it) lights; the first tick with
+    no new hit darkens it again (the Pad itself stays lit for its minimum time). A pad already held by a key is left alone, and a
+    key pressed during a flash takes the light over (see the pad-key callback). */
+void SixteenEditor::flashPlayedPads()
+{
+    const auto& engine = owner.getEngine();
+
+    for (int i = 0; i < 16; ++i)
+    {
+        const auto hits = engine.padHitCount (i);
+        const auto moved = hits != seenPadHits[(size_t) i];
+        seenPadHits[(size_t) i] = hits;
+
+        if (moved && ! activity.isDown (i + 1))
+        {
+            flashing[(size_t) i] = true;
+            activity.set (i + 1, true);
+        }
+        else if (! moved && flashing[(size_t) i])
+        {
+            flashing[(size_t) i] = false;
+            activity.set (i + 1, false);
+        }
+    }
 }
 
 void SixteenEditor::paint (juce::Graphics& g)

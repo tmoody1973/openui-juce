@@ -132,6 +132,7 @@ public:
         escapeCancels();
         reopenRestores();
         typingNeverPlaysAPad();
+        sequencerHitFlashesThePad();
         liveWithoutAKey();
         liveFailureKeepsTheEmptyState();
         padsFollowTheMockup();
@@ -427,6 +428,55 @@ private:
         editor.focusLost (juce::Component::focusChangedDirectly);
         expect (posts == Posts { { 36, 100 }, { 36, 0 } }, "released when focus goes");
         expect (! editor.padActivity().isDown (1), "pad 1 dark again");
+    }
+
+    /** Posts note 36 (pad 1) and runs the engine until pad 1's voice starts: the kit loads on a background thread. */
+    static void hitPadOne (SixteenProcessor& processor)
+    {
+        const auto before = processor.getEngine().padHitCount (0);
+
+        for (int attempt = 0; attempt < 100 && processor.getEngine().padHitCount (0) == before; ++attempt)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            processor.getEngine().postNote (36, 100);
+            juce::AudioBuffer<float> buffer (2, 512);
+            juce::MidiBuffer midi;
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+        }
+    }
+
+    void sequencerHitFlashesThePad()
+    {
+        beginTest ("a sequencer hit flashes the pad and a held key stays lit");
+        SixteenProcessor processor;
+        processor.prepareToPlay (48000.0, 512);
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        const juce::KeyPress z ('z', juce::ModifierKeys(), 'z');   // pad 1
+        auto& activity = editor.padActivity();
+
+        hitPadOne (processor);
+        expect (formtest::fmWaitFor ([&] { return activity.isDown (1); }), "a count change lights the pad");
+        expect (formtest::fmWaitFor ([&] { return ! activity.isDown (1); }), "and it goes dark again by itself");
+        expect (! activity.isDown (2), "no other pad lit");
+
+        // A pad held by a key stays lit through a flash, and after it.
+        expect (editor.keyPressed (z), "the key plays pad 1");
+        hitPadOne (processor);
+        formtest::fmWaitFor ([] { return false; }, 300);
+        expect (activity.isDown (1), "still held after the flash");
+        editor.focusLost (juce::Component::focusChangedDirectly);
+        expect (! activity.isDown (1), "dark once the key is released");
+
+        // A key pressed while a flash is showing is not cleared when the flash ends.
+        hitPadOne (processor);
+        expect (formtest::fmWaitFor ([&] { return activity.isDown (1); }), "flash lit");
+        expect (editor.keyPressed (z), "key pressed during the flash");
+        formtest::fmWaitFor ([] { return false; }, 300);
+        expect (activity.isDown (1), "the key's light outlives the flash");
+        editor.focusLost (juce::Component::focusChangedDirectly);
+        expect (! activity.isDown (1), "dark once released");
     }
 
     void liveWithoutAKey()

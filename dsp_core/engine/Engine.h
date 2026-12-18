@@ -84,6 +84,9 @@ namespace dspcore
         AnalysisTap& analysis() noexcept { return tap; }
         Sequencer& sequencer() noexcept;
 
+        /** Pad 0 to 15: how many times its voice has started (sequencer, MIDI or posted note); only grows. Any thread. */
+        std::uint32_t padHitCount (int pad) const noexcept;
+
         /** A pad's pattern (set_pattern), under writerLock(). False for a bad pad. sequencer().setPattern() has a
             single writer; use this wherever another writer might run. */
         bool setPattern (int pad, const Sequencer::Pattern&);

@@ -145,6 +145,42 @@ struct KnobTests : juce::UnitTest
             }
         }
 
+        beginTest ("a cutoff just under 1 kHz reads in kHz, not as 1000 Hz");
+        {
+            KnobRig r;
+            r.load ("root = Knob($pad1_cutoff, \"Cutoff 1\")\n");
+            auto* dial = r.dial ("root");
+            expect (dial != nullptr, "the knob has a slider");
+
+            if (dial != nullptr)
+            {
+                for (const auto& [hz, shown] : { std::pair { 999.9, "1 kHz" }, std::pair { 999.4, "999 Hz" }, std::pair { 1000.0, "1 kHz" },
+                                                 std::pair { 1049.0, "1 kHz" }, std::pair { 19999.9, "20 kHz" } })
+                    expectEquals (dial->getTextFromValue (hz), juce::String (shown), juce::String (hz) + " Hz");
+            }
+        }
+
+        beginTest ("the focus ring is as wide as the theme's focusWidth");
+        {
+            KnobRig r;
+            r.panel.setTheme (theme::Theme::highContrast);
+            r.load ("root = Knob($seq_swing, \"Swing\")\n");
+            auto* dial = r.dial ("root");
+            expect (dial != nullptr, "the knob has a slider");
+
+            if (dial != nullptr)
+            {
+                dial->setBounds (0, 0, 60, 60);
+                dial->getProperties().set ("focusRingForTest", true);   // a headless test cannot take the focus
+                const auto image = dial->createComponentSnapshot (dial->getLocalBounds(), false);
+                const auto& t = theme::themeOf (*dial);
+                expectWithinAbsoluteError (t.focusWidth, 2.0f, 1.0e-6f, "high contrast is 2 px");
+                // The ring's left edge at the dial's middle: pixels 0 and 1 are inside a 2 px stroke (a 1 px one leaves pixel 1 bare).
+                expect (image.getPixelAt (0, 30).getAlpha() > 200, "the outer pixel of the ring");
+                expect (image.getPixelAt (1, 30).getAlpha() > 200, "and the second: two pixels wide");
+            }
+        }
+
         beginTest ("knob bound to seq_swing writes the parameter with a gesture");
         {
             KnobRig r;

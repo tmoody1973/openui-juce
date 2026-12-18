@@ -158,6 +158,12 @@ public:
 
         expectNone ("(j) 32 posted notes between blocks, 100 blocks", rig.runPosted (100, 32));
 
+        // Task 3b: each started voice bumps a per-pad atomic; the sequencer, the MIDI notes and the posted notes all count.
+        AllocRig counting;
+        const auto hitsBefore = counting.engine->padHitCount (0) + counting.engine->padHitCount (6);
+        expectNone ("(n) hit counting: 100 blocks with sequencer steps, MIDI and posted notes", counting.runPosted (100, 8));
+        expect (counting.engine->padHitCount (0) + counting.engine->padHitCount (6) > hitsBefore, "the counts grew while nothing allocated");
+
         AllocRig mono (true, 1);   // spec 1: the effect target's mono in and out (stereo scratch from prepare)
         expectNone ("(h) effect target, mono: 400 blocks of random size 1..512", mono.run (allocRandomSizes (400, 90)));
         expectNone ("(i) effect target, mono: ten 4096-sample host blocks into an engine prepared for 512",

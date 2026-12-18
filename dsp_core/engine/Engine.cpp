@@ -328,6 +328,11 @@ namespace dspcore
         return active[(size_t) id].load();
     }
 
+    std::uint32_t Engine::padHitCount (int pad) const noexcept
+    {
+        return nodes->pads->hitCount (pad);
+    }
+
     Sequencer& Engine::sequencer() noexcept
     {
         return nodes->pads->sequencer();

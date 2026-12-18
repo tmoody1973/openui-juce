@@ -34,6 +34,8 @@ public:
         bool padKeysActive = false;                        // production: the wrapper is the Standalone app
         std::function<bool()> textFieldHasFocus;           // production: a juce::TextEditor holds keyboard focus
         sixteen::PadKeys::Post post;                       // production: Engine::postNote
+        /** What an on-screen Keyboard plays: note, velocity and MIDI channel (a synth's is 2 to 4). Production: Engine::postNote with its channel. */
+        std::function<void (int note, int velocity, int channel)> postOnChannel;
         /** Live's config. Unset: the controller's own, from the environment. */
         std::function<std::optional<openui::transport::TransportConfig>()> liveConfig;
         sixteen::RequestController::Recordings recordings; // production: sixteen::findRecording; unset: none
@@ -69,10 +71,12 @@ public:
 private:
     static Seams productionSeams (SixteenProcessor&);
     static const openui::render::ComponentRegistry& registerAll (openui::render::ComponentRegistry&, openui::audio::PadServices&, openui::audio::WaveformServices&,
-                                                                 openui::audio::DeviceServices&);
+                                                                 openui::audio::DeviceServices&, openui::audio::KeyboardServices&, openui::audio::ScopeServices&);
     openui::audio::PadServices makeServices();
     static openui::audio::WaveformServices makeWaveformServices();
     openui::audio::DeviceServices makeDeviceServices();
+    openui::audio::KeyboardServices makeKeyboardServices();
+    openui::audio::ScopeServices makeScopeServices();
     bool padKeysCanHandleKeys() const;
     void grabFocusIfShown();
     void build (const juce::String& request);
@@ -91,6 +95,8 @@ private:
     openui::audio::PadServices services;
     openui::audio::WaveformServices waveformServices;
     openui::audio::DeviceServices deviceServices;
+    openui::audio::KeyboardServices keyboardServices;
+    openui::audio::ScopeServices scopeServices;
     bool closing = false;                         // the window is going away: its Devices leave the rack as they are, not switched off
     sixteen::SixteenTools tools;
     openui::render::Panel panelView;              // light theme

@@ -1,5 +1,6 @@
 #include "../../apps/sixteen/SixteenEditor.h"
 #include "../../apps/sixteen/SixteenProcessor.h"
+#include "../../apps/sixteen/SixteenPrompt.h"
 
 #include "FormTestHarness.h"
 
@@ -138,6 +139,7 @@ public:
         padsFollowTheMockup();
         buildKeyFitsItsText();
         secondsCountersFollowLoads();
+        synthKeyboardAndScope();
     }
 
 private:
@@ -617,6 +619,65 @@ private:
         // Drawn whole: the space the key leaves its text (after padding, gap and icon) holds the whole word, so JUCE
         // draws it without an ellipsis.
         expect (key.textArea().getWidth() >= text, "text area " + juce::String (key.textArea().getWidth()) + " px for " + juce::String (text) + " px");
+    }
+
+    /** S5: a synth's Keyboard plays its own MIDI channel through the editor's post, the laptop pad keys keep working beside it, and its
+        Scope shows the processor's own copy of the output. */
+    void synthKeyboardAndScope()
+    {
+        beginTest ("a synth Keyboard posts its channel and leaves the pad keys alone; the Scope shows the processor's output copy");
+        SixteenProcessor processor;
+        processor.prepareToPlay (48000.0, 512);
+        Posts posts;
+        std::vector<std::array<int, 3>> onChannel;
+        auto seams = testSeams (posts);
+        seams.postOnChannel = [&onChannel] (int note, int velocity, int channel) { onChannel.push_back ({ note, velocity, channel }); };
+        SixteenEditor editor (processor, seams);
+        editor.panel().push ("root = Stack([bass])\n" + sixteenSynthProgram());
+        editor.panel().end();
+        editor.panel().flushForTesting();
+        formtest::fmPump();
+        auto* keys = dynamic_cast<audio::Keyboard*> (editor.panel().reconciler().find ("keys"));
+        auto* scope = dynamic_cast<audio::Scope*> (editor.panel().reconciler().find ("scope"));
+        expect (keys != nullptr && scope != nullptr, "the panel has its Keyboard and Scope");
+
+        if (keys == nullptr || scope == nullptr)
+            return;
+
+        keys->midiState().noteOn (keys->keyboard().getMidiChannel(), 48, 0.5f);
+        keys->midiState().noteOff (keys->keyboard().getMidiChannel(), 48, 0.0f);
+        expect (onChannel == std::vector<std::array<int, 3>> { { 48, 64, 3 }, { 48, 0, 3 } }, "synth 2's keys go out on channel 3, press and release");
+        expect (posts.empty(), "and never through the pad post");
+
+        const juce::KeyPress z ('z', juce::ModifierKeys(), 'z');
+        expect (editor.keyPressed (z), "pad key z still plays");
+        expect (posts == Posts { { 36, 100 } }, "pad 1's note: the Keyboard took no pad key");
+
+        // Output reaches the processor's scope copy only through its drain, and the Scope reads that copy.
+        scope->refresh();
+        float peak = 0.0f;
+
+        for (const auto v : scope->drawn())
+            peak = std::max (peak, std::abs (v));
+
+        expectEquals (peak, 0.0f, "silent before any output");
+        hitPadOne (processor);
+
+        for (int block = 0; block < 8; ++block)
+        {
+            juce::AudioBuffer<float> buffer (2, 512);
+            juce::MidiBuffer midi;
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+        }
+
+        processor.drainAnalysisForTesting();
+        scope->refresh();
+
+        for (const auto v : scope->drawn())
+            peak = std::max (peak, std::abs (v));
+
+        expect (peak > 0.01f, "after a pad hit the Scope holds the output: peak " + juce::String (peak));
     }
 
     /** S3 / spec 5: `$pads_seconds_used` (0.1 s resolution) and `$pads_seconds_left` follow what the sample store holds, and a

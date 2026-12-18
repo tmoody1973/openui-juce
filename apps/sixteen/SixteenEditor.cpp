@@ -39,10 +39,12 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
       services (makeServices()),
       waveformServices (makeWaveformServices()),
       deviceServices (makeDeviceServices()),
+      keyboardServices (makeKeyboardServices()),
+      scopeServices (makeScopeServices()),
       tools ([&p] (int note, int velocity) { return p.getEngine().postNote (note, velocity); }, kitManifest(),
              [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); },
              p.toolSampleHost(), p.toolRackHost()),
-      panelView (registerAll (registry, services, waveformServices, deviceServices), {}, tools),
+      panelView (registerAll (registry, services, waveformServices, deviceServices, keyboardServices, scopeServices), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },
                   [this] (const sixteen::RequestController::Status& status) { statusChanged (status); }, seams.recordings)
@@ -133,13 +135,15 @@ SixteenEditor::Seams SixteenEditor::productionSeams (SixteenProcessor& p)
     return { p.wrapperType == juce::AudioProcessor::wrapperType_Standalone,
              [] { return dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr; },
              [&p] (int note, int velocity) { p.getEngine().postNote (note, velocity); },
+             [&p] (int note, int velocity, int channel) { p.getEngine().postNote (note, velocity, channel); },
              {},                       // the environment's config, read by the controller
              sixteen::findRecording,
              {} };
 }
 
 const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::render::ComponentRegistry& r, openui::audio::PadServices& s, openui::audio::WaveformServices& w,
-                                                                                      openui::audio::DeviceServices& d)
+                                                                                      openui::audio::DeviceServices& d,
+                                                                                      openui::audio::KeyboardServices& k, openui::audio::ScopeServices& sc)
 {
     openui::render::registerStandardComponents (r);
     openui::audio::registerPadComponents (r, s);
@@ -148,6 +152,8 @@ const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::ren
     openui::audio::registerCardTitle (r);
     openui::audio::registerWaveform (r, w);
     openui::audio::registerDevice (r, d);
+    openui::audio::registerKeyboard (r, k);
+    openui::audio::registerScope (r, sc);
     return r;
 }
 
@@ -188,6 +194,22 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
     d.setEffectType = [this] (int slot, juce::String type) { return owner.setDeviceEffectType (slot, type); };
     d.position = [this] (juce::String kind, int slot) { return owner.devicePosition (kind, slot); };
     return d;
+}
+
+// A Keyboard's keys go to the engine's note queue on their synth's channel, never to a MIDI buffer: the same post a Pad uses.
+openui::audio::KeyboardServices SixteenEditor::makeKeyboardServices()
+{
+    openui::audio::KeyboardServices k;
+    k.post = [this] (int note, int velocity, int channel) { if (seams.postOnChannel != nullptr) seams.postOnChannel (note, velocity, channel); };
+    return k;
+}
+
+// The scope shows the copy of the output the processor's own drain made: nothing is added to the audio thread.
+openui::audio::ScopeServices SixteenEditor::makeScopeServices()
+{
+    openui::audio::ScopeServices sc;
+    sc.copySamples = [this] (float* dest, int n) { owner.copyScope (dest, n); };
+    return sc;
 }
 
 void SixteenEditor::build (const juce::String& request)  { controller.build (request); }

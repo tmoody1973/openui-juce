@@ -94,7 +94,17 @@ void SixteenProcessor::drainAnalysis()
     const juce::ScopedTryLock tryLock (engine.writerLock());
 
     if (tryLock.isLocked() && tapPrepared.load())
+    {
         latest = engine.analysis().read();
+        engine.analysis().copyScope (scope.data(), scopeSamples);   // the same drain: the audio thread does nothing new for the scope
+    }
+}
+
+void SixteenProcessor::copyScope (float* dest, int n) const
+{
+    const auto have = juce::jmin (n, scopeSamples);
+    std::fill (dest, dest + (n - have), 0.0f);
+    std::copy (scope.end() - have, scope.end(), dest + (n - have));
 }
 
 /** The cap is an atomic flag the loader reads; the audio thread never sees the parameter for it. Applied on change. */

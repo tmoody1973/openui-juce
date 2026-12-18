@@ -28,6 +28,10 @@ public:
         openui::audio::registerWaveform (sixteen, waveforms);
         openui::audio::DeviceServices devices;   // no Device is ever created here
         openui::audio::registerDevice (sixteen, devices);
+        openui::audio::KeyboardServices keyboards;   // no Keyboard is ever created here
+        openui::audio::registerKeyboard (sixteen, keyboards);
+        openui::audio::ScopeServices scopes;   // no Scope is ever created here
+        openui::audio::registerScope (sixteen, scopes);
 
         const auto manifest = kitManifest();
 

@@ -94,14 +94,40 @@ namespace
         "wave = Waveform($sample)\n"
         "root = Stack([sortBy, table, wave])\n";
 
-    // Request 5: a synth is a Device; its controls are Knobs bound to its own parameters. The Device switches the slot on.
+    // Request 5, the layout of docs/mockups/light/3-synth.html: a synth is a Device, and its body is a column of three bands. Oscillator 1,
+    // Oscillator 2 and Filter are Cards side by side; Envelope and Output (a Scope) are Cards in the next row; then a KEYS title and a
+    // Keyboard across the whole width. Every Card opens with a CardTitle and holds one Stack of Knobs, each bound to its own parameter, so the
+    // Knobs keep their design size and the Cards share what is left. The mockup's waveform and filter-type key groups are left out: the
+    // synth's wave and filter choices are not part of this panel.
     const char* const synthStatements =
-        "bass = Device(\"synth\", 2, [bassKnobs])\n"
-        "bassKnobs = Stack([bassDetune, bassLevel, bassAttack, bassCutoff], \"row\", \"m\", \"start\")\n"
-        "bassDetune = Knob($synth2_osc2_detune, \"Osc 2 detune\")\n"
-        "bassLevel = Knob($synth2_osc2_level, \"Osc 2 level\")\n"
-        "bassAttack = Knob($synth2_attack, \"Attack\")\n"
-        "bassCutoff = Knob($synth2_cutoff, \"Cutoff\")\n";
+        "bass = Device(\"synth\", 2, [synth])\n"
+        "synth = Stack([voices, shape, keysTitle, keys], \"column\", \"m\")\n"
+        "voices = Stack([osc1, osc2, filter], \"row\", \"m\")\n"
+        "osc1 = Card([CardTitle(\"Oscillator 1\"), osc1Knobs])\n"
+        "osc1Knobs = Stack([o1Octave, o1Detune, o1Level], \"row\", \"m\", \"start\")\n"
+        "o1Octave = Knob($synth2_osc1_octave, \"Octave\")\n"
+        "o1Detune = Knob($synth2_osc1_detune, \"Detune\")\n"
+        "o1Level = Knob($synth2_osc1_level, \"Level\")\n"
+        "osc2 = Card([CardTitle(\"Oscillator 2\"), osc2Knobs])\n"
+        "osc2Knobs = Stack([o2Octave, o2Detune, o2Level], \"row\", \"m\", \"start\")\n"
+        "o2Octave = Knob($synth2_osc2_octave, \"Octave\")\n"
+        "o2Detune = Knob($synth2_osc2_detune, \"Detune\")\n"
+        "o2Level = Knob($synth2_osc2_level, \"Level\")\n"
+        "filter = Card([CardTitle(\"Filter\"), filterKnobs])\n"
+        "filterKnobs = Stack([cutoff, reso], \"row\", \"m\", \"start\")\n"
+        "cutoff = Knob($synth2_cutoff, \"Cutoff\")\n"
+        "reso = Knob($synth2_resonance, \"Reso\")\n"
+        "shape = Stack([envelope, output], \"row\", \"m\")\n"
+        "envelope = Card([CardTitle(\"Envelope\"), envKnobs])\n"
+        "envKnobs = Stack([attack, decay, sustain, release], \"row\", \"m\", \"start\")\n"
+        "attack = Knob($synth2_attack, \"Attack\")\n"
+        "decay = Knob($synth2_decay, \"Decay\")\n"
+        "sustain = Knob($synth2_sustain, \"Sustain\")\n"
+        "release = Knob($synth2_release, \"Release\")\n"
+        "output = Card([CardTitle(\"Output\"), scope])\n"
+        "scope = Scope()\n"
+        "keysTitle = CardTitle(\"Keys\")\n"
+        "keys = Keyboard(\"synth2\")\n";
 
     juce::String sixteenPreamble (const juce::var& kitManifest)
     {
@@ -140,7 +166,9 @@ namespace
                "and leave it out only to remove the device. Never write two Devices for one slot: take the lowest slot of its kind the panel does not already use. "
                "A new device goes after the last one in the chain. A synth's second oscillator starts silent (synth{n}_osc2_level at its minimum): a request for two detuned oscillators "
                "turns that level up and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. "
-               "Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:\n"
+               "A synth's panel is a column inside its Device: Oscillator 1, Oscillator 2 and Filter as Cards side by side (octave, detune and level Knobs; cutoff and resonance), "
+               "then Envelope (attack, decay, sustain, release) beside an Output Card holding a Scope() of the recent output, then a Keys title above a Keyboard(\"synth{n}\") that plays only that synth. "
+               "Scope and Keyboard take no sizes: they fill their row. Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:\n"
              + sixteenSynthProgram()
              + "\nSay \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";
     }

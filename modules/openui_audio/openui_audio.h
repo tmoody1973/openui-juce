@@ -32,3 +32,5 @@
 #include "components/Progress.h"
 #include "components/Waveform.h"
 #include "components/Device.h"
+#include "components/Keyboard.h"
+#include "components/Scope.h"

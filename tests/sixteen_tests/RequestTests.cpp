@@ -254,6 +254,8 @@ namespace
         SixteenProcessor processor;
         audio::PadServices services = makeServices();
         audio::WaveformServices waveforms;
+        audio::KeyboardServices keyboards;
+        audio::ScopeServices scopes;
         audio::DeviceServices devices = makeDevices();
         render::ComponentRegistry registry = makeRegistry();
         std::vector<std::pair<int, std::array<int, 16>>> patternCalls;   // every set_pattern the panel's tools received
@@ -296,6 +298,8 @@ namespace
             audio::registerCardTitle (r);
             audio::registerWaveform (r, waveforms);
             audio::registerDevice (r, devices);
+            audio::registerKeyboard (r, keyboards);
+            audio::registerScope (r, scopes);
             return r;
         }
     };
@@ -321,6 +325,7 @@ public:
         followUps();
         groove();
         grooveLayout();
+        synthLayout();
         savedState();
     }
 
@@ -1168,6 +1173,72 @@ private:
             logMessage ("side column " + side->getBounds().toString() + ", FILTERS card " + find ("filterCard")->getBounds().toString()
                         + ", knob 1 " + (f (1) != nullptr ? juce::String (f (1)->getWidth()) : juce::String ("?")) + " wide, rows "
                         + (f (9) != nullptr ? juce::String (f (9)->getBounds().toString()) : juce::String ("?")));
+        }
+    }
+
+    /** Request 5's example over the editor's default panel size (derived from the editor's constants, as grooveLayout does):
+        docs/mockups/light/3-synth: Oscillator 1, Oscillator 2 and Filter in one row; Envelope and Output in the next; the
+        keyboard across the whole width at the bottom. The Device's header sits above all of it. */
+    void synthLayout()
+    {
+        beginTest ("the synth example lays out as the 3-synth mockup and fits the default panel");
+        {
+            Rig r;
+            const auto panelWidth = SixteenEditor::initialWidth - 2 * SixteenEditor::panelPadX;
+            const auto panelHeight = SixteenEditor::initialHeight - sixteen::ui::StatusStrip::height - sixteen::ui::RequestBar::height
+                                     - 2 * SixteenEditor::panelPadY;
+            r.panel.setSize (panelWidth, panelHeight);
+            r.panel.push ("root = Stack([bass])\n" + sixteenSynthProgram());
+            r.panel.end();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            r.panel.flushForTesting();
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+
+            const auto find = [&] (const juce::String& name) { return r.panel.reconciler().find (name); };
+            const auto screen = [&] (const juce::String& name) { auto* c = find (name); return c != nullptr ? c->getScreenBounds() : juce::Rectangle<int>(); };
+            const auto panelBounds = r.panel.getScreenBounds();
+            const juce::StringArray cards { "osc1", "osc2", "filter", "envelope", "output" };
+
+            for (const auto& name : cards)
+                expect (find (name) != nullptr, name + " exists");
+
+            expect (find ("scope") != nullptr && find ("keys") != nullptr && dynamic_cast<audio::Keyboard*> (find ("keys")) != nullptr
+                        && dynamic_cast<audio::Scope*> (find ("scope")) != nullptr, "the Scope and the Keyboard are those components");
+
+            if (find ("osc1") == nullptr || find ("osc2") == nullptr || find ("filter") == nullptr || find ("envelope") == nullptr
+                || find ("output") == nullptr || find ("keys") == nullptr)
+                return;
+
+            const auto o1 = screen ("osc1"), o2 = screen ("osc2"), flt = screen ("filter"), env = screen ("envelope"), out = screen ("output"), keys = screen ("keys");
+
+            expect (o1.getY() == o2.getY() && o2.getY() == flt.getY(), "Oscillator 1, 2 and Filter share a row");
+            expect (o1.getRight() <= o2.getX() && o2.getRight() <= flt.getX(), "left to right, none overlapping");
+            expect (env.getY() == out.getY() && env.getRight() <= out.getX(), "Envelope and Output share the next row");
+            expect (env.getY() >= o1.getBottom(), "that row is below the first");
+            expect (keys.getY() >= env.getBottom() && keys.getY() >= out.getBottom(), "the keyboard is under both rows");
+            expectEquals (keys.getWidth(), panelWidth, "the keyboard spans the panel");
+            expectEquals (keys.getHeight(), 96, "at the mockup's 96 px");
+            expect (find ("keysTitle") != nullptr && screen ("keysTitle").getBottom() <= keys.getY(), "a KEYS title sits above the keys");
+
+            for (const auto& name : juce::StringArray { "o1Octave", "o1Detune", "o1Level", "o2Octave", "o2Detune", "o2Level", "cutoff", "reso", "attack", "decay", "sustain", "release" })
+            {
+                auto* knob = dynamic_cast<render::RenderedComponent*> (find (name));
+                expect (knob != nullptr, name + " is a Knob");
+
+                if (knob != nullptr)
+                    expectEquals (knob->getWidth(), knob->getPreferredWidth (panelWidth), name + " keeps its natural width");
+            }
+
+            const auto used = keys.getBottom() - panelBounds.getY();
+            expect (used <= panelHeight, "the whole device fits the panel height: " + juce::String (used) + " of " + juce::String (panelHeight));
+            expect (std::max ({ o1.getRight(), flt.getRight(), out.getRight(), keys.getRight() }) - panelBounds.getX() <= panelWidth, "and its width");
+            logMessage ("synth panel " + juce::String (panelWidth) + " x " + juce::String (panelHeight) + ": osc1 " + o1.translated (-panelBounds.getX(), -panelBounds.getY()).toString()
+                        + ", osc2 " + o2.translated (-panelBounds.getX(), -panelBounds.getY()).toString()
+                        + ", filter " + flt.translated (-panelBounds.getX(), -panelBounds.getY()).toString()
+                        + ", envelope " + env.translated (-panelBounds.getX(), -panelBounds.getY()).toString()
+                        + ", output " + out.translated (-panelBounds.getX(), -panelBounds.getY()).toString()
+                        + ", keys " + keys.translated (-panelBounds.getX(), -panelBounds.getY()).toString() + ", used height " + juce::String (used));
         }
     }
 

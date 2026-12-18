@@ -79,6 +79,13 @@ public:
         integrated, momentary and short-term are -inf, peak and RMS -200 dB. */
     dspcore::AnalysisReadout latestReadout() const { return latest; }
 
+    /** The scope's length: the last this many mono output samples are kept from each drain (the tap holds up to 2048). */
+    static constexpr int scopeSamples = 512;
+
+    /** Message thread: the last `n` mono output samples, oldest first, as of the most recent drain (all zero until the first
+        drain and for any `n` past `scopeSamples`, which are padded in front). Reads the copy the drain made, never the audio thread. */
+    void copyScope (float* dest, int n) const;
+
     /** Message thread: runs the same drain the 30 Hz timer runs. */
     void drainAnalysisForTesting() { drainAnalysis(); }
 
@@ -116,6 +123,7 @@ private:
     dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;
                                            r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
                                            return r; }();
+    std::array<float, scopeSamples> scope {};   // the tap's scope as of the last drain (message thread only)
     std::atomic<int> auditionRequest { 0 };   // bumped on the message thread by every audition and stop; the loader job compares it
     juce::ThreadPool loader { juce::ThreadPoolOptions{}.withThreadName ("Sixteen loader").withNumberOfThreads (1) };   // after engine: destroyed first
 

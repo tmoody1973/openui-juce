@@ -49,13 +49,35 @@ table = Table([Col("Sample", sorted.name), Col("Seconds", sorted.seconds, "numbe
 wave = Waveform($sample)
 root = Stack([sortBy, table, wave])
 
-To add a synth, an effect or the drum pads as a device of the rack, write a Device: Device(kind, slot, children, type?, name?), kind "pads" (slot 1), "synth" (slot 1 to 3) or "effect" (slot 1 to 8, with type EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter), children one Stack of that device's controls. Its slot is switched on while the Device is in the panel and off when you remove its statement, so write it once, keep it when you edit the panel, and leave it out only to remove the device. Never write two Devices for one slot: take the lowest slot of its kind the panel does not already use. A new device goes after the last one in the chain. A synth's second oscillator starts silent (synth{n}_osc2_level at its minimum): a request for two detuned oscillators turns that level up and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:
-bass = Device("synth", 2, [bassKnobs])
-bassKnobs = Stack([bassDetune, bassLevel, bassAttack, bassCutoff], "row", "m", "start")
-bassDetune = Knob($synth2_osc2_detune, "Osc 2 detune")
-bassLevel = Knob($synth2_osc2_level, "Osc 2 level")
-bassAttack = Knob($synth2_attack, "Attack")
-bassCutoff = Knob($synth2_cutoff, "Cutoff")
+To add a synth, an effect or the drum pads as a device of the rack, write a Device: Device(kind, slot, children, type?, name?), kind "pads" (slot 1), "synth" (slot 1 to 3) or "effect" (slot 1 to 8, with type EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter), children one Stack of that device's controls. Its slot is switched on while the Device is in the panel and off when you remove its statement, so write it once, keep it when you edit the panel, and leave it out only to remove the device. Never write two Devices for one slot: take the lowest slot of its kind the panel does not already use. A new device goes after the last one in the chain. A synth's second oscillator starts silent (synth{n}_osc2_level at its minimum): a request for two detuned oscillators turns that level up and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. A synth's panel is a column inside its Device: Oscillator 1, Oscillator 2 and Filter as Cards side by side (octave, detune and level Knobs; cutoff and resonance), then Envelope (attack, decay, sustain, release) beside an Output Card holding a Scope() of the recent output, then a Keys title above a Keyboard("synth{n}") that plays only that synth. Scope and Keyboard take no sizes: they fill their row. Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:
+bass = Device("synth", 2, [synth])
+synth = Stack([voices, shape, keysTitle, keys], "column", "m")
+voices = Stack([osc1, osc2, filter], "row", "m")
+osc1 = Card([CardTitle("Oscillator 1"), osc1Knobs])
+osc1Knobs = Stack([o1Octave, o1Detune, o1Level], "row", "m", "start")
+o1Octave = Knob($synth2_osc1_octave, "Octave")
+o1Detune = Knob($synth2_osc1_detune, "Detune")
+o1Level = Knob($synth2_osc1_level, "Level")
+osc2 = Card([CardTitle("Oscillator 2"), osc2Knobs])
+osc2Knobs = Stack([o2Octave, o2Detune, o2Level], "row", "m", "start")
+o2Octave = Knob($synth2_osc2_octave, "Octave")
+o2Detune = Knob($synth2_osc2_detune, "Detune")
+o2Level = Knob($synth2_osc2_level, "Level")
+filter = Card([CardTitle("Filter"), filterKnobs])
+filterKnobs = Stack([cutoff, reso], "row", "m", "start")
+cutoff = Knob($synth2_cutoff, "Cutoff")
+reso = Knob($synth2_resonance, "Reso")
+shape = Stack([envelope, output], "row", "m")
+envelope = Card([CardTitle("Envelope"), envKnobs])
+envKnobs = Stack([attack, decay, sustain, release], "row", "m", "start")
+attack = Knob($synth2_attack, "Attack")
+decay = Knob($synth2_decay, "Decay")
+sustain = Knob($synth2_sustain, "Sustain")
+release = Knob($synth2_release, "Release")
+output = Card([CardTitle("Output"), scope])
+scope = Scope()
+keysTitle = CardTitle("Keys")
+keys = Keyboard("synth2")
 
 Say "1988 mode" or "lo-fi" in the panel's words, never a product's name.
 
@@ -244,6 +266,8 @@ Progress(value: number, max: number, label?: string) — A horizontal bar showin
 CardTitle(text: string) — The small tracked-capitals title at the top of a Card ("Groove" prints as GROOVE). Use it in place of InlineHeader as the first child of a Card.
 Waveform(name: string) — The outline of one library sample, drawn under its name. name is a sample name from list_samples (for example "kick_deep" or "loop_straight_120"). It only shows; nothing a person does changes it.
 Device(kind: "pads" | "synth" | "effect", slot: number, children: any[], type?: "EQ" | "Compressor" | "Delay" | "Reverb" | "Chorus" | "Phaser" | "Drive" | "Limiter", name?: string) — One device of the rack: its slot is switched on while it is on the panel and off when it is removed. kind "pads" (slot 1), "synth" (slot 1 to 3) or "effect" (slot 1 to 8, with type the effect: EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter). Two Devices never share a slot. It draws the device's header (its place in the chain, name and kind) over its children, one Stack of the device's controls. name defaults to the kind and slot, or the effect's type.
+Keyboard(device: string) — An on-screen keyboard of two octaves for one synth, across the width of its row. device is "synth1", "synth2" or "synth3": the Device it plays. A click plays a note, low on a key louder; it plays only that synth.
+Scope() — The recent output of the instrument as a trace on a dark display. It takes no arguments, shows the whole output and only shows.
 
 ## Built-in Functions
 

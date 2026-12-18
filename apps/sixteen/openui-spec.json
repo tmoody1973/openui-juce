@@ -358,6 +358,14 @@
     "Device": {
       "signature": "Device(kind: \"pads\" | \"synth\" | \"effect\", slot: number, children: any[], type?: \"EQ\" | \"Compressor\" | \"Delay\" | \"Reverb\" | \"Chorus\" | \"Phaser\" | \"Drive\" | \"Limiter\", name?: string)",
       "description": "One device of the rack: its slot is switched on while it is on the panel and off when it is removed. kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type the effect: EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter). Two Devices never share a slot. It draws the device's header (its place in the chain, name and kind) over its children, one Stack of the device's controls. name defaults to the kind and slot, or the effect's type."
+    },
+    "Keyboard": {
+      "signature": "Keyboard(device: string)",
+      "description": "An on-screen keyboard of two octaves for one synth, across the width of its row. device is \"synth1\", \"synth2\" or \"synth3\": the Device it plays. A click plays a note, low on a key louder; it plays only that synth."
+    },
+    "Scope": {
+      "signature": "Scope()",
+      "description": "The recent output of the instrument as a trace on a dark display. It takes no arguments, shows the whole output and only shows."
     }
   },
   "componentGroups": [
@@ -831,6 +839,12 @@
       },
       "Device": {
         "$ref": "#/$defs/Device"
+      },
+      "Keyboard": {
+        "$ref": "#/$defs/Keyboard"
+      },
+      "Scope": {
+        "$ref": "#/$defs/Scope"
       }
     },
     "required": [
@@ -922,7 +936,9 @@
       "Progress",
       "CardTitle",
       "Waveform",
-      "Device"
+      "Device",
+      "Keyboard",
+      "Scope"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4508,6 +4524,24 @@
           "slot",
           "children"
         ],
+        "additionalProperties": false
+      },
+      "Keyboard": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      },
+      "Scope": {
+        "type": "object",
+        "properties": {
+        },
         "additionalProperties": false
       },
       "ActionExpression": {

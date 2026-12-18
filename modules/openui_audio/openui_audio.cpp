@@ -8,3 +8,5 @@
 #include "components/Progress.cpp"
 #include "components/Waveform.cpp"
 #include "components/Device.cpp"
+#include "components/Keyboard.cpp"
+#include "components/Scope.cpp"

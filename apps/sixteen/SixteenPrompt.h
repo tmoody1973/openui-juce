@@ -25,8 +25,9 @@ juce::String sixteenGrooveProgram();
     Progress of $pads_seconds_left out of 26). A program adds its own `root`. The preamble is built from the same text. */
 juce::String sixteenLofiProgram();
 
-/** The request-5 example the preamble teaches, as statements: a `bass` Device (synth 2) holding a row of four Knobs bound to its own
-    parameters. A program adds `bass` to `root`'s Stack. The preamble is built from the same text. */
+/** The request-5 example the preamble teaches, as statements: a `bass` Device (synth 2) whose body is the 3-synth mockup's layout: Oscillator 1,
+    Oscillator 2 and Filter Cards in a row, an Envelope Card beside an Output Card holding a `Scope`, then a Keys title and a `Keyboard` for synth 2,
+    every Knob bound to its own parameter. A program adds `bass` to `root`'s Stack. The preamble is built from the same text. */
 juce::String sixteenSynthProgram();
 
 /** The request-4 example the preamble teaches, as statements: `$sortField`, `$sample`, `samples` (a Query of list_samples), the

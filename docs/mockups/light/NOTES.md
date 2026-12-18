@@ -195,7 +195,7 @@ prints its value as text, and Inter plus JetBrains Mono (licence files to be rea
 bundling). These four screens are now the reference for Sixteen's default light look; the charcoal
 mockups in `docs/mockups/` remain the dark-theme reference.
 
-## 5. Teaching sidebar (`5-learn`), added December 13, 2026: NOT YET APPROVED
+## 5. Teaching sidebar (`5-learn`), added December 13, 2026: approved December 18, 2026 (Tarik)
 
 Drawn for decision 015 (`docs/decisions/015-explain-this.md`). Same window, styles, knob and segment code
 as screens 1 to 4; the `<head>` is copied from `4-rack.html`. The `.png` was rendered the same way, headless

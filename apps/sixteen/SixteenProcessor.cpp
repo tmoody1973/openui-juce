@@ -243,7 +243,15 @@ sixteen::SampleHost SixteenProcessor::toolSampleHost()
 
                      if (auditionRequest.load() == request)
                      {
+                         if (auditionTestHook)
+                             auditionTestHook();
+
                          outcome.ok = engine.audition (name);
+                         // A stop that landed after the check above found an empty slot to unload: silence what just published.
+                         // On this thread, so a newer request's job has not started its own sound yet.
+                         if (auditionRequest.load() != request)
+                             engine.stopAudition();
+
                          outcome.reason = outcome.ok ? juce::String() : "it could not be read";
                          outcome.seconds = engine.auditionSeconds (name);
                      }

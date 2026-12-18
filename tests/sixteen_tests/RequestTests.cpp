@@ -375,6 +375,46 @@ private:
             expect (again.ok && ! again.data.hasProperty ("stopped"), "it plays, not stops");
         }
 
+        beginTest ("a stop that lands between the staleness check and the decode leaves nothing auditioning");
+        {
+            SixteenProcessor p;
+            p.prepareToPlay (48000.0, 512);
+            auto host = p.toolSampleHost();
+            // The seam: SixteenProcessor::auditionTestHook runs on the loader thread between the job's check and Engine::audition.
+            p.auditionTestHook = [&host] { host.stopAudition(); };
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, host);
+
+            expect (callToolLater (t, "audition_sample", R"({"name": "loop_swung_90"})").ok, "the job ran and answered");
+            blocks (p, 6);
+            expect (! p.getEngine().isAuditioning(), "the sound the stop raced with is silenced");
+        }
+
+        beginTest ("a stale audition job skips its decode and answers stopped");
+        {
+            juce::WaitableEvent entered, release;
+            std::atomic<bool> first { true };
+            SixteenProcessor p;
+            p.prepareToPlay (48000.0, 512);
+            p.auditionTestHook = [&] { if (first.exchange (false)) { entered.signal(); release.wait (5000); } };
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, p.toolSampleHost());
+
+            std::atomic<int> answered { 0 };
+            std::vector<lang::ToolResult> got (2);
+            t.call ("audition_sample", juce::JSON::parse (R"({"name": "loop_swung_90"})"), [&] (lang::ToolResult r) { got[0] = std::move (r); ++answered; });
+            expect (entered.wait (5000), "the first job reached the gap");
+            t.call ("audition_sample", juce::JSON::parse (R"({"name": "loop_perc_128"})"), [&] (lang::ToolResult r) { got[1] = std::move (r); ++answered; });
+            const auto stop = callTool (t, "audition_sample", R"({"name": null})");
+            expect (stop.ok && (bool) stop.data["stopped"], "the stop answers at once");
+            release.signal();
+            formtest::fmWaitFor ([&] { return answered.load() == 2; }, 5000);
+
+            for (const auto& r : got)
+                expect (r.ok && (bool) r.data["stopped"], "a superseded audition answers { stopped: true }");
+
+            blocks (p, 6);
+            expect (! p.getEngine().isAuditioning(), "neither sounded");
+        }
+
         beginTest ("audition_sample: an unknown name is a tool-error");
         {
             SixteenProcessor p;

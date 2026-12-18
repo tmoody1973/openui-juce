@@ -52,6 +52,10 @@ public:
         exchange (the sample store's own rule) and answers on the message thread; `secondsLeft` is the store's. */
     sixteen::SampleHost toolSampleHost();
 
+    /** Test seam: runs on the loader thread after an audition job's staleness check and before its decode, so a test can land
+        a stop in exactly that gap. Set before any audition; null in the product. */
+    std::function<void()> auditionTestHook;
+
     /** Seconds of sample loaded now (0.1 s resolution is the editor's: this is exact), for `$pads_seconds_used`. Any thread. */
     double sampleSecondsUsed()  { return engine.samples().secondsUsed(); }
 

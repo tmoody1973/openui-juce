@@ -161,6 +161,7 @@ target_sources(openui_audio_tests PRIVATE
     openui_audio_tests/BridgeTests.cpp
     openui_audio_tests/PadTests.cpp
     openui_audio_tests/KnobTests.cpp
+    openui_audio_tests/RowLayoutTests.cpp
     openui_audio_tests/ProgressTests.cpp
     openui_audio_tests/WaveformTests.cpp)
 target_include_directories(openui_audio_tests PRIVATE render_tests)

@@ -8,7 +8,9 @@ namespace openui::audio
     {
         // docs/mockups/light/2-pads.html knobSVG(): a 48 px dial, a hairline track and a graphite value arc 270 degrees round
         // starting at 7:30, a graphite cap and a light pointer line; the name and the value sit under it.
-        constexpr int dialPx = 48, knobWidthPx = 64, nameGapPx = 6, nameHeightPx = 12, valueHeightPx = 14;
+        // `size` "small" (the sixteen filter knobs, two rows of eight): a 40 px dial in a 44 px column. The caption and readout keep
+        // their type roles (already the smallest the theme has); the dial's cap, pointer and track scale with its size.
+        constexpr int dialPx = 48, knobWidthPx = 64, smallDialPx = 40, smallKnobWidthPx = 44, nameGapPx = 6, nameHeightPx = 12, valueHeightPx = 14;
         constexpr float svgStartDeg = 135.0f, sweepDeg = 270.0f;
 
         /** juce::Slider (rotary) that paints the Sixteen dial, and says when a key step or wheel turn is running (JUCE
@@ -43,7 +45,8 @@ namespace openui::audio
             {
                 const auto& t = theme::themeOf (*this);
                 const auto size = (float) juce::jmin (getWidth(), getHeight());
-                const auto c = size * 0.5f, r = c - 3.0f;
+                const auto k = size / (float) dialPx;   // 1 for the full dial
+                const auto c = size * 0.5f, r = c - 3.0f * k;
                 const auto v = (float) valueToProportionOfLength (getValue());
                 const auto toJuce = [] (float svgDeg) { return juce::degreesToRadians (svgDeg + 90.0f); };
                 const auto endDeg = svgStartDeg + sweepDeg * v;
@@ -62,7 +65,7 @@ namespace openui::audio
                     arc (endDeg, 2.5f, t.key);
 
                 g.setColour (t.key);
-                g.fillEllipse (c - (r - 6.0f), c - (r - 6.0f), 2.0f * (r - 6.0f), 2.0f * (r - 6.0f));
+                g.fillEllipse (c - (r - 6.0f * k), c - (r - 6.0f * k), 2.0f * (r - 6.0f * k), 2.0f * (r - 6.0f * k));
 
                 const auto at = [&] (float radius)
                 {
@@ -71,7 +74,7 @@ namespace openui::audio
                 };
 
                 g.setColour (t.keyInk);
-                g.drawLine ({ at (r - 15.0f), at (r - 9.0f) }, 2.0f);
+                g.drawLine ({ at (r - 15.0f * k), at (r - 9.0f * k) }, 2.0f);
 
                 if (hasKeyboardFocus (false) || getProperties().contains ("focusRingForTest"))   // a graphite ring outside the track, not JUCE's or the browser's blue; a headless test has no focus to give
                 {
@@ -190,6 +193,13 @@ namespace openui::audio
                 statementOpen = ctx.statementOpen;
                 label = p.props["label"].toString();
 
+                if (const auto nextSmall = p.props["size"].toString() == "small"; nextSmall != compact)
+                {
+                    compact = nextSmall;
+                    resized();
+                    invalidatePreferredSize();
+                }
+
                 const auto it = p.bindings.find ("value");
                 const auto var = it != p.bindings.end() ? it->second : juce::String();
 
@@ -211,21 +221,22 @@ namespace openui::audio
                 repaint();
             }
 
-            int getPreferredWidth (int) override   { return juce::jmax (knobWidthPx, readoutPx + 2, namePx + 2); }
-            int getPreferredHeight (int) override  { return dialPx + nameGapPx + nameHeightPx + valueHeightPx; }
+            int getPreferredWidth (int) override   { return juce::jmax (compact ? smallKnobWidthPx : knobWidthPx, readoutPx + 2, namePx + 2); }
+            bool keepsWidthInRow() const override  { return true; }   // a 48 px dial is a fixed design size
+            int getPreferredHeight (int) override  { return dialSize() + nameGapPx + nameHeightPx + valueHeightPx; }
 
             void resized() override
             {
-                dial.setBounds ((getWidth() - dialPx) / 2, 0, dialPx, dialPx);
+                dial.setBounds ((getWidth() - dialSize()) / 2, 0, dialSize(), dialSize());
             }
 
             void paint (juce::Graphics& g) override
             {
                 const auto& t = theme::themeOf (*this);
-                auto area = getLocalBounds().withTrimmedTop (dialPx + nameGapPx);
+                auto area = getLocalBounds().withTrimmedTop (dialSize() + nameGapPx);
 
                 g.setColour (t.ink);
-                g.setFont (roleFont (t.type.tiny));
+                g.setFont (captionFont (t));
                 g.drawText (label.toUpperCase(), area.removeFromTop (nameHeightPx), juce::Justification::centred, false);
 
                 g.setColour (t.muted);
@@ -380,18 +391,21 @@ namespace openui::audio
             std::unique_ptr<render::BindingConnection> connection;
             double shownSkew = 1.0;
             int readoutPx = 0, namePx = 0;
-            bool dragging = false, statementOpen = false;
+            bool dragging = false, statementOpen = false, compact = false;
+
+            int dialSize() const  { return compact ? smallDialPx : dialPx; }
         };
     }
 
     void registerKnob (render::ComponentRegistry& registry)
     {
-        const auto schema = juce::JSON::parse (R"({"type":"object","properties":{"value":{"type":"number"},"label":{"type":"string"},"min":{"type":"number"},"max":{"type":"number"}},"required":["value"],"additionalProperties":false})");
+        const auto schema = juce::JSON::parse (R"({"type":"object","properties":{"value":{"type":"number"},"label":{"type":"string"},"min":{"type":"number"},"max":{"type":"number"},"size":{"type":"string","enum":["small"]}},"required":["value"],"additionalProperties":false})");
 
         registry.add ({ "Knob", schema,
                         "A rotary knob with its label under it and its value under that. value is a $variable. When the variable "
                         "is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and "
-                        "ignores min and max; otherwise it runs from min to max (0 to 1 by default).",
+                        "ignores min and max; otherwise it runs from min to max (0 to 1 by default). size \"small\" is a compact 40 px dial for a "
+                        "dense grid of knobs; it is the fifth argument, so a bound knob writes 0, 1 before it.",
                         {},
                         [] { return std::make_unique<KnobComponent>(); },
                         { "value" } });

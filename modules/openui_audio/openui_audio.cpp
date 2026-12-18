@@ -4,5 +4,6 @@
 
 #include "components/Pads.cpp"
 #include "components/Knob.cpp"
+#include "components/CardTitle.cpp"
 #include "components/Progress.cpp"
 #include "components/Waveform.cpp"

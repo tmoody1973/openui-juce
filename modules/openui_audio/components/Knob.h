@@ -4,7 +4,7 @@
 
 namespace openui::audio
 {
-    /** `Knob(value, label?, min?, max?)`: a rotary control with its name printed under it and its value under that
+    /** `Knob(value, label?, min?, max?, size?)`: a rotary control with its name printed under it and its value under that
         (docs/mockups/light/NOTES.md, screen 2), registered through the same API a third party would use (R11).
 
         `value` is a `$variable`. When the host owns that name (a parameter, through the Panel's ValueBindings) the knob takes

@@ -145,6 +145,27 @@ struct KnobTests : juce::UnitTest
             }
         }
 
+        beginTest ("a small Knob bound to a pad cutoff has a 40 px dial and still shows \"20 kHz\" in full");
+        {
+            KnobRig r;
+            r.load ("root = Knob($pad1_cutoff, \"Pad 1\", 0, 1, \"small\")\n");
+            auto* dial = r.dial ("root");
+            auto* knob = r.panel.reconciler().find ("root");
+            expect (dial != nullptr && knob != nullptr, "the knob exists");
+
+            if (dial != nullptr && knob != nullptr)
+            {
+                expectEquals (dial->getWidth(), 40);
+                expectEquals (dial->getHeight(), 40);
+                const auto text = dial->getTextFromValue (dial->getValue());
+                expectEquals (text, juce::String ("20 kHz"));
+                expect (! text.contains ("..."), "no ellipsis");
+                expect (knob->getPreferredWidth (0) >= (int) std::ceil (readoutWidth (*knob, text)), "room for the readout");
+                expect (knob->getPreferredWidth (0) < 64, "narrower than the full knob");
+                expect (knob->getWidth() == knob->getPreferredWidth (0) || knob->getWidth() > 0, "laid out");
+            }
+        }
+
         beginTest ("a cutoff just under 1 kHz reads in kHz, not as 1000 Hz");
         {
             KnobRig r;

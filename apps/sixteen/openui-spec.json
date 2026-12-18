@@ -340,12 +340,16 @@
       "description": "A four-by-four grid of Pads, placed by each Pad's number: 13 to 16 on the top row, 1 to 4 on the bottom."
     },
     "Knob": {
-      "signature": "Knob(value: $binding<number>, label?: string, min?: number, max?: number)",
-      "description": "A rotary knob with its label under it and its value under that. value is a $variable. When the variable is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and ignores min and max; otherwise it runs from min to max (0 to 1 by default)."
+      "signature": "Knob(value: $binding<number>, label?: string, min?: number, max?: number, size?: \"small\")",
+      "description": "A rotary knob with its label under it and its value under that. value is a $variable. When the variable is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and ignores min and max; otherwise it runs from min to max (0 to 1 by default). size \"small\" is a compact 40 px dial for a dense grid of knobs; it is the fifth argument, so a bound knob writes 0, 1 before it."
     },
     "Progress": {
       "signature": "Progress(value: number, max: number, label?: string)",
       "description": "A horizontal bar showing value out of max, with an optional label above it and \"value of max\" beside the label. value is any number: a $variable (a read-only counter such as $pads_seconds_left) or a computed one. It only shows; nothing a person does changes it."
+    },
+    "CardTitle": {
+      "signature": "CardTitle(text: string)",
+      "description": "The small tracked-capitals title at the top of a Card (\"Groove\" prints as GROOVE). Use it in place of InlineHeader as the first child of a Card."
     },
     "Waveform": {
       "signature": "Waveform(name: string)",
@@ -815,6 +819,9 @@
       "Progress": {
         "$ref": "#/$defs/Progress"
       },
+      "CardTitle": {
+        "$ref": "#/$defs/CardTitle"
+      },
       "Waveform": {
         "$ref": "#/$defs/Waveform"
       }
@@ -906,6 +913,7 @@
       "PadGrid",
       "Knob",
       "Progress",
+      "CardTitle",
       "Waveform"
     ],
     "additionalProperties": false,
@@ -4393,6 +4401,12 @@
           },
           "max": {
             "type": "number"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "small"
+            ]
           }
         },
         "required": [
@@ -4416,6 +4430,18 @@
         "required": [
           "value",
           "max"
+        ],
+        "additionalProperties": false
+      },
+      "CardTitle": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "additionalProperties": false
       },

@@ -145,6 +145,7 @@ const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::ren
     openui::audio::registerPadComponents (r, s);
     openui::audio::registerKnob (r);
     openui::audio::registerProgress (r);
+    openui::audio::registerCardTitle (r);
     openui::audio::registerWaveform (r, w);
     return r;
 }

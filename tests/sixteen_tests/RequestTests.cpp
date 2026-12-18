@@ -279,6 +279,7 @@ namespace
             audio::registerPadComponents (r, services);
             audio::registerKnob (r);
             audio::registerProgress (r);
+            audio::registerCardTitle (r);
             audio::registerWaveform (r, waveforms);
             return r;
         }
@@ -304,6 +305,7 @@ public:
         live();
         followUps();
         groove();
+        grooveLayout();
         savedState();
     }
 
@@ -1084,6 +1086,73 @@ private:
         }
     }
 
+    /** Task 6L: the groove example over request 1's pads at the editor's default panel size (960 x 640 less the 48 px status
+        strip, the 64 px request bar and 24 / 20 px of padding: 912 x 488). */
+    void grooveLayout()
+    {
+        beginTest ("the groove example lays out as the mockup: the grid keeps its width, GROOVE is a column, FILTERS two rows of eight");
+        {
+            juce::String pads = "grid = PadGrid([p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16])\n";
+
+            for (int n = 1; n <= 16; ++n)
+                pads << "p" << n << " = Pad(" << n << ")\n";
+
+            Rig r;
+            r.panel.setSize (912, 488);
+            r.panel.push (pads + sixteenGrooveProgram());
+            r.panel.end();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            r.panel.flushForTesting();
+
+            const auto find = [&] (const juce::String& name) { return r.panel.reconciler().find (name); };
+            auto* grid = find ("grid");
+            auto* card = find ("grooveCard");
+            auto* side = find ("side");
+            auto* swing = dynamic_cast<render::RenderedComponent*> (find ("swing"));
+            auto* play = dynamic_cast<render::RenderedComponent*> (find ("play"));
+            auto* groove = dynamic_cast<render::RenderedComponent*> (find ("groove"));
+            expect (grid != nullptr && card != nullptr && side != nullptr && swing != nullptr && play != nullptr && groove != nullptr, "everything exists");
+
+            if (grid == nullptr || card == nullptr || side == nullptr || swing == nullptr || play == nullptr || groove == nullptr)
+                return;
+
+            expectEquals (grid->getWidth(), 452, "the pads keep their width");
+            expect (card->getScreenX() >= grid->getScreenBounds().getRight(), "GROOVE is to the right of the grid");
+
+            for (auto* c : { swing, play, groove })
+                expectEquals (c->getWidth(), c->getPreferredWidth (card->getWidth()), "natural width");
+
+            expect (swing->getScreenY() < play->getScreenY() && play->getScreenY() < groove->getScreenY(), "Swing, Play, Basic groove top to bottom");
+            expect (swing->getBottom() <= play->getY() + 0 || swing->getScreenBounds().getBottom() <= play->getScreenY(), "no overlap");
+
+            const auto f = [&] (int pad) { return find ("f" + juce::String (pad)); };
+            auto* firstTop = f (9);
+            auto* firstBottom = f (1);
+            expect (firstTop != nullptr && firstBottom != nullptr, "knobs 9 and 1 exist");
+
+            if (firstTop != nullptr && firstBottom != nullptr)
+            {
+                expect (firstTop->getScreenY() < firstBottom->getScreenY(), "pad 9 starts the top row, pad 1 the bottom");
+                expectEquals (firstTop->getScreenX(), firstBottom->getScreenX());
+
+                for (int pad = 1; pad <= 8; ++pad)
+                    expect (f (pad) != nullptr && f (pad + 8) != nullptr && f (pad)->getScreenY() == firstBottom->getScreenY()
+                                && f (pad + 8)->getScreenY() == firstTop->getScreenY() && f (pad)->getScreenX() == f (pad + 8)->getScreenX(),
+                            "knob " + juce::String (pad) + " sits under knob " + juce::String (pad + 8));
+
+                expectEquals (firstTop->getHeight(), firstBottom->getHeight());
+            }
+
+            const auto panelTop = r.panel.getScreenY();
+            expect (side->getScreenBounds().getBottom() - panelTop <= 488, "the side column fits the default panel height");
+            expect (side->getScreenBounds().getRight() - r.panel.getScreenX() <= 912, "and its width");
+            logMessage ("side column " + side->getBounds().toString() + ", FILTERS card " + find ("filterCard")->getBounds().toString()
+                        + ", knob 1 " + (f (1) != nullptr ? juce::String (f (1)->getWidth()) : juce::String ("?")) + " wide, rows "
+                        + (f (9) != nullptr ? juce::String (f (9)->getBounds().toString()) : juce::String ("?")));
+        }
+    }
+
     void groove()
     {
         beginTest ("the preamble's groove example runs set_pattern for pads 1, 3 and 7");
@@ -1123,11 +1192,12 @@ private:
                 for (int pad = 1; pad <= 16; ++pad)
                     expect (at (pad) != nullptr, "cutoff knob " + juce::String (pad));
 
-                if (at (1) != nullptr && at (4) != nullptr && at (13) != nullptr && at (16) != nullptr)
+                // Two rows of eight in the pad grid's convention: pads 9 to 16 on top, 1 to 8 below, pad 1 at bottom left.
+                if (at (1) != nullptr && at (8) != nullptr && at (9) != nullptr && at (16) != nullptr)
                 {
-                    expect (at (1)->getScreenX() == at (13)->getScreenX(), "pad 1 under pad 13");
-                    expect (at (1)->getScreenY() > at (13)->getScreenY(), "pad 1 is on the bottom row");
-                    expect (at (4)->getScreenX() == at (16)->getScreenX() && at (4)->getScreenX() > at (1)->getScreenX(), "pad 4 is bottom right");
+                    expect (at (1)->getScreenX() == at (9)->getScreenX(), "pad 1 under pad 9");
+                    expect (at (1)->getScreenY() > at (9)->getScreenY(), "pad 1 is on the bottom row");
+                    expect (at (8)->getScreenX() == at (16)->getScreenX() && at (8)->getScreenX() > at (1)->getScreenX(), "pad 8 is bottom right");
                     expect (at (2)->getScreenX() > at (1)->getScreenX() && at (2)->getScreenY() == at (1)->getScreenY(), "pad 2 is right of pad 1");
                 }
             }

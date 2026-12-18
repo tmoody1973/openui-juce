@@ -260,6 +260,7 @@ namespace openui::audio
             }
 
             int getPreferredWidth (int maxWidth) override  { return std::min (maxWidth, gridWidthPx); }
+            bool keepsWidthInRow() const override  { return true; }   // the mockup's grid is `flex: none`
 
             // A parent may stretch the grid to its full width (the Panel's root, a stretching Stack); the pads still
             // take only the 452 px at the top-left, as the mockup's `flex: none` grid does.

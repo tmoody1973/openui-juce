@@ -28,5 +28,6 @@
 #include "bridge/ParameterBridge.h"
 #include "components/Pads.h"
 #include "components/Knob.h"
+#include "components/CardTitle.h"
 #include "components/Progress.h"
 #include "components/Waveform.h"

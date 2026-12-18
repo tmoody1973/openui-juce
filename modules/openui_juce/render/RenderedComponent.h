@@ -105,6 +105,12 @@ namespace openui::render
             narrower. The default is the current getWidth(). */
         virtual int getPreferredWidth (int /*maxWidth*/)  { return getWidth(); }
 
+        /** True for a component with a fixed design size (CSS `flex: none`): in a row `Stack` it is never shrunk below
+            getPreferredWidth() to make room, so the fill-width items beside it (a Card, a SwitchGroup) absorb the
+            shortfall. The default is false, so every standard component shrinks as the reference's flex items do. If the
+            fixed items alone are wider than the row they overflow it (as CSS does) and the others shrink to nothing. */
+        virtual bool keepsWidthInRow() const  { return false; }
+
         /** Set only by the Panel, on the current root: "the tree's preferred size changed". The Panel
             re-measures and re-sizes the root at once (or, mid-pass, leaves it to the post-pass layout). */
         std::function<void()> onPreferredSizeChanged;

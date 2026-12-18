@@ -195,6 +195,7 @@ namespace openui::render
             std::vector<juce::Component*> kids;
             std::vector<size_t> at;
             std::vector<float> measured;
+            std::vector<bool> fixedWidth;
 
             for (size_t i = 0; i < allKids.size(); ++i)
             {
@@ -205,6 +206,9 @@ namespace openui::render
                     kids.push_back (allKids[i]);
                     at.push_back (i);
                     measured.push_back ((float) natural);
+
+                    const auto* r = dynamic_cast<const RenderedComponent*> (allKids[i]);
+                    fixedWidth.push_back (r != nullptr && r->keepsWidthInRow());
                 }
             }
 
@@ -218,10 +222,11 @@ namespace openui::render
             box.alignItems = juce::FlexBox::AlignItems::flexStart;
             box.justifyContent = layoutFlexJustify (s.justify);
 
-            for (const auto natural : measured)
+            for (size_t i = 0; i < measured.size(); ++i)
             {
                 juce::FlexItem item;
-                item.width = natural;
+                item.width = measured[i];
+                item.flexShrink = fixedWidth[i] ? 0.0f : 1.0f;   // flex: none for a fixed-size control
                 item.height = 1.0f;   // lines are told apart by their row number; real heights come later
                 item.margin.right = (float) s.gap;
                 box.items.add (item);

@@ -153,6 +153,29 @@ namespace
 
         int pads()  { panel.flushForTesting(); return countPads (panel); }
         juce::String program()  { return panel.runtime().programText(); }
+        /** Moves a host parameter the way a DAW or a knob would (setValueNotifyingHost); returns the value it now holds (real units). */
+        float setHost (const juce::String& id, float value)
+        {
+            for (auto* p : processor.getParameters())
+                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p); ranged != nullptr && ranged->getParameterID() == id)
+                {
+                    ranged->setValueNotifyingHost (ranged->convertTo0to1 (value));
+                    formtest::fmWaitFor ([&] { return std::abs ((double) panel.runtime().store().get ("$" + id) - ranged->convertFrom0to1 (ranged->getValue())) < 1.0e-3; }, 3000);
+                    return ranged->convertFrom0to1 (ranged->getValue());
+                }
+
+            return std::nanf ("");
+        }
+
+        float hostValue (const juce::String& id) const
+        {
+            for (auto* p : processor.getParameters())
+                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p); ranged != nullptr && ranged->getParameterID() == id)
+                    return ranged->convertFrom0to1 (ranged->getValue());
+
+            return std::nanf ("");
+        }
+
         juce::Array<juce::File> saved() const  { return folder.findChildFiles (juce::File::findFiles, false, "*.openui.txt"); }
 
         // Destroyed in reverse: the controller first, then the Panel, then what it reads.
@@ -163,6 +186,7 @@ namespace
         render::ComponentRegistry registry = makeRegistry();
         sixteen::SixteenTools tools { [] (int, int) { return true; }, kitManifest() };
         render::Panel panel { registry, {}, tools };
+        audio::ParameterBridge bridge { processor, panel };   // after the panel: destroyed before it
         std::vector<Status> statuses;
         std::unique_ptr<RequestController> controller;
 
@@ -520,8 +544,10 @@ private:
             Rig r;
             r.panel.push (twoPads);
             r.panel.end();
-            r.panel.setState ("$pad1_level", -6.0);
             r.panel.flushForTesting();
+            // ponytail: Knob arrives in Task 3, so the swing statement is a TextContent; the -6 dB goes in through the host side.
+            const auto level = r.setHost ("pad1_level", -6.0f);
+            expect (std::abs (level + 6.0f) < 0.5f, "pad1_level holds about -6 dB: " + juce::String (level));
             auto* before = firstPad (r.panel);
             expect (before != nullptr, "a pad is shown");
             r.controller->setTransportConfig (configFor (server));
@@ -531,7 +557,8 @@ private:
             expect (r.statuses.back().kind == Kind::done, "Done: " + r.statuses.back().message);
             expect (firstPad (r.panel) == before, "p1 is the same component");
             expectEquals (r.pads(), 2);
-            expectEquals ((double) r.panel.runtime().store().get ("$pad1_level"), -6.0, "the value survived");
+            expect (std::abs ((double) r.panel.runtime().store().get ("$pad1_level") - level) < 1.0e-3, "$pad1_level survived the merge");
+            expect (std::abs (r.hostValue ("pad1_level") - level) < 1.0e-3, "the parameter survived the merge");
             const auto saved = transport::parseStoredMessage (r.processor.panelSource()).content;
             expect (saved.contains ("p1 = Pad(1)") && saved.contains ("swing = TextContent"), "the saved source is the merged program: " + saved);
             expectEquals (saved, r.program());
@@ -551,6 +578,7 @@ private:
             r.panel.push (twoPads);
             r.panel.end();
             r.panel.flushForTesting();
+            const auto level = r.setHost ("pad1_level", -6.0f);
             r.controller->setMode (RequestController::Mode::live);
             r.controller->setTransportConfig (configFor (slow));
             r.controller->build ("one");
@@ -565,6 +593,39 @@ private:
             expect (! r.program().contains ("partial") && ! r.program().contains ("late"), "the half patch is gone: " + r.program());
             expect (r.program().contains ("swing = TextContent") && r.program().contains ("p1 = Pad(1)"), "the second patch merged: " + r.program());
             expectEquals (r.pads(), 2);
+            expect (std::abs ((double) r.panel.runtime().store().get ("$pad1_level") - level) < 1.0e-3, "$pad1_level survived the abandon and the merge");
+            expect (std::abs (r.hostValue ("pad1_level") - level) < 1.0e-3, "the parameter did too");
+        }
+
+        beginTest ("cancel and a stream error during a patch return to the last complete program");
+        {
+            const juce::String half ("partial = TextContent(\"partial\")\nroot = Stack([p1, p2, partial])\n");
+            LoopbackServer slow ({ { 0, delta (half) }, { 3000, delta ("x = Text(\"late\")\n") }, { 0, stop() } });
+            LoopbackServer failing ({ { 0, delta (half) }, { 100, sse ("error", "{\"type\":\"error\",\"error\":{\"message\":\"busy\"}}") } });
+            Rig r;
+            r.panel.push (twoPads);
+            r.panel.end();
+            r.panel.flushForTesting();
+            const auto level = r.setHost ("pad1_level", -6.0f);
+            r.controller->setMode (RequestController::Mode::live);
+
+            r.controller->setTransportConfig (configFor (slow));
+            r.controller->build ("one");
+            expect (formtest::fmWaitFor ([&] { return r.program().contains ("partial"); }), "the patch started");
+            r.controller->cancel();
+            formtest::fmPump (100);
+            r.panel.flushForTesting();
+            expectEquals (r.program(), twoPads, "cancel: the last complete program");
+            expect (r.statuses.back().kind == Kind::idle, "cancel: Idle");
+            expect (std::abs ((double) r.panel.runtime().store().get ("$pad1_level") - level) < 1.0e-3, "cancel: $pad1_level kept");
+
+            r.controller->setTransportConfig (configFor (failing));
+            r.controller->build ("two");
+            expect (r.waitForEnd(), "the failing reply ended");
+            expect (r.statuses.back().kind == Kind::error, "error: reported: " + r.statuses.back().message);
+            expectEquals (r.program(), twoPads, "error: the last complete program");
+            expect (std::abs ((double) r.panel.runtime().store().get ("$pad1_level") - level) < 1.0e-3, "error: $pad1_level kept");
+            expectEquals (r.pads(), 2);
         }
 
         beginTest ("replay of a follow-up recording merges");
@@ -572,15 +633,15 @@ private:
             Rig r ([] (const juce::String& request) { return sixteen::findRecordingIn ({ followUpFixture() }, request); });
             r.panel.push (twoPads);
             r.panel.end();
-            r.panel.setState ("$pad1_level", -6.0);
             r.panel.flushForTesting();
+            const auto level = r.setHost ("pad1_level", -6.0f);
             auto* before = firstPad (r.panel);
             r.controller->setMode (RequestController::Mode::replay);
             r.controller->build ("Add a swing label");
             expect (r.waitForEnd(), "the replay ended");
             expect (r.statuses.back().kind == Kind::done, "Done: " + r.statuses.back().message);
             expect (firstPad (r.panel) == before, "p1 is the same component");
-            expectEquals ((double) r.panel.runtime().store().get ("$pad1_level"), -6.0, "the value survived");
+            expect (std::abs ((double) r.panel.runtime().store().get ("$pad1_level") - level) < 1.0e-3, "the value survived");
             expect (r.program().contains ("p2 = Pad(2)") && r.program().contains ("swing = TextContent"), "merged: " + r.program());
             expectEquals (transport::parseStoredMessage (r.processor.panelSource()).content, r.program(), "the saved source is the merged program");
             expect (r.saved().isEmpty(), "a replay writes no recording");

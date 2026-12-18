@@ -108,10 +108,18 @@ namespace sixteen
     {
         const auto stored = openui::transport::parseStoredMessage (storedMessage);
 
-        if (stored.content.trim().isEmpty())
-            return;
-
         stopRunning();
+
+        if (stored.content.trim().isEmpty())
+        {
+            // Nothing saved: the screen must match what the next save will write, so the panel goes back to empty.
+            panel.push ("\n");
+            panel.end();
+            processor.setPanelSource ({});
+            report (Status::Kind::cleared, "Idle");
+            return;
+        }
+
         panel.push (stored.content);
         panel.end();
         processor.setPanelSource (storedMessage);

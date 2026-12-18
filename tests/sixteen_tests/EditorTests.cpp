@@ -126,7 +126,9 @@ public:
         enterBuilds();
         suggestionBuilds();
         suggestionsListTheBundledRequests();
+        longSuggestionsWrapToTwoLines();
         hostRestoreRedraws();
+        hostRestoreOfNothingClears();
         escapeCancels();
         reopenRestores();
         typingNeverPlaysAPad();
@@ -285,6 +287,27 @@ private:
                 "the ninth key opens the fifth row, inside the panel: " + last->getBounds().toString());
     }
 
+    void longSuggestionsWrapToTwoLines()
+    {
+        beginTest ("long suggestion keys wrap to two lines inside the key");
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        auto& empty = editor.emptyPanel();
+        const juce::String longest[] = { "A bass synth, two detuned oscillators, slow attack", "Show me every sample with its tempo and key",
+                                         "Give me sixteen pads with a drum kit" };
+        empty.setSuggestions ({ longest[0], longest[1], longest[2] });
+
+        for (int i = 0; i < 3; ++i)
+        {
+            auto* key = empty.suggestionKeys()[i];
+            expect (key->textFitsWhole(), "fits in two lines: " + longest[i]);
+            expect (key->getWidth() == 288 && key->getHeight() == 48, "still 288 x 48");
+        }
+
+        expect (juce::GlyphArrangement::getStringWidth (sixteen::ui::font (14.0f, 500), longest[0]) > 260.0f, "the first really needs a second line");
+    }
+
     void hostRestoreRedraws()
     {
         beginTest ("host restore while the editor is open redraws the panel");
@@ -303,6 +326,32 @@ private:
         expect (formtest::fmWaitFor ([&] { return pads (editor) == 16; }), "the saved panel is shown: " + juce::String (pads (editor)));
         expectEquals (editor.statusStrip().statusText(), juce::String ("Restored"));
         expect (! editor.emptyPanel().isVisible(), "no empty state over it");
+    }
+
+    void hostRestoreOfNothingClears()
+    {
+        beginTest ("host restore of a state with no panel clears the panel");
+        SixteenProcessor processor;
+        processor.setPanelSource (fixture());
+        Posts posts;
+        SixteenEditor editor (processor, testSeams (posts));
+        formtest::fmPump();
+        expectEquals (pads (editor), 16);
+        expect (! editor.emptyPanel().isVisible(), "a panel is shown");
+
+        SixteenProcessor blank;
+        juce::MemoryBlock state;
+        blank.getStateInformation (state);
+        processor.setStateInformation (state.getData(), (int) state.getSize());
+
+        expect (formtest::fmWaitFor ([&] { return pads (editor) == 0; }), "the panel is gone: " + juce::String (pads (editor)));
+        expect (editor.emptyPanel().isVisible(), "the empty state is back");
+        expect (processor.panelSource().isEmpty(), "nothing saved");
+        expect (! editor.statusStrip().isStreaming(), "not streaming");
+
+        SixteenProcessor fresh;   // opening with nothing saved still shows the empty panel
+        SixteenEditor again (fresh, testSeams (posts));
+        expect (again.emptyPanel().isVisible() && pads (again) == 0, "empty at first");
     }
 
     void escapeCancels()

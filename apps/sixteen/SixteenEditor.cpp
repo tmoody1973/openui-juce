@@ -162,7 +162,8 @@ void SixteenEditor::chooseLive()
 void SixteenEditor::statusChanged (const sixteen::RequestController::Status& status)
 {
     strip.setStatus (status.kind == Kind::streaming, status.message);
-    hasProgram = hasProgram || status.kind == Kind::streaming || status.kind == Kind::done || status.kind == Kind::restored;
+    hasProgram = (hasProgram || status.kind == Kind::streaming || status.kind == Kind::done || status.kind == Kind::restored)
+                 && status.kind != Kind::cleared;
 
     // A request that fails before its first text leaves nothing to show: bring the empty state back (R/I3). The error is
     // reported from a posted callback, never inside a reconcile pass, so reading the program text here is safe.
@@ -176,7 +177,7 @@ void SixteenEditor::statusChanged (const sixteen::RequestController::Status& sta
 void SixteenEditor::timerCallback()
 {
     // The host restored a saved state while this window is open (a project or preset load): show its panel.
-    // ponytail: a saved state with no panel leaves the one shown; restore() ignores an empty source.
+    // A saved state with no panel clears the one shown.
     if (const auto restores = owner.hostRestoreCount(); restores != seenHostRestores)
     {
         seenHostRestores = restores;

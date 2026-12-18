@@ -19,7 +19,7 @@ namespace sixteen
 
         struct Status
         {
-            enum class Kind { idle, streaming, done, error, restored } kind = Kind::idle;
+            enum class Kind { idle, streaming, done, error, restored, cleared } kind = Kind::idle;
             int padsShown = 0;
             juce::String message;   // "Idle", "Streaming", "Streaming, <n> of 16 pads", "Done", "Restored", or the error
         };
@@ -53,7 +53,8 @@ namespace sixteen
             panel returns to the last complete program. Does nothing when nothing runs. */
         void cancel();
 
-        /** Shows a saved panel (a stored message, as SixteenProcessor::panelSource keeps it) and reports Restored. */
+        /** Shows a saved panel (a stored message, as SixteenProcessor::panelSource keeps it) and reports Restored. A saved
+            state with no panel clears the panel instead and reports Cleared (the window shows its empty state again). */
         void restore (const juce::String& storedMessage);
 
         /** From PadServices::onPadsShown, inside a reconcile pass: records the count and reports it while streaming. */

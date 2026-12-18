@@ -36,6 +36,12 @@ namespace sixteen::ui
             setWantsKeyboardFocus (false);   // the request field keeps the keyboard; pad keys never land on a key
         }
 
+        /** Lets the text wrap to at most `n` lines inside the key (1, the default, is one line with an ellipsis). */
+        void setMaxLines (int n)  { maxLines = n; repaint(); }
+
+        /** True when the text is laid out whole: no more than `maxLines` lines, none cut short. */
+        bool textFitsWhole() const  { return layoutText().getNumLines() <= maxLines; }
+
         void setIcon (const juce::String& lucideName)  { icon = openui::render::IconSet::find (lucideName); repaint(); }
 
         void paintButton (juce::Graphics& g, bool highlighted, bool down) override
@@ -55,7 +61,15 @@ namespace sixteen::ui
 
             g.setColour (ink);
             g.setFont (face);
-            g.drawText (getButtonText(), textArea(), juce::Justification::centredLeft, true);
+
+            if (maxLines > 1)
+            {
+                const auto layout = layoutText (ink);
+                const auto box = textArea();
+                layout.draw (g, box.withY (box.getCentreY() - layout.getHeight() / 2.0f).withHeight (layout.getHeight()));
+            }
+            else
+                g.drawText (getButtonText(), textArea(), juce::Justification::centredLeft, true);
 
             if (icon != nullptr)
             {
@@ -75,6 +89,17 @@ namespace sixteen::ui
         }
 
     private:
+        juce::TextLayout layoutText (juce::Colour colour = juce::Colours::black) const
+        {
+            juce::AttributedString text;
+            text.setJustification (juce::Justification::centredLeft);
+            text.setWordWrap (juce::AttributedString::byWord);
+            text.append (getButtonText(), face, colour);
+            juce::TextLayout layout;
+            layout.createLayout (text, textArea().getWidth());
+            return layout;
+        }
+
         float iconSize() const  { return icon != nullptr ? 16.0f : 0.0f; }
         float iconGap() const   { return icon != nullptr ? 8.0f : 0.0f; }
 
@@ -94,6 +119,7 @@ namespace sixteen::ui
         juce::Justification justification;
         int padding;
         Style style;
+        int maxLines = 1;
         std::unique_ptr<juce::Drawable> icon;
     };
 }

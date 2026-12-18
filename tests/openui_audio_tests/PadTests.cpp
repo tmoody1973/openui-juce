@@ -257,6 +257,29 @@ struct PadTests : juce::UnitTest
             expectEquals ((int) r.panel.runtime().actionErrors().size(), 1, "still once");
         }
 
+        beginTest ("the second PadGrid takes over when the first goes away");
+        {
+            PadRig r;
+            r.push ("root = Stack([g1, g2])\ng1 = PadGrid([a])\ng2 = PadGrid([q1, q2, q3])\na = Pad(1)\nq1 = Pad(1)\nq2 = Pad(2)\nq3 = Pad(3)\n");
+            r.finish();
+            expect (r.pad ("q1")->getParentComponent() == nullptr, "the second grid starts empty");
+            expectEquals (r.shownCounts.back(), 1);
+
+            r.push ("root = Stack([g2])\ng2 = PadGrid([q1, q2, q3])\nq1 = Pad(1)\nq2 = Pad(2)\nq3 = Pad(3)\n");   // the first grid is gone
+            r.finish();
+            fmPump();
+            r.panel.flushForTesting();
+            expect (r.pad ("q1")->getParentComponent() != nullptr && r.pad ("q3")->getParentComponent() != nullptr, "the second grid now shows its pads");
+            expectEquals (r.shownCounts.back(), 3, "and reports its count");
+            int ignored = 0;
+
+            for (const auto& d : r.panel.runtime().actionErrors())
+                if (d.message.contains ("second PadGrid"))
+                    ++ignored;
+
+            expect (ignored <= 1, "the old diagnostic is not repeated: " + problemText (r.panel.runtime().actionErrors()));
+        }
+
         beginTest ("click posts note and velocity");
         {
             PadRig r;

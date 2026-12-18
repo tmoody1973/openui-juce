@@ -24,6 +24,7 @@ namespace sixteen::ui
         for (const auto& request : requests)
         {
             auto* key = keys.add (new Key (request, font (14.0f, 500), juce::Justification::centredLeft, 14));
+            key->setMaxLines (2);   // a long request wraps to two lines inside the 288 x 48 key
             key->onClick = [this, request] { if (onSuggestion != nullptr) onSuggestion (request); };
             addAndMakeVisible (key);
         }

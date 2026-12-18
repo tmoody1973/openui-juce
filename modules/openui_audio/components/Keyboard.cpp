@@ -22,6 +22,7 @@ namespace openui::audio
 
     Keyboard::~Keyboard()
     {
+        releaseHeldKeys();   // a held key must not leave its synth voice sounding
         state.removeListener (this);
     }
 
@@ -32,7 +33,12 @@ namespace openui::audio
 
         const auto device = p.props["device"].toString();
         const auto slot = device.startsWith ("synth") ? device.substring (5).getIntValue() : 0;
-        channelNumber = slot >= 1 && slot <= 3 && device == "synth" + juce::String (slot) ? slot + 1 : 0;
+        const auto next = slot >= 1 && slot <= 3 && device == "synth" + juce::String (slot) ? slot + 1 : 0;
+
+        if (next != channelNumber)
+            releaseHeldKeys();   // on the channel they were pressed on, while the listener is still attached
+
+        channelNumber = next;
         keys.setEnabled (channelNumber != 0);
 
         if (channelNumber != 0)
@@ -66,6 +72,12 @@ namespace openui::audio
     }
 
     // Message thread: the keyboard's own mouse handling calls these inside noteOn and noteOff.
+    void Keyboard::releaseHeldKeys()
+    {
+        if (channelNumber != 0)
+            state.allNotesOff (channelNumber);   // the listener posts each note-off on the current channel
+    }
+
     void Keyboard::handleNoteOn (juce::MidiKeyboardState*, int, int note, float velocity)
     {
         if (channelNumber != 0 && services.post != nullptr)

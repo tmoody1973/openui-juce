@@ -46,6 +46,7 @@ namespace openui::audio
         void parentHierarchyChanged() override;
 
     private:
+        void releaseHeldKeys();
         void handleNoteOn (juce::MidiKeyboardState*, int midiChannel, int note, float velocity) override;
         void handleNoteOff (juce::MidiKeyboardState*, int midiChannel, int note, float velocity) override;
         void applyColours();

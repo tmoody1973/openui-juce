@@ -42,11 +42,19 @@ namespace
 
         std::vector<Call> calls;
         std::vector<std::pair<int, juce::String>> types;
+        struct Applied { juce::String kind; int slot; juce::var settings; };
+        std::vector<Applied> applied;
+        juce::StringArray refuse;   // keys the fake host does not take
         audio::DeviceServices services = [this]
         {
             audio::DeviceServices s;
             s.setActive = [this] (juce::String kind, int slot, bool on) { calls.push_back ({ kind, slot, on }); };
             s.setEffectType = [this] (int slot, juce::String type) { types.emplace_back (slot, type); return type != "Nonsense"; };
+            s.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings)
+            {
+                applied.push_back ({ kind, slot, settings });
+                return refuse;
+            };
             s.position = [] (juce::String kind, int slot) { return kind == "synth" ? 2 + slot : 1; };
             return s;
         }();
@@ -85,6 +93,47 @@ struct DeviceTests : juce::UnitTest
             expectEquals ((int) r.calls.size(), 1, "an edit that keeps the slot does not switch it again");
             expect (r.device ("bass") != nullptr && r.device ("bass")->isOn() && r.device ("bass")->displayName() == "Bass", "named in place");
             expectEquals (r.device ("bass")->shownPosition(), 4, "the header shows the host's position");
+        }
+
+        beginTest ("starting settings reach the host once, just before the slot switches on, and a refused key is one diagnostic");
+        {
+            DeviceRig r;
+            r.refuse = { "bogus" };
+            r.load ("root = Stack([bass])\nbass = Device(\"synth\", 2, [], null, \"Bass\", {attack: 800, bogus: 1})\n");
+            expectEquals ((int) r.applied.size(), 1, "asked once");
+
+            if (! r.applied.empty())
+            {
+                expect (r.applied[0].kind == "synth" && r.applied[0].slot == 2, "for synth 2");
+                expectEquals ((double) r.applied[0].settings["attack"], 800.0);
+                expect (r.applied[0].settings.hasProperty ("bogus"), "the host sees every key and judges them");
+            }
+
+            expectEquals ((int) r.calls.size(), 1, "and the slot went on");
+            expect (r.problems().contains ("bogus"), "the refused key is reported: " + r.problems());
+
+            r.panel.applyPatch ("bass = Device(\"synth\", 2, [], null, \"Bass\", {attack: 900, bogus: 1})\n");
+            r.panel.flushForTesting();
+            fmPump();
+            expectEquals ((int) r.applied.size(), 1, "an edit of a placed Device asks the host nothing");
+
+            r.panel.applyPatch ("root = Stack([])\n");
+            r.panel.flushForTesting();
+            fmPump();
+            r.panel.applyPatch ("root = Stack([bass])\nbass = Device(\"synth\", 2, [], null, \"Bass\", {attack: 800, bogus: 1})\n");
+            r.panel.flushForTesting();
+            fmPump();
+            r.panel.flushForTesting();
+            fmPump();
+            r.panel.flushForTesting();
+            expectEquals ((int) r.applied.size(), 2, "a remounted Device asks again: whether it is a first placement is the host's to know");
+        }
+
+        beginTest ("a Device with no settings asks the host nothing");
+        {
+            DeviceRig r;
+            r.load ("root = Stack([bass])\nbass = Device(\"synth\", 2, [])\n");
+            expectEquals ((int) r.applied.size(), 0);
         }
 
         beginTest ("half-written Device does nothing");

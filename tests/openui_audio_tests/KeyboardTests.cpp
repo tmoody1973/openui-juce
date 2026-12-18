@@ -126,6 +126,62 @@ struct KeyboardTests : juce::UnitTest
             expectEquals (buffer.getNumEvents(), 2, "the press and release are still queued, untouched");
         }
 
+        beginTest ("a key held when the Keyboard goes away is released: no hanging synth voice");
+        {
+            KeyboardRig r;
+            r.load ("keys = Keyboard(\"synth2\")\nroot = Stack([keys])\n");
+            auto* k = r.keys();
+            expect (k != nullptr, "mounted");
+
+            if (k == nullptr)
+                return;
+
+            k->midiState().noteOn (k->keyboard().getMidiChannel(), 40, 0.5f);
+            expectEquals ((int) r.posted.size(), 1, "the press");
+            r.panel.applyPatch ("root = Stack([])\n");   // a merge, reset or error takes the Keyboard off the panel
+            r.panel.flushForTesting();
+            fmPump();
+            r.panel.flushForTesting();
+            expect (r.keys() == nullptr, "the Keyboard is gone");
+            expectEquals ((int) r.posted.size(), 2, "a note-off was posted");
+
+            if (r.posted.size() == 2)
+                expect (r.posted[1].note == 40 && r.posted[1].velocity == 0 && r.posted[1].channel == 3, "note 40 off on channel 3");
+        }
+
+        beginTest ("a key held when the Keyboard stops being a known device is released on its old channel");
+        {
+            KeyboardRig r;
+            r.load ("keys = Keyboard(\"synth2\")\nroot = Stack([keys])\n");
+            auto* k = r.keys();
+            expect (k != nullptr, "mounted");
+
+            if (k == nullptr)
+                return;
+
+            k->midiState().noteOn (k->keyboard().getMidiChannel(), 40, 0.5f);
+            r.panel.applyPatch ("keys = Keyboard(\"bogus\")\n");
+            r.panel.flushForTesting();
+            fmPump();
+            r.panel.flushForTesting();
+            expectEquals (k->channel(), 0, "it is now disabled");
+            expectEquals ((int) r.posted.size(), 2, "a note-off was posted");
+
+            if (r.posted.size() == 2)
+                expect (r.posted[1].note == 40 && r.posted[1].velocity == 0 && r.posted[1].channel == 3, "note 40 off on channel 3, not lost with the channel");
+
+            // and a move to another synth releases on the old one
+            r.posted.clear();
+            r.panel.applyPatch ("keys = Keyboard(\"synth1\")\n");
+            r.panel.flushForTesting();
+            fmPump();
+            k->midiState().noteOn (k->keyboard().getMidiChannel(), 41, 0.5f);
+            r.panel.applyPatch ("keys = Keyboard(\"synth3\")\n");
+            r.panel.flushForTesting();
+            fmPump();
+            expect (r.posted.size() == 2 && r.posted[1].note == 41 && r.posted[1].velocity == 0 && r.posted[1].channel == 2, "synth1's key goes off on channel 2 when the Keyboard is retargeted");
+        }
+
         beginTest ("keyboard does not take keyboard focus and maps no computer keys, so Sixteen's pad keys keep working");
         {
             KeyboardRig r;

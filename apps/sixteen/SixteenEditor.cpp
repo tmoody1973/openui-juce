@@ -193,6 +193,7 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
     };
     d.setEffectType = [this] (int slot, juce::String type) { return owner.setDeviceEffectType (slot, type); };
     d.position = [this] (juce::String kind, int slot) { return owner.devicePosition (kind, slot); };
+    d.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings) { return owner.applyStartingSettings (kind, slot, settings); };
     return d;
 }
 

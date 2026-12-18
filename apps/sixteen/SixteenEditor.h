@@ -67,6 +67,9 @@ public:
     sixteen::ui::RequestBar& requestBar()              { return bar; }
     sixteen::ui::EmptyPanel& emptyPanel()              { return empty; }
     openui::audio::PadActivity& padActivity()          { return activity; }
+    /** Test seams for the 30 Hz tick: stop the timer, then drive one tick at a time (no sleeping, no race with the timer). */
+    void stopTimerForTesting()                         { stopTimer(); }
+    void tickForTesting()                              { timerCallback(); }
 
 private:
     static Seams productionSeams (SixteenProcessor&);

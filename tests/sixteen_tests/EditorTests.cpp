@@ -458,24 +458,34 @@ private:
         const juce::KeyPress z ('z', juce::ModifierKeys(), 'z');   // pad 1
         auto& activity = editor.padActivity();
 
+        // No sleeping and no race with the 30 Hz timer: the timer is stopped and each tick is driven by the test.
+        editor.stopTimerForTesting();
+        editor.tickForTesting();   // baseline
+
         hitPadOne (processor);
-        expect (formtest::fmWaitFor ([&] { return activity.isDown (1); }), "a count change lights the pad");
-        expect (formtest::fmWaitFor ([&] { return ! activity.isDown (1); }), "and it goes dark again by itself");
+        expect (! activity.isDown (1), "no tick yet, so nothing lit");
+        editor.tickForTesting();
+        expect (activity.isDown (1), "a count change lights the pad on the next tick");
+        editor.tickForTesting();
+        expect (! activity.isDown (1), "and the next quiet tick darkens it");
         expect (! activity.isDown (2), "no other pad lit");
 
         // A pad held by a key stays lit through a flash, and after it.
         expect (editor.keyPressed (z), "the key plays pad 1");
         hitPadOne (processor);
-        formtest::fmWaitFor ([] { return false; }, 300);
+        editor.tickForTesting();
+        editor.tickForTesting();
         expect (activity.isDown (1), "still held after the flash");
         editor.focusLost (juce::Component::focusChangedDirectly);
         expect (! activity.isDown (1), "dark once the key is released");
 
         // A key pressed while a flash is showing is not cleared when the flash ends.
         hitPadOne (processor);
-        expect (formtest::fmWaitFor ([&] { return activity.isDown (1); }), "flash lit");
+        editor.tickForTesting();
+        expect (activity.isDown (1), "flash lit");
         expect (editor.keyPressed (z), "key pressed during the flash");
-        formtest::fmWaitFor ([] { return false; }, 300);
+        editor.tickForTesting();
+        editor.tickForTesting();
         expect (activity.isDown (1), "the key's light outlives the flash");
         editor.focusLost (juce::Component::focusChangedDirectly);
         expect (! activity.isDown (1), "dark once released");

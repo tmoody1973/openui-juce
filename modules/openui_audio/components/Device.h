@@ -22,9 +22,16 @@ namespace openui::audio
         /** True for a device its header's remove button took off the rack: it stays off even though its statement is still
             in the program. */
         std::function<bool (juce::String kind, int slot)> removed;
+
+        /** Decision 023. Called once for each Device that is about to switch its slot on (just before `setActive`), with the Device's
+            `settings` object (parameter-name suffix -> starting value; only called when the program gave one). The host applies the
+            values only if this is the device's first placement (never before activated, not already active); it always checks the
+            keys. Returns the keys it did not take (unknown suffix, a value of the wrong kind, an unknown choice): the Device reports
+            them as one diagnostic and drops them. */
+        std::function<juce::StringArray (juce::String kind, int slot, const juce::var& settings)> applyStartingSettings;
     };
 
-    /** `Device(kind, slot, children, type?, name?)` (R11): one device of Sixteen's rack. While it is on the panel its slot is
+    /** `Device(kind, slot, children, type?, name?, settings?)` (R11): one device of Sixteen's rack. While it is on the panel its slot is
         active, and it draws the device header (position, name, kind) over its children. It acts only once its own statement is
         complete and the reply has ended, so a half-written `Device("syn` switches nothing; a slot another Device already holds,
         or a slot out of range, is a diagnostic and does nothing; removing the statement switches the slot off. */
@@ -63,6 +70,7 @@ namespace openui::audio
 
         DeviceServices& services;
         juce::String kind, typeName, nameProp, appliedType, problem;
+        juce::var settings;   // the program's starting values (decision 023); read when the slot is first switched on
         int slot = 0, position = 0;
         bool ready = false, owning = false, reportedOnce = false;
         std::optional<Key> held;                        // what this Device switched on

@@ -363,6 +363,61 @@ void SixteenProcessor::setDeviceActive (const juce::String& kind, int slot, bool
     engine.setActive (*id, on);
 }
 
+juce::StringArray SixteenProcessor::applyStartingSettings (const juce::String& kind, int slot, const juce::var& settings)
+{
+    juce::StringArray refused;
+    const auto id = rackDevice (kind, slot);
+    auto* object = settings.getDynamicObject();
+
+    if (! id.has_value() || object == nullptr)
+        return refused;
+
+    const auto first = ! placed[(size_t) *id] && ! engine.isActive (*id);
+
+    for (const auto& property : object->getProperties())
+    {
+        const auto key = property.name.toString();
+        auto* parameter = apvts.getParameter (dspcore::deviceName (*id) + "_" + key);
+        const auto& value = property.value;
+        std::optional<float> normalised;
+
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (parameter); choice != nullptr)
+        {
+            const auto index = value.isString() ? choice->choices.indexOf (value.toString(), true) : -1;
+
+            if (index >= 0)
+                normalised = choice->convertTo0to1 ((float) index);
+        }
+        else if (dynamic_cast<juce::AudioParameterBool*> (parameter) != nullptr)
+        {
+            if (value.isBool())
+                normalised = (bool) value ? 1.0f : 0.0f;
+        }
+        else if (parameter != nullptr && (value.isInt() || value.isInt64() || value.isDouble()))
+        {
+            const auto real = (double) value;
+
+            if (std::isfinite (real))
+                normalised = parameter->convertTo0to1 ((float) real);   // the range clamps
+        }
+
+        if (! normalised.has_value())
+        {
+            refused.add (key);
+            continue;
+        }
+
+        if (first)
+        {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (*normalised);
+            parameter->endChangeGesture();
+        }
+    }
+
+    return refused;
+}
+
 bool SixteenProcessor::setDeviceEffectType (int slot, const juce::String& type)
 {
     if (slot < 1 || slot > 8)

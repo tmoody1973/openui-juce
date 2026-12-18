@@ -285,6 +285,7 @@ namespace
             d.setActive = [this] (juce::String kind, int slot, bool on) { processor.setDeviceActive (kind, slot, on); };
             d.setEffectType = [this] (int slot, juce::String type) { return processor.setDeviceEffectType (slot, type); };
             d.position = [this] (juce::String kind, int slot) { return processor.devicePosition (kind, slot); };
+            d.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings) { return processor.applyStartingSettings (kind, slot, settings); };
             return d;
         }
 
@@ -326,6 +327,8 @@ public:
         groove();
         grooveLayout();
         synthLayout();
+        synthControls();
+        startingSettings();
         savedState();
     }
 
@@ -1198,7 +1201,7 @@ private:
             const auto find = [&] (const juce::String& name) { return r.panel.reconciler().find (name); };
             const auto screen = [&] (const juce::String& name) { auto* c = find (name); return c != nullptr ? c->getScreenBounds() : juce::Rectangle<int>(); };
             const auto panelBounds = r.panel.getScreenBounds();
-            const juce::StringArray cards { "osc1", "osc2", "filter", "envelope", "output" };
+            const juce::StringArray cards { "osc1", "osc2", "filter", "envelope", "output", "o1Wave", "o2Wave", "filterType" };
 
             for (const auto& name : cards)
                 expect (find (name) != nullptr, name + " exists");
@@ -1219,6 +1222,9 @@ private:
             expect (keys.getY() >= env.getBottom() && keys.getY() >= out.getBottom(), "the keyboard is under both rows");
             expectEquals (keys.getWidth(), panelWidth, "the keyboard spans the panel");
             expectEquals (keys.getHeight(), 96, "at the mockup's 96 px");
+            for (const auto& pair : std::vector<std::pair<const char*, const char*>> { { "o1Wave", "osc1" }, { "o2Wave", "osc2" }, { "filterType", "filter" } })
+                expect (screen (pair.second).contains (screen (pair.first)), juce::String (pair.first) + " sits inside " + pair.second);
+
             expect (find ("keysTitle") != nullptr && screen ("keysTitle").getBottom() <= keys.getY(), "a KEYS title sits above the keys");
 
             for (const auto& name : juce::StringArray { "o1Octave", "o1Detune", "o1Level", "o2Octave", "o2Detune", "o2Level", "cutoff", "reso", "attack", "decay", "sustain", "release" })
@@ -1239,6 +1245,153 @@ private:
                         + ", envelope " + env.translated (-panelBounds.getX(), -panelBounds.getY()).toString()
                         + ", output " + out.translated (-panelBounds.getX(), -panelBounds.getY()).toString()
                         + ", keys " + keys.translated (-panelBounds.getX(), -panelBounds.getY()).toString() + ", used height " + juce::String (used));
+        }
+    }
+
+    static void buttonsUnder (juce::Component* c, std::vector<juce::Button*>& out)
+    {
+        if (c == nullptr)
+            return;
+
+        for (auto* child : c->getChildren())
+        {
+            if (auto* b = dynamic_cast<juce::Button*> (child); b != nullptr)
+                out.push_back (b);
+
+            buttonsUnder (child, out);
+        }
+    }
+
+    /** Moves a choice (or any) parameter by its real value the way a DAW would, without waiting on the store. */
+    static void hostSet (SixteenProcessor& p, const juce::String& id, float value)
+    {
+        for (auto* param : p.getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param); ranged != nullptr && ranged->getParameterID() == id)
+                ranged->setValueNotifyingHost (ranged->convertTo0to1 (value));
+    }
+
+    void load (Rig& r, const juce::String& program)
+    {
+        r.panel.push (program);
+        r.panel.end();
+        r.panel.flushForTesting();
+        formtest::fmPump();
+        r.panel.flushForTesting();
+    }
+
+    void patch (Rig& r, const juce::String& program)
+    {
+        r.panel.applyPatch (program);
+        r.panel.flushForTesting();
+        formtest::fmPump();
+        r.panel.flushForTesting();
+        formtest::fmPump();
+    }
+
+    /** Request 5's key groups: each choice parameter has a RadioGroup, a pick moves the parameter, a host change moves the pick. */
+    void synthControls()
+    {
+        beginTest ("the synth's waveform and filter-type key groups are bound to their choice parameters, both ways");
+        Rig r;
+        r.panel.setSize (SixteenEditor::initialWidth - 2 * SixteenEditor::panelPadX, 488);
+        load (r, "root = Stack([bass])\n" + sixteenSynthProgram());
+
+        struct Group { const char* statement; const char* parameter; std::vector<juce::String> labels; };
+        const std::vector<Group> groups { { "o1Wave", "synth2_osc1_wave", { "Saw", "Square", "Sine" } },
+                                          { "o2Wave", "synth2_osc2_wave", { "Saw", "Square", "Sine" } },
+                                          { "filterType", "synth2_filter", { "Low-pass", "Band", "High" } } };
+
+        for (const auto& g : groups)
+        {
+            auto* box = formtest::fmFind<juce::ComboBox> (r.panel.reconciler().find (g.statement));
+            expect (box != nullptr, juce::String (g.statement) + " is a choice box");
+
+            if (box == nullptr)
+                continue;
+
+            expectEquals (box->getNumItems(), 3, juce::String (g.statement) + " has three choices");
+
+            for (int i = 0; i < 3; ++i)
+                expectEquals (box->getItemText (i), g.labels[(size_t) i], juce::String (g.statement) + " choice " + juce::String (i));
+
+            box->setSelectedId (3, juce::sendNotificationSync);   // the last choice
+            formtest::fmWaitFor ([&] { return r.hostValue (g.parameter) == 2.0f; }, 3000);
+            expectEquals (r.hostValue (g.parameter), 2.0f, juce::String (g.parameter) + " followed the pick");
+
+            hostSet (r.processor, g.parameter, 1.0f);   // a DAW moves it to the middle choice
+            formtest::fmWaitFor ([&] { return box->getSelectedId() == 2; }, 3000);
+            expect (box->getSelectedId() == 2, juce::String (g.parameter) + ": the control followed the host");
+        }
+    }
+
+    /** Decision 023: a Device's `settings` are starting values for its own parameters, applied at its first placement only. */
+    void startingSettings()
+    {
+        const auto device = [] (const juce::String& settings)
+        {
+            return "root = Stack([bass])\nbass = Device(\"synth\", 2, [], null, \"Bass\", " + settings + ")\n";
+        };
+        const auto near = [this] (float actual, float expected, const juce::String& what) { expectWithinAbsoluteError (actual, expected, std::abs (expected) * 0.01f + 0.01f, what); };
+
+        beginTest ("starting settings: applied at the first placement, in the parameter's own units, and the knob shows them");
+        {
+            Rig r;
+            near (r.hostValue ("synth2_attack"), 5.0f, "the default attack");
+            load (r, device ("{attack: 800, osc2_detune: 12, osc2_wave: \"Square\"}"));
+            near (r.hostValue ("synth2_attack"), 800.0f, "attack, ms");
+            near (r.hostValue ("synth2_osc2_detune"), 12.0f, "detune, cents");
+            expectEquals (r.hostValue ("synth2_osc2_wave"), 1.0f, "a choice by its text");
+            formtest::fmWaitFor ([&] { return std::abs ((double) r.panel.runtime().store().get ("$synth2_attack") - 800.0) < 8.0; }, 3000);
+            near ((float) (double) r.panel.runtime().store().get ("$synth2_attack"), 800.0f, "the store (so every knob) shows it");
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+        }
+
+        beginTest ("starting settings: not re-applied when the Device is unmounted and mounted again");
+        {
+            Rig r;
+            load (r, device ("{attack: 800}"));
+            r.setHost ("synth2_attack", 100.0f);
+            patch (r, "root = Stack([])\n");
+            expect (! r.processor.getEngine().isActive (dspcore::synthId (1)), "the slot went off");
+            patch (r, device ("{attack: 800}"));
+            expect (r.processor.getEngine().isActive (dspcore::synthId (1)), "and on again");
+            near (r.hostValue ("synth2_attack"), 100.0f, "the person's value stands");
+        }
+
+        beginTest ("starting settings: not applied on a re-parse or a merge");
+        {
+            Rig r;
+            load (r, device ("{attack: 800}"));
+            r.setHost ("synth2_attack", 100.0f);
+            patch (r, "bass = Device(\"synth\", 2, [], null, \"Bass\", {attack: 900, osc2_detune: 30})\n");
+            near (r.hostValue ("synth2_attack"), 100.0f, "a merge that changes the settings changes nothing");
+            near (r.hostValue ("synth2_osc2_detune"), 0.0f, "nor adds a setting");
+        }
+
+        beginTest ("starting settings: not applied when the slot is already active (a restored project)");
+        {
+            Rig r;
+            r.processor.setDeviceActive ("synth", 2, true);   // what a host restore leaves behind
+            load (r, device ("{attack: 800}"));
+            near (r.hostValue ("synth2_attack"), 5.0f, "left alone");
+        }
+
+        beginTest ("starting settings: an unknown or wrongly typed key is dropped with a diagnostic, the rest still applies");
+        {
+            Rig r;
+            load (r, device ("{bogus: 1, attack: \"slow\", osc2_detune: 12}"));
+            near (r.hostValue ("synth2_osc2_detune"), 12.0f, "the good key applied");
+            near (r.hostValue ("synth2_attack"), 5.0f, "a wrong-kind value is not applied");
+            const auto text = problems (r.panel.diagnostics());
+            expect (text.contains ("bogus") && text.contains ("attack"), "both are reported: " + text);
+        }
+
+        beginTest ("starting settings: values are clamped to the parameter's range");
+        {
+            Rig r;
+            load (r, device ("{attack: 99999, osc2_detune: -500}"));
+            near (r.hostValue ("synth2_attack"), 10000.0f, "attack tops out");
+            near (r.hostValue ("synth2_osc2_detune"), -50.0f, "detune bottoms out");
         }
     }
 

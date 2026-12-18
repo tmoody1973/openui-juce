@@ -61,6 +61,13 @@ public:
         off only deactivates it (the engine fades it). A bad kind or slot does nothing. */
     void setDeviceActive (const juce::String& kind, int slot, bool on);
 
+    /** Message thread. Decision 023: a Device's starting values for its own parameters, keyed by the name after the device prefix
+        ("attack" for synth 2 is `synth2_attack`), in the parameter's own units, clamped to its range; a choice by its text.
+        Applied only at the device's first placement (never placed before and not active already: a remount, a re-parse and a
+        restored project never re-apply), each value as one complete gesture. Returns the keys it could not use (no such
+        parameter, a value of the wrong kind, an unknown choice), checked every time. */
+    juce::StringArray applyStartingSettings (const juce::String& kind, int slot, const juce::var& settings);
+
     /** Message thread. Sets effect slot 1-8's type by name ("EQ", "Delay", ... any case) through Engine::setEffectType. False for
         an unknown name or slot. */
     bool setDeviceEffectType (int slot, const juce::String& type);

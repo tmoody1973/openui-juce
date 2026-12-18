@@ -59,6 +59,7 @@ namespace openui::audio
         slot = number.has_value() && *number == std::floor (*number) ? (int) *number : 0;
         typeName = p.props["type"].toString();
         nameProp = p.props["name"].toString();
+        settings = p.props["settings"];
         ready = ! ctx.streaming && ! ctx.statementOpen;   // the arguments may be half written until the reply has ended
 
         if (ready)
@@ -111,8 +112,15 @@ namespace openui::audio
             owning = true;
 
             if (services.removed == nullptr || ! services.removed (kind, slot))
+            {
+                // Decision 023: the starting values go in before the slot is switched on, and only the host knows whether this is its first placement.
+                if (services.applyStartingSettings != nullptr && settings.getDynamicObject() != nullptr)
+                    if (const auto refused = services.applyStartingSettings (kind, slot, settings); ! refused.isEmpty())
+                        problem = "Device " + kind + " " + juce::String (slot) + " settings not used (unknown name or wrong kind of value): " + refused.joinIntoString (", ");
+
                 if (services.setActive != nullptr)
                     services.setActive (kind, slot, true);
+            }
 
             appliedType = {};
             startTimerHz (positionRefreshHz);
@@ -247,7 +255,7 @@ namespace openui::audio
     //==========================================================================
     void registerDevice (render::ComponentRegistry& registry, DeviceServices& services)
     {
-        const auto schema = juce::JSON::parse (R"({"type":"object","properties":{"kind":{"type":"string","enum":["pads","synth","effect"]},"slot":{"type":"integer","minimum":1,"maximum":8},"children":{"type":"array","items":{}},"type":{"type":"string","enum":["EQ","Compressor","Delay","Reverb","Chorus","Phaser","Drive","Limiter"]},"name":{"type":"string"}},"required":["kind","slot","children"],"additionalProperties":false})");
+        const auto schema = juce::JSON::parse (R"({"type":"object","properties":{"kind":{"type":"string","enum":["pads","synth","effect"]},"slot":{"type":"integer","minimum":1,"maximum":8},"children":{"type":"array","items":{}},"type":{"type":"string","enum":["EQ","Compressor","Delay","Reverb","Chorus","Phaser","Drive","Limiter"]},"name":{"type":"string"},"settings":{"type":"object"}},"required":["kind","slot","children"],"additionalProperties":false})");
 
         registry.add ({ "Device", schema,
                         "One device of the rack: its slot is switched on while it is on the panel and off when it is removed. "

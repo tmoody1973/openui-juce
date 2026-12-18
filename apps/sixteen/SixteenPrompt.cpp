@@ -97,23 +97,26 @@ namespace
     // Request 5, the layout of docs/mockups/light/3-synth.html: a synth is a Device, and its body is a column of three bands. Oscillator 1,
     // Oscillator 2 and Filter are Cards side by side; Envelope and Output (a Scope) are Cards in the next row; then a KEYS title and a
     // Keyboard across the whole width. Every Card opens with a CardTitle and holds one Stack of Knobs, each bound to its own parameter, so the
-    // Knobs keep their design size and the Cards share what is left. The mockup's waveform and filter-type key groups are left out: the
-    // synth's wave and filter choices are not part of this panel.
+    // Knobs keep their design size and the Cards share what is left. Each oscillator Card also holds its waveform key group and the Filter Card
+    // its filter-type group (Selects bound to the choice parameters). The Device carries starting settings (decision 023), applied once at its first placement.
     const char* const synthStatements =
-        "bass = Device(\"synth\", 2, [synth])\n"
+        "bass = Device(\"synth\", 2, [synth], null, \"Bass\", {attack: 1500, osc2_detune: 12, osc2_level: -6})\n"
         "synth = Stack([voices, shape, keysTitle, keys], \"column\", \"m\")\n"
         "voices = Stack([osc1, osc2, filter], \"row\", \"m\")\n"
-        "osc1 = Card([CardTitle(\"Oscillator 1\"), osc1Knobs])\n"
+        "osc1 = Card([CardTitle(\"Oscillator 1\"), o1Wave, osc1Knobs])\n"
+        "o1Wave = Select(\"o1Wave\", [SelectItem(\"Saw\", \"Saw\"), SelectItem(\"Square\", \"Square\"), SelectItem(\"Sine\", \"Sine\")], \"\", {}, $synth2_osc1_wave)\n"
         "osc1Knobs = Stack([o1Octave, o1Detune, o1Level], \"row\", \"m\", \"start\")\n"
         "o1Octave = Knob($synth2_osc1_octave, \"Octave\")\n"
         "o1Detune = Knob($synth2_osc1_detune, \"Detune\")\n"
         "o1Level = Knob($synth2_osc1_level, \"Level\")\n"
-        "osc2 = Card([CardTitle(\"Oscillator 2\"), osc2Knobs])\n"
+        "osc2 = Card([CardTitle(\"Oscillator 2\"), o2Wave, osc2Knobs])\n"
+        "o2Wave = Select(\"o2Wave\", [SelectItem(\"Saw\", \"Saw\"), SelectItem(\"Square\", \"Square\"), SelectItem(\"Sine\", \"Sine\")], \"\", {}, $synth2_osc2_wave)\n"
         "osc2Knobs = Stack([o2Octave, o2Detune, o2Level], \"row\", \"m\", \"start\")\n"
         "o2Octave = Knob($synth2_osc2_octave, \"Octave\")\n"
         "o2Detune = Knob($synth2_osc2_detune, \"Detune\")\n"
         "o2Level = Knob($synth2_osc2_level, \"Level\")\n"
-        "filter = Card([CardTitle(\"Filter\"), filterKnobs])\n"
+        "filter = Card([CardTitle(\"Filter\"), filterType, filterKnobs])\n"
+        "filterType = Select(\"filterType\", [SelectItem(\"Low-pass\", \"Low-pass\"), SelectItem(\"Band\", \"Band\"), SelectItem(\"High\", \"High\")], \"\", {}, $synth2_filter)\n"
         "filterKnobs = Stack([cutoff, reso], \"row\", \"m\", \"start\")\n"
         "cutoff = Knob($synth2_cutoff, \"Cutoff\")\n"
         "reso = Knob($synth2_resonance, \"Reso\")\n"
@@ -160,13 +163,15 @@ namespace
                "Every sample plays, the loops (loop_*) too; a loop cannot go on a pad. audition_sample plays the sample through a preview player and a second click on the playing one stops it. "
                "A Mutation takes its arguments from $variables, so each row's Button sets $sample first and then runs the one `audition` Mutation:\n"
              + sixteenSamplesProgram()
-             + "\nTo add a synth, an effect or the drum pads as a device of the rack, write a Device: Device(kind, slot, children, type?, name?), "
+             + "\nTo add a synth, an effect or the drum pads as a device of the rack, write a Device: Device(kind, slot, children, type?, name?, settings?), "
                "kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter), "
                "children one Stack of that device's controls. Its slot is switched on while the Device is in the panel and off when you remove its statement, so write it once, keep it when you edit the panel, "
                "and leave it out only to remove the device. Never write two Devices for one slot: take the lowest slot of its kind the panel does not already use. "
-               "A new device goes after the last one in the chain. A synth's second oscillator starts silent (synth{n}_osc2_level at its minimum): a request for two detuned oscillators "
-               "turns that level up and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. "
-               "A synth's panel is a column inside its Device: Oscillator 1, Oscillator 2 and Filter as Cards side by side (octave, detune and level Knobs; cutoff and resonance), "
+               "A new device goes after the last one in the chain. The settings object gives the device's own parameters their starting values, once, when the device is first placed (never again, so a person's later changes stand): "
+               "its keys are the parameter's name after the device prefix (for synth 2, attack is synth2_attack and osc2_detune is synth2_osc2_detune), its values are in the parameter's own units (attack in ms, detune in cents, level in dB), "
+               "and a choice is its text; write null for type when the device has none. A synth's second oscillator starts silent (osc2_level at its minimum): a request for two detuned oscillators "
+               "sets osc2_level and osc2_detune in settings and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. "
+               "A synth's panel is a column inside its Device: Oscillator 1, Oscillator 2 and Filter as Cards side by side (each oscillator a waveform Select bound to synth{n}_osc1_wave or synth{n}_osc2_wave, with Saw, Square and Sine, above its octave, detune and level Knobs; the filter a Select bound to synth{n}_filter, with Low-pass, Band and High, above cutoff and resonance), "
                "then Envelope (attack, decay, sustain, release) beside an Output Card holding a Scope() of the recent output, then a Keys title above a Keyboard(\"synth{n}\") that plays only that synth. "
                "Scope and Keyboard take no sizes: they fill their row. Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:\n"
              + sixteenSynthProgram()

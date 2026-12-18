@@ -55,8 +55,10 @@ namespace dspcore
         LoadResult loadFile (int pad, const juce::File& file);
 
         /** The preview player (Amendment 15): plays one library sample (kit or loop) once, at the file's own pitch
-            and level, through the master. audition() decodes on the CALLING thread, which must be a loader thread
-            (never the audio thread; the message thread only for short sounds), then hands the buffer to the audio
+            and level, through the master. audition() decodes on the CALLING thread while holding the sample store's
+            load lock, so it must be called from the loader thread, never the message or audio thread: a long loop
+            would stall the UI, and would block a concurrent pad load (loadFactory/loadFile) for the whole decode.
+            It then hands the buffer to the audio
             thread by pointer exchange; it fades out what is playing and starts the new one. False, and nothing
             changed, for an unknown name or an unreadable sound. It counts toward nothing: not the 26 s limit, not
             saved state, not MIDI. */

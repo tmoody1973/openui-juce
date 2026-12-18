@@ -179,6 +179,10 @@ public:
         preview.engine->stopAudition();
         expectNone ("(m) stopAudition: fade-out, then idle: 100 random blocks", preview.run (allocRandomSizes (100, 93)));
 
+        expect (preview.engine->audition ("hat_closed"));
+        expectNone ("(n) a short sample plays through its final 5 ms fade-out to the end: 100 random blocks", preview.run (allocRandomSizes (100, 94)));
+        expect (! preview.engine->isAuditioning());
+
         // Parked 3b: FxSlot::reset() -> initialiseState() -> DryWetMixer::reset(), which resizes its buffer
         // (juce_DryWetMixer.cpp:96-104). After prepare() the size is already right, so nothing is allocated.
         // reset() runs on the message thread only (Device::reset; DeviceNode does not forward AudioProcessor::reset),

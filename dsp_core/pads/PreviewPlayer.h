@@ -6,7 +6,8 @@ namespace dspcore
         It plays the buffer in the store's preview slot once, from start to end, at the file's own pitch (the pad
         voice's Hermite SampleReader at fileRate / fs), at the file's own level, centre, with no filter, lo-fi or
         envelope. Start and stop use a 5 ms raised-cosine fade (Amendment 11); a new buffer in the slot fades the
-        current one out first, an emptied slot fades it out and stops, and a sample that ends simply stops.
+        current one out first, an emptied slot fades it out and stops, and the last 5 ms of a sample fade out the same way
+        (so one that does not end on silence does not click) before it stops.
 
         A graph source (no inputs, two outputs) joined to the master, so it sits before master volume and the
         limiter. The decoded buffer reaches this thread by the store's pointer exchange; the store frees the old

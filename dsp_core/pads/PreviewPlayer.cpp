@@ -65,7 +65,10 @@ namespace dspcore
             if (state == State::fadingOut)
                 ramp = juce::jmax (0, ramp - 1);
 
-            const auto gain = raisedCosine ((float) ((double) ramp / (double) fadeSamples));
+            // The last fadeSamples frames of the file fade out too (Amendment 15 clarification): (remaining - 1) so the
+            // final frame is exactly 0. Both ramps are 1 elsewhere; the smaller one wins (a stop during the tail).
+            const auto endGain = raisedCosine ((float) ((reader.remaining() - 1.0) / (double) fadeSamples));
+            const auto gain = juce::jmin (raisedCosine ((float) ((double) ramp / (double) fadeSamples)), endGain);
             const auto frame = reader.next();
             left[i] = frame.l * gain;
             right[i] = frame.r * gain;

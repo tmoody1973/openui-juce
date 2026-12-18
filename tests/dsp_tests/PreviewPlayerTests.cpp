@@ -165,9 +165,9 @@ public:
             expect (rig.load ("kick_deep"));
             const auto out = rig.run ((int) kick[0].size() + 2000);
             const auto frames = kick[0].size();
-            const auto errL = previewMaxError (out[0], kick[0], fadeN, frames);
-            const auto errR = previewMaxError (out[1], kick[1], fadeN, frames);
-            logMessage ("max error vs file after the fade-in: L " + juce::String (errL, 12) + ", R " + juce::String (errR, 12));
+            const auto errL = previewMaxError (out[0], kick[0], fadeN, frames - fadeN);
+            const auto errR = previewMaxError (out[1], kick[1], fadeN, frames - fadeN);
+            logMessage ("max error vs file between the fade-in and the final fade-out: L " + juce::String (errL, 12) + ", R " + juce::String (errR, 12));
             expectLessThan (errL, 1.0e-6);
             expectLessThan (errR, 1.0e-6);
 
@@ -234,10 +234,30 @@ public:
             rig.load ("hat_closed");
             const auto out = rig.run ((int) hat[0].size() + 3000);
             expect (! rig.player.busy());
-            expectLessThan (previewMaxError (out[0], hat[0], fadeN, hat[0].size()), 1.0e-6);   // plays through to the last sample
+            expectLessThan (previewMaxError (out[0], hat[0], fadeN, hat[0].size() - fadeN), 1.0e-6);   // plays through to the last sample
 
             for (auto i = hat[0].size(); i < out[0].size(); ++i)
                 expectEquals (out[0][i], 0.0f);
+        }
+
+        beginTest ("the last 5 ms fade out with the raised cosine, so a sample that does not end on silence does not click");
+        {
+            const auto loop = previewReference ("loop_straight_120");   // ends at L 0.370003, R 0.494775: not silent
+            const auto frames = (int) loop[0].size();
+            expectGreaterThan (std::abs (loop[0].back()), 0.3f);
+            PlayerRig rig;
+            rig.load ("loop_straight_120");
+            const auto out = rig.run (frames + 2000);
+
+            for (int j = 0; j < fadeN; ++j)   // gain rc ((239 - j) / 240): the fade-out of the stop path, ending at exactly 0
+                for (int c = 0; c < 2; ++c)
+                    expectLessThan (std::abs (out[(size_t) c][(size_t) (frames - fadeN + j)]
+                                              - loop[(size_t) c][(size_t) (frames - fadeN + j)] * previewRaisedCosine ((double) (fadeN - 1 - j) / fadeN)), 1.0e-6f);
+
+            expectLessThan (std::abs (out[0][(size_t) frames - 1]), 1.0e-6f);
+            expectLessThan (std::abs (out[1][(size_t) frames - 1]), 1.0e-6f);
+            expectLessThan (previewMaxError (out[0], loop[0], fadeN, (size_t) (frames - fadeN)), 1.0e-6);   // untouched before it
+            expect (! rig.player.busy());
         }
 
         beginTest ("idle output is exactly 0, whatever was in the buffer");

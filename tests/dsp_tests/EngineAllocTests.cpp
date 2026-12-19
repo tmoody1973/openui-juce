@@ -84,6 +84,9 @@ namespace
 
             for (auto n : sizes)
             {
+                if (rewireBetween)   // the processor's timer: message thread, outside the counted process()
+                    engine->rebuildConnections();
+
                 const auto c = block (n);
                 total.allocs += c.allocs;
                 total.frees += c.frees;
@@ -116,6 +119,7 @@ namespace
         juce::AudioBuffer<float> host;
         juce::MidiBuffer midi;
         int count = 0;
+        bool rewireBetween = false;
         const int numChannels;
     };
 
@@ -163,6 +167,35 @@ public:
         const auto hitsBefore = counting.engine->padHitCount (0) + counting.engine->padHitCount (6);
         expectNone ("(n) hit counting: 100 blocks with sequencer steps, MIDI and posted notes", counting.runPosted (100, 8));
         expect (counting.engine->padHitCount (0) + counting.engine->padHitCount (6) > hitsBefore, "the counts grew while nothing allocated");
+
+        // Rack level 2 (entry criterion 3): all eight kinds routed in a chain after synth 2, signal flowing, then
+        // every kind of switch while the audio runs (fades, the master dip, the graph's render-sequence swap).
+        AllocRig routed;
+        routed.rewireBetween = true;
+        routed.engine->setActive (DeviceId::synth2, true);
+
+        for (int n = 0; n < dspcore::numFx; ++n)
+        {
+            routed.refs.fx[(size_t) n].type->setValueNotifyingHost (routed.refs.fx[(size_t) n].type->convertTo0to1 ((float) n));
+            routed.engine->setActive (dspcore::fxId (n), true);
+        }
+
+        routed.engine->prepare (allocTestFs, 512);
+        expect (routed.engine->routingDiagnostics().isEmpty(), routed.engine->routingDiagnostics().joinIntoString (" | "));
+        expectNone ("(o) eight effects, one of each kind, chained after synth 2: 400 random blocks", routed.run (allocRandomSizes (400, 95)));
+        dspcore::MasterDevice master (routed.refs.master);
+        master.prepare (allocTestFs, 512);
+        expectGreaterThan (routed.engine->latencySamples(), master.latencySamples(),
+                           "the chain is in the signal path: its Drive and Limiter latencies add to L_lim");
+        routed.refs.rack.fxPosition[2]->setValueNotifyingHost (0.0f);   // Fx 3 to the top: a move, so the master dips
+        expectNone ("(p) a move: master dip, rewiring, fade-in; 100 random blocks", routed.run (allocRandomSizes (100, 96)));
+        routed.refs.fx[4].input->setValueNotifyingHost (routed.refs.fx[4].input->convertTo0to1 (1.0f));   // Fx 5 takes the pads
+        expectNone ("(q) an input change: 100 random blocks", routed.run (allocRandomSizes (100, 97)));
+        routed.engine->setActive (dspcore::fxId (1), false);
+        expectNone ("(r) Fx 2 removed: fade-out, dip, disconnect; 100 random blocks", routed.run (allocRandomSizes (100, 98)));
+        routed.engine->setActive (DeviceId::synth3, true);
+        routed.refs.rack.padsBypass->setValueNotifyingHost (1.0f);
+        expectNone ("(s) synth 3 added (fade-in) and the pads bypassed (fade-out): 100 random blocks", routed.run (allocRandomSizes (100, 99)));
 
         AllocRig mono (true, 1);   // spec 1: the effect target's mono in and out (stereo scratch from prepare)
         expectNone ("(h) effect target, mono: 400 blocks of random size 1..512", mono.run (allocRandomSizes (400, 90)));

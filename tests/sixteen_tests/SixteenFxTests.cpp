@@ -35,6 +35,7 @@ public:
     {
         testLayouts();
         testMonoThroughTheProcessor();
+        testLatencyReportedAfterRebuild();
     }
 
 private:
@@ -90,6 +91,36 @@ private:
         logMessage ("mono vs (L+R)/2: max |diff| " + juce::String (worst) + ", stereo peak " + juce::String (peak));
         expectGreaterThan (peak, 0.1f, "the input reaches the output");
         expectLessOrEqual (worst, 1.0e-6f, "mono = (L+R)/2");
+    }
+
+    void testLatencyReportedAfterRebuild()
+    {
+        beginTest ("latency re-reported after rebuild: a Drive slot placed after synth 1 adds L_os to the reported L_lim");
+        SixteenProcessor p;
+        p.prepareToPlay (fxTestFs, fxTestBlock);
+        const auto lLim = p.getLatencySamples();
+
+        std::vector<std::unique_ptr<juce::RangedAudioParameter>> all;
+        const auto refs = dspcore::addParameters (all);
+        refs.fx[0].type->setValueNotifyingHost (refs.fx[0].type->convertTo0to1 (6.0f));   // Drive (FxKind.h)
+        dspcore::FxSlot drive (refs.fx[0]);
+        drive.prepare (fxTestFs, fxTestBlock);
+
+        expect (p.setDeviceEffectType (1, "Drive"));
+        p.setDeviceActive ("effect", 1, true);   // after the last active device; Auto takes synth 1
+        juce::AudioBuffer<float> audio (2, fxTestBlock);
+
+        for (int b = 0; b < 100 && p.getLatencySamples() == lLim; ++b)   // the audio runs; the timers rewire and report
+        {
+            audio.clear();
+            juce::MidiBuffer none;
+            p.processBlock (audio, none);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+        }
+
+        logMessage ("L_lim " + juce::String (lLim) + ", L_os " + juce::String (drive.latencySamples()) + ", reported " + juce::String (p.getLatencySamples()));
+        expectGreaterThan (drive.latencySamples(), 0);
+        expectEquals (p.getLatencySamples(), lLim + drive.latencySamples());
     }
 };
 

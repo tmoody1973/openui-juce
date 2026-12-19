@@ -5,8 +5,8 @@ namespace dspcore
     /** The whole sound of Sixteen (spec 2.1, design 6.5): one AudioProcessorGraph holding the pads, three
         synths (voices then filter), eight effect slots, the master and the analysis tap, plus the effect
         target's audio input. The MIDI router and the note stages run before the graph; the nodes read their
-        buffers. Level 1 (spec 2.3): every active source goes to the master; effect slots are prepared and
-        unconnected. rebuildConnections() is the one point Milestone 7 drives.
+        buffers. Level 2 (spec 2.4): rebuildConnections() wires the rack from `{dev}_position`, `fx{n}_input` and the
+        active set; switching fades per spec 4 (DeviceNode).
 
         Threads: process() is the audio thread and takes no lock. The other calls may come from any other thread
         (a host calls setStateInformation and prepareToPlay where it likes): every one that changes or reads the
@@ -105,10 +105,21 @@ namespace dspcore
         /** Rack, patterns and pad sources from a saved tree. Pad samples load with loadPadSampleRefs(). */
         void restoreState (const juce::ValueTree&);
 
-        /** Rewires the graph from the active set (level 1). The master is always active; the input only in the
-            effect target. On the message thread it rewires at once; from any other thread it is posted to the
-            message thread, which reads the active set when it runs. */
+        /** Rack level 2 (spec 2.4): derives the connections from the active set, `{dev}_position` and `fx{n}_input`
+            (Auto = the nearest device above; equal positions order by device index; two effects on one input: the
+            lower position wins, the other gets silence; an input that would make a loop is refused with silence).
+            `{dev}_bypass` changes no connection: a source fades to silence in its node, an effect crossfades to dry.
+            Message thread; from any other thread it is posted there. Cheap when nothing changed, so a host polls it.
+            Before prepare (no audio) it rewires at once with no fades. After prepare it switches per spec 4: an added
+            device is connected silent and fades in over 20 ms; a removed one fades out over 20 ms and is disconnected
+            on a later call once silent; any other change (a move, an input, a slot's latency) dips the master 10 ms
+            out, rewires on a later call once the dip is silent, then 10 ms in. While a switch is in flight a 5 ms
+            timer calls it again; a caller with no message loop (tests, the render CLI) calls it after each block. */
         void rebuildConnections();
+
+        /** One line per refusal in the routing now applied ("Fx 3 and Fx 5 both take Synth 1; Fx 5 gets silence.").
+            Any thread but the audio thread. */
+        juce::StringArray routingDiagnostics() const;
 
         /** Serialises every non-audio writer and saveState() (see the class comment). Recursive; never taken on
             the audio thread. The processor holds it across its own parameter restore so a whole setStateInformation
@@ -119,6 +130,18 @@ namespace dspcore
         struct Nodes;
 
         void buildGraph();
+
+        using Edges = std::vector<std::pair<juce::uint32, juce::uint32>>;   // node uid pairs, both channels each
+        struct Plan { Edges edges; juce::StringArray diagnostics; };
+        using DeviceSet = std::array<bool, numDeviceIds>;
+
+        Plan planRouting (const DeviceSet& wired) const;
+        void applyPlan (const Plan&);
+        void rewireNow (bool force);
+        bool needsDip (const Edges& next) const;
+        std::vector<DeviceNode*> nodesOf (DeviceId) const;
+        bool quiet (DeviceId) const;
+        int positionOf (DeviceId) const;
         LoadResult loadRef (int pad, const PadSampleRef&);
         using Position = juce::Optional<juce::AudioPlayHead::PositionInfo>;
 
@@ -130,11 +153,18 @@ namespace dspcore
         void monoIn (const juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING;
         void monoOut (juce::AudioBuffer<float>& audio, int start, int length) noexcept DSPCORE_NONBLOCKING;
 
-        /** Posts rebuildConnections() to the message thread. */
+        /** Posts rebuildConnections() to the message thread; Settle calls it every 5 ms while a switch is in flight. */
         struct Rewire final : juce::AsyncUpdater
         {
             explicit Rewire (Engine& e) : engine (e) {}
             void handleAsyncUpdate() override { engine.rebuildConnections(); }
+            Engine& engine;
+        };
+
+        struct Settle final : juce::Timer
+        {
+            explicit Settle (Engine& e) : engine (e) {}
+            void timerCallback() override { engine.rebuildConnections(); }
             Engine& engine;
         };
 
@@ -156,6 +186,9 @@ namespace dspcore
         juce::AudioProcessorGraph graph;
 
         std::array<std::atomic<bool>, numDeviceIds> active {};
+        DeviceSet present {};   // devices wired in the applied plan (a removed one stays until silent); under writers
+        Plan applied;           // under writers
+        bool dipping = false;   // the master is fading out or held for a rewiring; under writers
         mutable juce::CriticalSection writers;   // never the audio thread
         std::array<PadSampleRef, numPads> sources {};
         juce::AudioBuffer<float> monoScratch;     // the mono layout's two graph channels, sized in prepare
@@ -164,5 +197,6 @@ namespace dspcore
         int blockCapacity = 0;
         std::atomic<bool> prepared { false };
         Rewire rewire { *this };   // last: destroyed first, so no posted rewiring outlives the graph
+        Settle settle { *this };
     };
 }

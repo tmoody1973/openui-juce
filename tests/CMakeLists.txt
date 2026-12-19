@@ -198,6 +198,7 @@ target_sources(dsp_tests PRIVATE
     dsp_tests/FxTempoTests.cpp
     dsp_tests/MidiRouterTests.cpp
     dsp_tests/EngineTests.cpp
+    dsp_tests/EngineRoutingTests.cpp
     dsp_tests/EngineThreadTests.cpp)
 target_link_libraries(dsp_tests
     PRIVATE

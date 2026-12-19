@@ -304,7 +304,51 @@ def _fx(ctx):
     base = {"device": "fx", "deviceIndex": 1, "hostClock": {"bpm": 92.0}, "params": {"fx1_type": 0, "fx1_mix": 100.0}}
     changes, length = _switch_changes("fx1_type", [2, 3, 4, 5, 0], FX_SETTLE)
     rows.append(_row(ctx, "type EQ>Delay>Reverb>Chorus>Phaser>EQ", "type", base, changes, length, audio[:length], FX_SETTLE))
+    return rows + _type_walk(ctx, base, audio)
+
+
+KIND_NAMES = {0: "EQ", 1: "Compressor", 2: "Delay", 3: "Reverb", 4: "Chorus", 5: "Phaser", 6: "Drive", 7: "Limiter"}
+WALK = [1, 2, 3, 4, 5, 6, 7, 0]   # from EQ through every kind and back (entry criterion 4)
+EXEMPT_KINDS = {1, 6, 7}          # spec 7.2 C1: "Drive, compressor and both limiters are exempt (they make harmonics)"
+
+
+def _windows_db(y, windows):
+    """Peak (dBFS) of either channel through the high-pass, filtered over the whole render, within each window."""
+    worst = [-np.inf] * len(windows)
+    for ch in range(y.shape[1]):
+        n = len(y) + len(HPF)
+        m = 1 << (n - 1).bit_length()
+        z = np.abs(np.fft.irfft(np.fft.rfft(y[:, ch].astype(np.float64), m) * np.fft.rfft(HPF, m), m)[:len(y)])
+        for i, (a, b) in enumerate(windows):
+            worst[i] = max(worst[i], float(np.max(z[a:b])))
+    return [20 * math.log10(w) if w > 0 else -np.inf for w in worst]
+
+
+def _type_walk(ctx, base, audio):
+    """Entry criterion 4: the type row over all eight kinds, one render, read per switch (the 400 ms from one switch to
+    the next). A switch between two linear kinds keeps -80 dBFS. A switch to or from an exempt kind is reported, not
+    graded (spec C1), with the louder of the two kinds' own nothing-moving levels beside it for the owner."""
+    changes, length = _switch_changes("fx1_type", WALK, FX_SETTLE)
+    y = _render_y(ctx, "C1_type_walk", base, changes, length, audio[:length])
+    moved = float(np.max(np.abs(y - _render_y(ctx, "C1_type_walk_base", base, [], length, audio[:length]))))
+    moved_db = 20 * math.log10(moved) if moved > 0 else -np.inf
+    starts = [c["sample"] for c in changes] + [length]
+    levels = _windows_db(y, list(zip(starts[:-1], starts[1:])))
+    rows, before = [], 0
+    for kind, db in zip(WALK, levels):
+        label = f"type walk {KIND_NAMES[before]}>{KIND_NAMES[kind]}"
+        if before in EXEMPT_KINDS or kind in EXEMPT_KINDS:
+            steady = max(_kind_steady(ctx, k, audio) for k in (before, kind))
+            label += f" (exempt kind; own steady level {steady:.1f})"
+        rows.append((label, db, moved_db, None, None))
+        before = kind
     return rows
+
+
+def _kind_steady(ctx, kind, audio):
+    b = {"device": "fx", "deviceIndex": 1, "hostClock": {"bpm": 92.0}, "params": {"fx1_type": kind, "fx1_mix": 100.0}}
+    _, length = _sweep_changes("fx1_mix", FX_SETTLE)
+    return _baseline(ctx, f"walk_{KIND_NAMES[kind]}", b, length, audio[:length], FX_SETTLE)[1]
 
 
 # Amendment 11 (docs/dsp-spec.md): by-design rows are graded against a guard instead of -80 dBFS.
@@ -332,6 +376,8 @@ def _grade(label, peak, moved, floor, source=None):
         return "floor reference (Amendment 11: reported, not graded)", "ref"
     if label in ONSET_BASES:
         return "note-onset reference (Amendment 11: reported, not graded)", "ref"
+    if "(exempt kind;" in label:
+        return "exempt kind (spec C1: reported, not graded)", "ref"
     if moved is not None and not moved >= MOVED_DB:
         return "moves output >= -60 dB", "INERT"
     if label in RECORDED:

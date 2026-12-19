@@ -4,12 +4,32 @@ namespace dspcore
 {
     /** One graph node (spec 2.1): an AudioProcessor around a Device. MIDI does not travel through the graph;
         the node reads its events from a buffer the engine fills before the graph runs (the router's output for
-        the pads, a note stage's for a synth), or none. */
+        the pads, a note stage's for a synth), or none.
+
+        Rack level 2 (spec 4): the node owns the device's switching gain. fadeTo() fades it on or off (device added,
+        removed; the master's dip around a rewiring), and a source's `{dev}_bypass` fades it to silence while the
+        voices keep running. Both are raised cosine (Amendment 11). The gain is applied to the output, or for the
+        master to the input, so a dip also empties the limiter's lookahead before the graph is rewired. */
     class DeviceNode final : public juce::AudioProcessor
     {
     public:
-        /** `midi` may be null (no MIDI). The device and the buffer must outlive the node. */
-        DeviceNode (Device& device, int numInputs, int numOutputs, const juce::MidiBuffer* midi, const juce::String& name);
+        enum class FadeAt { output, input };
+
+        /** `midi` and `bypass` may be null. The device, the buffer and the parameter must outlive the node. */
+        DeviceNode (Device& device, int numInputs, int numOutputs, const juce::MidiBuffer* midi, const juce::String& name,
+                    const juce::AudioParameterBool* bypass = nullptr, FadeAt where = FadeAt::output);
+
+        /** Not the audio thread. The gain goes to 1 (on) or 0 over `seconds`, from the next block; 0 seconds
+            snaps. silent() follows the audio thread, except that a snap sets it at once. */
+        void fadeTo (bool on, double seconds) noexcept;
+        bool fadingOn() const noexcept { return (wanted.load() & 1) != 0; }
+
+        /** The gain has settled at 0 for a whole block; for an input fade, also for the device's latency since. */
+        bool silent() const noexcept { return quiet.load(); }
+
+        /** Message thread, before the graph rebuilds: report the device's current latency to the graph. */
+        void refreshLatency() { setLatencySamples (device.latencySamples()); }   // juce_AudioProcessor.h:853
+        bool latencyStale() const noexcept { return device.latencySamples() != getLatencySamples(); }
 
         void prepareToPlay (double sampleRate, int maxBlock) override;
         void releaseResources() override {}
@@ -32,11 +52,24 @@ namespace dspcore
 
     private:
         static BusesProperties makeBuses (int ins, int outs);
-        void render (juce::AudioBuffer<float>& audio) noexcept DSPCORE_NONBLOCKING;
+        void follow() noexcept DSPCORE_NONBLOCKING;
+        void applyGain (juce::AudioBuffer<float>& audio) noexcept DSPCORE_NONBLOCKING;
+        void publishQuiet (bool settledAtStart, int samples) noexcept DSPCORE_NONBLOCKING;
 
         Device& device;
         const juce::MidiBuffer* midi;
         const juce::MidiBuffer none;
         const juce::String name;
+        const juce::AudioParameterBool* const bypass;
+        const FadeAt fadeAt;
+
+        // serial << 32 | microseconds << 1 | on. A new serial is a new request, so a snap overrides a fade to the same end.
+        std::atomic<juce::uint64> wanted { 1 };
+        std::atomic<juce::uint32> serial { 0 };
+        std::atomic<bool> quiet { false };
+        juce::uint32 followed = 0;   // audio thread from here on
+        Fade gain, bypassGain;
+        int silentRun = 0, bypassSamples = 0, inputLatency = 0;
+        double fs = 48000.0;
     };
 }

@@ -35,7 +35,43 @@ namespace dspcore
         EngineNodeId padsId, previewId, masterId, tapId, inputId, outputId;
         std::array<EngineNodeId, numSynths> voiceIds, filterIds;
         std::array<EngineNodeId, numFx> fxIds;
+
+        // The graph owns these; they live as long as the graph does. The switching gains (DeviceNode).
+        DeviceNode *padsNode = nullptr, *masterNode = nullptr;
+        std::array<DeviceNode*, numSynths> voiceNodes {}, filterNodes {};
+        std::array<DeviceNode*, numFx> fxNodes {};
     };
+
+    namespace
+    {
+        // fx{n}_input's choice index is the routing token (Parameters.cpp, paramFxInputChoices): 0 Auto, 1 Pads,
+        // 2-4 Synth 1-3, 5-7 their pre-filter taps, 8-15 Fx 1-8, 16 Input.
+        constexpr int tokenAuto = 0, tokenPads = 1, tokenSynth = 2, tokenPreFilter = 5, tokenFx = 8, tokenInput = 16,
+                      numTokens = 17;
+        constexpr double addRemoveSeconds = 0.020, dipSeconds = 0.010;   // spec 4
+        constexpr int settleMs = 5;
+
+        bool isFx (DeviceId id) noexcept     { return (int) id >= (int) DeviceId::fx1 && (int) id <= (int) DeviceId::fx8; }
+        bool isSynth (DeviceId id) noexcept  { return (int) id >= (int) DeviceId::synth1 && (int) id <= (int) DeviceId::synth3; }
+        int fxIndex (DeviceId id) noexcept    { return (int) id - (int) DeviceId::fx1; }
+        int synthIndex (DeviceId id) noexcept { return (int) id - (int) DeviceId::synth1; }
+
+        int tokenOf (DeviceId id) noexcept
+        {
+            if (id == DeviceId::pads)  return tokenPads;
+            if (id == DeviceId::input) return tokenInput;
+            return isSynth (id) ? tokenSynth + synthIndex (id) : tokenFx + fxIndex (id);
+        }
+
+        DeviceId deviceOfToken (int token) noexcept
+        {
+            if (token == tokenPads)       return DeviceId::pads;
+            if (token == tokenInput)      return DeviceId::input;
+            if (token < tokenPreFilter)   return synthId (token - tokenSynth);
+            if (token < tokenFx)          return synthId (token - tokenPreFilter);
+            return fxId (token - tokenFx);
+        }
+    }
 
     Engine::Engine (const ParamRefs& r, bool effect, FactoryLookup f)
         : refs (r), effectTarget (effect), factory (std::move (f)), nodes (std::make_unique<Nodes>())
@@ -59,33 +95,44 @@ namespace dspcore
         auto& n = *nodes;
         graph.setPlayConfigDetails (effectTarget ? 2 : 0, 2, 48000.0, 512);   // before the IO nodes read it (cpp:2179)
 
-        const auto add = [this] (Device& d, int ins, int outs, const juce::MidiBuffer* midi, const juce::String& name)
+        DeviceNode* added = nullptr;
+        const auto add = [this, &added] (Device& d, int ins, int outs, const juce::MidiBuffer* midi, const juce::String& name,
+                                          const juce::AudioParameterBool* bypass = nullptr, DeviceNode::FadeAt at = DeviceNode::FadeAt::output)
         {
-            return graph.addNode (std::make_unique<DeviceNode> (d, ins, outs, midi, name), std::nullopt, EngineUpdate::none)->nodeID;
+            auto node = std::make_unique<DeviceNode> (d, ins, outs, midi, name, bypass, at);
+            added = node.get();
+            return graph.addNode (std::move (node), std::nullopt, EngineUpdate::none)->nodeID;
         };
 
         n.pads = std::make_unique<PadsDevice> (refs.pads, refs.pad, refs.seq, store);
-        n.padsId = add (*n.pads, 0, 2, &router.pads(), "Pads");
+        n.padsId = add (*n.pads, 0, 2, &router.pads(), "Pads", refs.rack.padsBypass);
+        n.padsNode = added;
         n.preview = std::make_unique<PreviewPlayer> (store);
         n.previewId = add (*n.preview, 0, 2, nullptr, "Preview");
 
         for (size_t s = 0; s < numSynths; ++s)
         {
+            // Bypass and the add/remove fade on both stages: the pre-filter tap goes silent too, and a ringing
+            // filter (decision 8's self-oscillation) still fades before it is disconnected.
             n.voices[s] = std::make_unique<SynthDevice> (refs.synth[s]);
             n.filters[s] = std::make_unique<SynthFilter> (refs.synth[s]);
-            n.voiceIds[s] = add (*n.voices[s], 0, 2, &notes[s].output(), "Synth " + juce::String (s + 1));
-            n.filterIds[s] = add (*n.filters[s], 2, 2, nullptr, "Synth " + juce::String (s + 1) + " filter");
+            n.voiceIds[s] = add (*n.voices[s], 0, 2, &notes[s].output(), "Synth " + juce::String (s + 1), refs.rack.synthBypass[s]);
+            n.voiceNodes[s] = added;
+            n.filterIds[s] = add (*n.filters[s], 2, 2, nullptr, "Synth " + juce::String (s + 1) + " filter", refs.rack.synthBypass[s]);
+            n.filterNodes[s] = added;
         }
 
         for (size_t i = 0; i < numFx; ++i)
         {
             n.fx[i] = std::make_unique<FxSlot> (refs.fx[i]);
             n.fx[i]->followTempo (&n.pads->sequencer().clock());
-            n.fxIds[i] = add (*n.fx[i], 2, 2, nullptr, "Fx " + juce::String (i + 1));
+            n.fxIds[i] = add (*n.fx[i], 2, 2, nullptr, "Fx " + juce::String (i + 1));   // its bypass is the slot's own crossfade
+            n.fxNodes[i] = added;
         }
 
         n.master = std::make_unique<MasterDevice> (refs.master);
-        n.masterId = add (*n.master, 2, 2, nullptr, "Master");
+        n.masterId = add (*n.master, 2, 2, nullptr, "Master", nullptr, DeviceNode::FadeAt::input);
+        n.masterNode = added;
         n.tapDevice = std::make_unique<EngineTapDevice> (tap);
         n.tapId = add (*n.tapDevice, 2, 0, nullptr, "Analysis");
         n.outputId = graph.addNode (std::make_unique<EngineIO> (EngineIO::audioOutputNode), std::nullopt, EngineUpdate::none)->nodeID;
@@ -94,10 +141,9 @@ namespace dspcore
             n.inputId = graph.addNode (std::make_unique<EngineIO> (EngineIO::audioInputNode), std::nullopt, EngineUpdate::none)->nodeID;
     }
 
-    /** Level 1 (spec 2.3): every active source to the master; synth voices always feed their filter.
-        AudioProcessorGraph's connection list is not thread-safe, and off the message thread its rebuild() is
-        itself posted there (juce_AudioProcessorGraph.cpp:1958-1976), where it reads that list. So the graph is
-        only changed on the message thread; anywhere else the rewiring is posted. */
+    /** AudioProcessorGraph's connection list is not thread-safe, and off the message thread its rebuild() is itself
+        posted there (juce_AudioProcessorGraph.cpp:1958-1976), where it reads that list. So the graph is only changed
+        on the message thread; anywhere else the rewiring is posted. */
     void Engine::rebuildConnections()
     {
         if (! juce::MessageManager::getInstance()->isThisTheMessageThread())   // the graph's own test (cpp:1965)
@@ -107,36 +153,284 @@ namespace dspcore
         }
 
         const juce::ScopedLock lock (writers);
-        auto& n = *nodes;
 
+        if (! prepared.load())
+        {
+            rewireNow (false);
+            return;
+        }
+
+        DeviceSet next {};
+
+        for (int i = 0; i < numDeviceIds; ++i)
+        {
+            const auto id = (DeviceId) i;
+
+            if (id == DeviceId::master)
+                continue;
+
+            if (! active[(size_t) i] && present[(size_t) i])   // switched off (setActive or a restore): fade out
+                for (auto* node : nodesOf (id))
+                    if (node->fadingOn())
+                        node->fadeTo (false, addRemoveSeconds);
+
+            next[(size_t) i] = active[(size_t) i] || (present[(size_t) i] && ! quiet (id));
+        }
+
+        next[(size_t) DeviceId::master] = true;
+        auto plan = planRouting (next);
+        bool latencyMoved = false;
+
+        for (int i = 0; i < numDeviceIds; ++i)
+            if (present[(size_t) i] && next[(size_t) i])
+                for (auto* node : nodesOf ((DeviceId) i))
+                    latencyMoved = latencyMoved || node->latencyStale();
+
+        if (plan.edges != applied.edges || latencyMoved)
+        {
+            if (dipping || latencyMoved || needsDip (plan.edges))
+            {
+                if (! dipping)
+                {
+                    nodes->masterNode->fadeTo (false, dipSeconds);
+                    dipping = true;
+                }
+
+                if (! nodes->masterNode->silent())
+                {
+                    settle.startTimer (settleMs);
+                    return;
+                }
+            }
+
+            applyPlan (plan);
+        }
+        else
+        {
+            applied.diagnostics = plan.diagnostics;
+        }
+
+        present = next;
+
+        if (dipping)
+        {
+            nodes->masterNode->fadeTo (true, dipSeconds);
+            dipping = false;
+        }
+
+        bool inFlight = false;
+
+        for (int i = 0; i < numDeviceIds; ++i)
+        {
+            const auto id = (DeviceId) i;
+
+            if (id == DeviceId::master || ! present[(size_t) i])
+                continue;
+
+            if (active[(size_t) i])   // wired now, so an added device fades in from silence
+            {
+                for (auto* node : nodesOf (id))
+                    if (! node->fadingOn())
+                        node->fadeTo (true, addRemoveSeconds);
+            }
+            else
+            {
+                inFlight = true;   // still fading out; disconnected by a later call
+            }
+        }
+
+        if (inFlight)
+            settle.startTimer (settleMs);
+        else
+            settle.stopTimer();
+    }
+
+    /** No audio: every switch is immediate (gains snap; nothing is fading or dipped). Unless `force`, the graph is
+        only touched when the plan changed (a host's timer calls this while nothing is prepared). */
+    void Engine::rewireNow (bool force)
+    {
+        for (int i = 0; i < numDeviceIds; ++i)
+        {
+            present[(size_t) i] = active[(size_t) i].load() || (DeviceId) i == DeviceId::master;
+
+            for (auto* node : nodesOf ((DeviceId) i))
+                if (force || node->fadingOn() != present[(size_t) i])
+                    node->fadeTo (present[(size_t) i], 0.0);
+        }
+
+        if (force || dipping)
+            nodes->masterNode->fadeTo (true, 0.0);
+
+        dipping = false;
+        settle.stopTimer();
+        auto plan = planRouting (present);
+
+        if (force || plan.edges != applied.edges)
+            applyPlan (plan);
+        else
+            applied.diagnostics = plan.diagnostics;
+    }
+
+    /** Spec 2.4 over the devices in `wired`. */
+    Engine::Plan Engine::planRouting (const DeviceSet& wired) const
+    {
+        const auto& n = *nodes;
+        Plan plan;
+        std::vector<DeviceId> order;   // the rack top to bottom; the effect target's input heads it
+
+        for (int i = 0; i < numDeviceIds; ++i)
+            if ((DeviceId) i != DeviceId::master && wired[(size_t) i])
+                order.push_back ((DeviceId) i);
+
+        std::stable_sort (order.begin(), order.end(), [this] (DeviceId a, DeviceId b)
+        {
+            return positionOf (a) < positionOf (b);   // ties keep device index order (pads, synth1-3, fx1-8)
+        });
+
+        const auto& names = refs.fx[0].input->choices;
+        std::array<int, numTokens> takenBy;   // the effect taking each output, -1 none
+        std::array<int, numFx> takes {};      // each effect's accepted input token, 0 none
+        takenBy.fill (-1);
+
+        const auto loops = [&takes] (int token, int fx)
+        {
+            for (int hops = 0; token >= tokenFx && token < tokenInput && hops <= numFx; ++hops)
+            {
+                if (token - tokenFx == fx)
+                    return true;
+
+                token = takes[(size_t) (token - tokenFx)];
+            }
+
+            return false;
+        };
+
+        for (size_t k = 0; k < order.size(); ++k)
+        {
+            if (! isFx (order[k]))
+                continue;
+
+            const auto fx = fxIndex (order[k]);
+            const auto me = names[tokenFx + fx];
+            const auto choice = refs.fx[(size_t) fx].input->getIndex();
+            const auto token = choice != tokenAuto ? choice : (k > 0 ? tokenOf (order[k - 1]) : tokenAuto);
+            const auto source = names[token];
+
+            if (token == tokenAuto)
+                plan.diagnostics.add (me + " has no device above it; " + me + " gets silence.");
+            else if (! wired[(size_t) deviceOfToken (token)])
+                plan.diagnostics.add (me + " takes " + source + ", which is not in the rack; " + me + " gets silence.");
+            else if (loops (token, fx))
+                plan.diagnostics.add (me + " taking " + source + " would make a loop; " + me + " gets silence.");
+            else if (takenBy[(size_t) token] >= 0)
+                plan.diagnostics.add (names[tokenFx + takenBy[(size_t) token]] + " and " + me + " both take " + source
+                                      + "; " + me + " gets silence.");
+            else
+            {
+                takenBy[(size_t) token] = fx;
+                takes[(size_t) fx] = token;
+            }
+        }
+
+        const auto edge = [&plan] (EngineNodeId from, EngineNodeId to) { plan.edges.push_back ({ from.uid, to.uid }); };
+        const auto out = [&n] (int token)
+        {
+            if (token == tokenPads)      return n.padsId;
+            if (token == tokenInput)     return n.inputId;
+            if (token < tokenPreFilter)  return n.filterIds[(size_t) (token - tokenSynth)];
+            if (token < tokenFx)         return n.voiceIds[(size_t) (token - tokenPreFilter)];
+            return n.fxIds[(size_t) (token - tokenFx)];
+        };
+        const auto into = [&] (int token) { return takenBy[(size_t) token] >= 0 ? n.fxIds[(size_t) takenBy[(size_t) token]] : n.masterId; };
+
+        for (const auto id : order)
+        {
+            edge (out (tokenOf (id)), into (tokenOf (id)));   // an output no effect takes goes to the master sum
+
+            if (isSynth (id))
+            {
+                const auto s = synthIndex (id);
+                edge (n.voiceIds[(size_t) s], n.filterIds[(size_t) s]);
+
+                if (takenBy[(size_t) (tokenPreFilter + s)] >= 0)   // the tap feeds its effect; the filter still feeds on
+                    edge (n.voiceIds[(size_t) s], into (tokenPreFilter + s));
+            }
+        }
+
+        edge (n.previewId, n.masterId);   // Amendment 15: always, before master volume and the limiter
+        edge (n.masterId, n.outputId);
+        edge (n.masterId, n.tapId);
+        std::sort (plan.edges.begin(), plan.edges.end());
+        return plan;
+    }
+
+    void Engine::applyPlan (const Plan& plan)
+    {
         for (const auto& c : graph.getConnections())
             graph.removeConnection (c, EngineUpdate::none);
 
-        const auto connect = [this] (EngineNodeId from, EngineNodeId to)
-        {
+        for (const auto& [from, to] : plan.edges)
             for (int ch = 0; ch < 2; ++ch)
-                graph.addConnection ({ { from, ch }, { to, ch } }, EngineUpdate::none);
+                graph.addConnection ({ { EngineNodeId { from }, ch }, { EngineNodeId { to }, ch } }, EngineUpdate::none);
+
+        for (int i = 0; i < numDeviceIds; ++i)
+            for (auto* node : nodesOf ((DeviceId) i))
+                node->refreshLatency();
+
+        graph.rebuild();   // immediate on the message thread (juce_AudioProcessorGraph.cpp:1958-1976); sums the latencies
+        applied = plan;
+    }
+
+    /** A change is safe without the master dip only when every connection it adds or removes touches a device whose
+        gain is 0 (one being added before its fade-in, one removed after its fade-out). */
+    bool Engine::needsDip (const Edges& next) const
+    {
+        Edges changed;
+        std::set_symmetric_difference (next.begin(), next.end(), applied.edges.begin(), applied.edges.end(), std::back_inserter (changed));
+
+        const auto quietNode = [this] (juce::uint32 uid)
+        {
+            for (int i = 0; i < numDeviceIds; ++i)
+                for (auto* node : nodesOf ((DeviceId) i))
+                    if (graph.getNodeForId (EngineNodeId { uid })->getProcessor() == node)
+                        return quiet ((DeviceId) i);
+
+            return false;   // the master, the input, the preview, the output and the tap are never quiet
         };
 
-        if (isActive (DeviceId::pads))
-            connect (n.padsId, n.masterId);
+        return std::any_of (changed.begin(), changed.end(), [&] (const auto& e) { return ! quietNode (e.first) && ! quietNode (e.second); });
+    }
 
-        connect (n.previewId, n.masterId);   // Amendment 15: always, before master volume and the limiter
+    std::vector<DeviceNode*> Engine::nodesOf (DeviceId id) const
+    {
+        const auto& n = *nodes;
 
-        for (size_t s = 0; s < numSynths; ++s)
-        {
-            connect (n.voiceIds[s], n.filterIds[s]);
+        if (id == DeviceId::pads)   return { n.padsNode };
+        if (id == DeviceId::master) return { n.masterNode };
+        if (isSynth (id))           return { n.voiceNodes[(size_t) synthIndex (id)], n.filterNodes[(size_t) synthIndex (id)] };
+        if (isFx (id))              return { n.fxNodes[(size_t) fxIndex (id)] };
+        return {};   // the input is the graph's own IO node: it switches with no fade (nothing switches it in the product)
+    }
 
-            if (isActive (synthId ((int) s)))
-                connect (n.filterIds[s], n.masterId);
-        }
+    bool Engine::quiet (DeviceId id) const
+    {
+        const auto list = nodesOf (id);
+        return ! list.empty() && std::all_of (list.begin(), list.end(), [] (const DeviceNode* node) { return node->silent(); });
+    }
 
-        if (effectTarget && isActive (DeviceId::input))
-            connect (n.inputId, n.masterId);
+    int Engine::positionOf (DeviceId id) const
+    {
+        const auto& r = refs.rack;
 
-        connect (n.masterId, n.outputId);
-        connect (n.masterId, n.tapId);
-        graph.rebuild();   // immediate on the message thread (juce_AudioProcessorGraph.cpp:1958-1976)
+        if (id == DeviceId::pads)  return r.padsPosition->get();
+        if (id == DeviceId::input) return 0;   // above the rack: an effect with nothing else above it hears the input
+        return isSynth (id) ? r.synthPosition[(size_t) synthIndex (id)]->get() : r.fxPosition[(size_t) fxIndex (id)]->get();
+    }
+
+    juce::StringArray Engine::routingDiagnostics() const
+    {
+        const juce::ScopedLock lock (writers);
+        return applied.diagnostics;
     }
 
     /** Hosts may call this off the message thread; the graph's prepare rebuilds at once on any thread
@@ -154,6 +448,10 @@ namespace dspcore
         for (auto& stage : notes)
             stage.prepare();
 
+        if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+            rewireNow (true);   // the parameters may have moved since the last rewiring; no audio runs, so nothing fades
+        else
+            rebuildConnections();   // posted: the graph's connections are only changed on the message thread
         graph.setPlayConfigDetails (effectTarget ? 2 : 0, 2, sampleRate, blockCapacity);
         graph.prepareToPlay (sampleRate, blockCapacity);   // prepares every node, then builds the sequence (cpp:1843-1855)
         prepared = true;
@@ -170,7 +468,7 @@ namespace dspcore
 
     int Engine::latencySamples() const
     {
-        return graph.getLatencySamples();   // set from the render sequence (cpp:1990): L_lim at level 1
+        return graph.getLatencySamples();   // set from the render sequence (cpp:1990): the longest path to the output
     }
 
     void Engine::process (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi, const juce::AudioPlayHead* playHead) noexcept DSPCORE_NONBLOCKING
@@ -320,7 +618,7 @@ namespace dspcore
         const juce::ScopedLock lock (writers);
 
         if (active[(size_t) id].exchange (on) != on)
-            rebuildConnections();
+            rebuildConnections();   // fades per spec 4 once prepared
     }
 
     bool Engine::isActive (DeviceId id) const
@@ -486,7 +784,7 @@ namespace dspcore
             if ((DeviceId) i != DeviceId::master && (DeviceId) i != DeviceId::input)
                 active[(size_t) i] = s.active[(size_t) i];
 
-        rebuildConnections();   // at once on the message thread, else posted there
+        rebuildConnections();   // on the message thread now (fading if prepared), else posted there
 
         for (int pad = 0; pad < numPads; ++pad)
         {

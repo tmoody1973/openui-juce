@@ -33,19 +33,6 @@ namespace dspcore
         void followTempo (const Clock* clock) noexcept { tempoSource = clock; }
 
     private:
-        /** A raised-cosine fade (FadeShape.h) of exactly `length` samples: sample k (0-based) is
-            from + (to - from) shape((k + 1)/length), so the last one is exactly `to`. Counted in integers. */
-        struct Fade
-        {
-            float value = 0.0f, from = 0.0f, to = 0.0f;
-            int length = 0, position = 0;
-
-            void snap (float v) noexcept { value = from = to = v; length = position = 0; }
-            bool active() const noexcept { return position < length; }
-            void retarget (float target, int samples) noexcept DSPCORE_NONBLOCKING;
-            float next() noexcept DSPCORE_NONBLOCKING;
-        };
-
         static constexpr int controlStep = 32;   // samples between control reads while no p-value glides
         static constexpr int maxChannels = 2;
 

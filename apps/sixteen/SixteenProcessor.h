@@ -112,6 +112,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout (dspcore::ParamRefs& refsOut);
 
     void timerCallback() override;
+    void reportLatency();
     void drainAnalysis();
     void applyPadsCap();
     void loadKitReferences();

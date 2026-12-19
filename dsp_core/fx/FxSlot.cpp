@@ -8,28 +8,6 @@ namespace dspcore
         int fxSlotSamples (double seconds, double fs) noexcept { return (int) std::lround (seconds * fs); }
     }
 
-    void FxSlot::Fade::retarget (float target, int samples) noexcept DSPCORE_NONBLOCKING
-    {
-        from = value;
-        to = target;
-        length = samples;
-        position = 0;
-
-        if (samples <= 0)
-            value = to;
-    }
-
-    float FxSlot::Fade::next() noexcept DSPCORE_NONBLOCKING
-    {
-        if (position < length)
-        {
-            ++position;
-            value = position == length ? to : from + (to - from) * raisedCosine ((float) ((double) position / (double) length));
-        }
-
-        return value;
-    }
-
     FxSlot::FxSlot (const FxRefs& r, std::span<const FxKindRow> kinds) : refs (r), table (kinds) {}
 
     void FxSlot::prepare (double sampleRate, int maxBlock)

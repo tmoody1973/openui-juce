@@ -79,12 +79,21 @@ void SixteenProcessor::loadPadsInBackground()
 }
 
 /** Message thread, every tick: frees retired sample buffers, drains the analysis tap (so meters and loudness
-    advance with no editor open) and forwards the 26 s limit switch to the sample store. */
+    advance with no editor open), forwards the 26 s limit switch to the sample store, and lets the rack follow its
+    parameters (positions, inputs, a slot's latency; spec 2.4), re-reporting the latency after a rebuild. */
 void SixteenProcessor::timerCallback()
 {
     engine.samples().collectGarbage();
     drainAnalysis();
     applyPadsCap();
+    engine.rebuildConnections();   // nothing happens when nothing moved
+    reportLatency();
+}
+
+void SixteenProcessor::reportLatency()
+{
+    if (const auto latency = engine.latencySamples(); latency != getLatencySamples())
+        setLatencySamples (latency);   // juce_AudioProcessor.h:853: tells the host
 }
 
 void SixteenProcessor::drainAnalysis()
@@ -123,7 +132,7 @@ void SixteenProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     tapPrepared.store (true);
-    setLatencySamples (engine.latencySamples());
+    reportLatency();
 }
 
 void SixteenProcessor::releaseResources()

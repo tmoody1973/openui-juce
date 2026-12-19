@@ -1,6 +1,9 @@
 """Whole-processor rows (spec 7.2): X1 block-size invariance, X2 rate switch, X3 chaos, R2 state round trip, and the
 G10 allocation row (spec 6). The engine runs with every device active: the factory kit on all 16 pads, synths 1-3,
-the effect slots (prepared, unconnected at level 1), the master, the input."""
+the master, the input, and the eight effect slots, one of each kind, routed by rack level 2 (spec 2.4: default
+positions and Auto inputs chain synth 3 -> Fx 1 ... Fx 8 -> master), so G10's channel-4 chords flow through all eight
+kinds (entry criterion 3). R2 keeps its own parameters: the same chain after synth 2 (synth 3 and Fx 5 are off), EQ
+in every slot but Fx 2's reverb."""
 import random
 from pathlib import Path
 
@@ -16,6 +19,7 @@ KIT_ORDER = ["kick_deep", "kick_punch", "snare_body", "snare_crack", "clap", "ri
              "hat_open", "crash", "ride", "tom_low", "tom_mid", "tom_high", "cowbell", "blip"]
 ALL_DEVICES = ["pads", "synth1", "synth2", "synth3"] + [f"fx{n}" for n in range(1, 9)] + ["master", "input"]
 PRIMES = [1, 3, 7, 13, 37, 113, 257, 512]
+ROUTED_KINDS = {f"fx{n}_type": n - 1 for n in range(1, 9)}   # EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive, Limiter
 
 
 def _stereo(x):
@@ -26,7 +30,7 @@ def _stereo(x):
 def _engine_scenario(fs, length, midi, blocks, extra=None):
     s = {"sampleRate": fs, "blockSizes": blocks, "lengthSamples": length, "device": "engine", "deviceIndex": 2,
          "active": ALL_DEVICES, "samples": {str(i + 1): str(KIT / f"{n}.wav") for i, n in enumerate(KIT_ORDER)},
-         "patterns": {"7": [100, 0] * 8}, "params": {"seq_play": 1, "seq_swing": 58},
+         "patterns": {"7": [100, 0] * 8}, "params": {"seq_play": 1, "seq_swing": 58, **ROUTED_KINDS},
          "midi": midi}
     s.update(extra or {})
     return s
@@ -67,7 +71,10 @@ def _x2_engine(ctx):
         if i:
             switches.append({"sample": start, "sampleRate": fs})
         start += n
-    scenario = _engine_scenario(CHAIN[0], start, midi, [512], {"rateSwitches": switches})
+    # Every slot keeps its default kind (EQ, no latency of its own): the row's mark is latency = L_lim at the new rate,
+    # so a Drive in the chain (L_os) is left out here; X1, R2 and G10 carry the eight kinds.
+    scenario = _engine_scenario(CHAIN[0], start, midi, [512], {"rateSwitches": switches,
+                                                              "params": {"seq_play": 1, "seq_swing": 58}})
     y, report = ctx.render("X2_engine", scenario, np.concatenate(parts))
     bad = int(np.count_nonzero(~np.isfinite(y)))
     lat = report["latencyAfterSwitch"]

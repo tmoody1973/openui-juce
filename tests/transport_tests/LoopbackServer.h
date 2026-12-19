@@ -1,6 +1,9 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+
+#include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cstdlib>
 #include <string>
@@ -75,11 +78,14 @@ private:
         if (headEnd == std::string::npos)
             return;
 
+        // Header names are case-insensitive (RFC 9110), so match Content-Length in any case.
         size_t length = 0;
-        const auto at = received.find ("Content-Length:");
+        auto lowerHead = received.substr (0, headEnd);
+        std::transform (lowerHead.begin(), lowerHead.end(), lowerHead.begin(), [] (unsigned char c) { return (char) std::tolower (c); });
+        const auto at = lowerHead.find ("content-length:");
 
         if (at != std::string::npos)
-            length = (size_t) std::atoi (received.c_str() + at + 15);
+            length = (size_t) std::atoi (lowerHead.c_str() + at + 15);
 
         while (received.size() < headEnd + 4 + length && ! threadShouldExit())
         {

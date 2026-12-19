@@ -152,7 +152,7 @@ public:
             expect (req.startsWith ("POST /v1/messages "), req.substring (0, 40));
             expect (req.containsIgnoreCase ("X-Test: yes"));
             expect (req.containsIgnoreCase ("content-type: application/json"));
-            expect (req.endsWith ("{\"hello\":\"world\"}"));
+            expect (req.endsWith ("{\"hello\":\"world\"}"), "request ends: " + req.getLastCharacters (60).quoted());
         }
 
         beginTest ("idle timeout fails the request");

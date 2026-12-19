@@ -28,4 +28,5 @@
 #include "midi/MidiRouter.cpp"
 #include "engine/DeviceNode.cpp"
 #include "engine/SavedState.cpp"
+#include "engine/RackRouting.cpp"
 #include "engine/Engine.cpp"

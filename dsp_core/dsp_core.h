@@ -79,4 +79,5 @@
 #include "midi/NoteStage.h"
 #include "engine/DeviceNode.h"
 #include "engine/SavedState.h"
+#include "engine/RackRouting.h"
 #include "engine/Engine.h"

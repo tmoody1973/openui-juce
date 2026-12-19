@@ -44,33 +44,10 @@ namespace dspcore
 
     namespace
     {
-        // fx{n}_input's choice index is the routing token (Parameters.cpp, paramFxInputChoices): 0 Auto, 1 Pads,
-        // 2-4 Synth 1-3, 5-7 their pre-filter taps, 8-15 Fx 1-8, 16 Input.
-        constexpr int tokenAuto = 0, tokenPads = 1, tokenSynth = 2, tokenPreFilter = 5, tokenFx = 8, tokenInput = 16,
-                      numTokens = 17;
+        using namespace rack;   // the routing tokens and device helpers (RackRouting.h)
+
         constexpr double addRemoveSeconds = 0.020, dipSeconds = 0.010;   // spec 4
         constexpr int settleMs = 5;
-
-        bool isFx (DeviceId id) noexcept     { return (int) id >= (int) DeviceId::fx1 && (int) id <= (int) DeviceId::fx8; }
-        bool isSynth (DeviceId id) noexcept  { return (int) id >= (int) DeviceId::synth1 && (int) id <= (int) DeviceId::synth3; }
-        int fxIndex (DeviceId id) noexcept    { return (int) id - (int) DeviceId::fx1; }
-        int synthIndex (DeviceId id) noexcept { return (int) id - (int) DeviceId::synth1; }
-
-        int tokenOf (DeviceId id) noexcept
-        {
-            if (id == DeviceId::pads)  return tokenPads;
-            if (id == DeviceId::input) return tokenInput;
-            return isSynth (id) ? tokenSynth + synthIndex (id) : tokenFx + fxIndex (id);
-        }
-
-        DeviceId deviceOfToken (int token) noexcept
-        {
-            if (token == tokenPads)       return DeviceId::pads;
-            if (token == tokenInput)      return DeviceId::input;
-            if (token < tokenPreFilter)   return synthId (token - tokenSynth);
-            if (token < tokenFx)          return synthId (token - tokenPreFilter);
-            return fxId (token - tokenFx);
-        }
     }
 
     Engine::Engine (const ParamRefs& r, bool effect, FactoryLookup f)
@@ -282,7 +259,7 @@ namespace dspcore
         }
     }
 
-    /** Spec 2.4 over the devices in `wired`. */
+    /** Spec 2.4 (and Amendment 16, in resolveInputs) over the devices in `wired`. */
     Engine::Plan Engine::planRouting (const DeviceSet& wired) const
     {
         const auto& n = *nodes;
@@ -299,54 +276,12 @@ namespace dspcore
         });
 
         const auto& names = refs.fx[0].input->choices;
-        std::array<int, numTokens> takenBy;   // the effect taking each output, -1 none
-        std::array<int, numFx> takes {};      // each effect's accepted input token, 0 none
-        takenBy.fill (-1);
+        const auto in = resolveInputs (order, wired, [this] (int fx) { return refs.fx[(size_t) fx].input->getIndex(); }, names);
+        const auto& takenBy = in.takenBy;
+        plan.diagnostics = in.diagnostics;
 
-        const auto loops = [&takes] (int token, int fx)
-        {
-            for (int hops = 0; token >= tokenFx && token < tokenInput && hops <= numFx; ++hops)
-            {
-                if (token - tokenFx == fx)
-                    return true;
-
-                token = takes[(size_t) (token - tokenFx)];
-            }
-
-            return false;
-        };
-
-        for (size_t k = 0; k < order.size(); ++k)
-        {
-            if (! isFx (order[k]))
-                continue;
-
-            const auto fx = fxIndex (order[k]);
-            const auto me = names[tokenFx + fx];
-            const auto choice = refs.fx[(size_t) fx].input->getIndex();
-            const auto token = choice != tokenAuto ? choice : (k > 0 ? tokenOf (order[k - 1]) : tokenAuto);
-            const auto source = names[token];
-
-            auto& heard = plan.heard[(size_t) fx];
-
-            if (token == tokenAuto)
-                heard.silence = me + " has no device above it; " + me + " gets silence.";
-            else if (! wired[(size_t) deviceOfToken (token)])
-                heard.silence = me + " takes " + source + ", which is not in the rack; " + me + " gets silence.";
-            else if (loops (token, fx))
-                heard.silence = me + " taking " + source + " would make a loop; " + me + " gets silence.";
-            else if (takenBy[(size_t) token] >= 0)
-                heard.silence = names[tokenFx + takenBy[(size_t) token]] + " and " + me + " both take " + source + "; " + me + " gets silence.";
-            else
-            {
-                takenBy[(size_t) token] = fx;
-                takes[(size_t) fx] = token;
-                heard.source = source;
-            }
-
-            if (heard.silence.isNotEmpty())
-                plan.diagnostics.add (heard.silence);
-        }
+        for (size_t fx = 0; fx < numFx; ++fx)
+            plan.heard[fx] = { in.source[fx], in.silence[fx] };
 
         const auto edge = [&plan] (EngineNodeId from, EngineNodeId to, int channel = 0) { plan.edges.push_back ({ from.uid, to.uid, channel }); };
         const auto out = [&n] (int token)

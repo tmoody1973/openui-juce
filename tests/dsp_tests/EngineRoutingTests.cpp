@@ -11,7 +11,7 @@ namespace
 
     constexpr double routeFs = 48000.0;
     constexpr int routeBlock = 64;
-    constexpr int inputSynth1 = 2, inputSynth1PreFilter = 5, inputFx1 = 8;   // fx{n}_input choice indices (Parameters.cpp)
+    constexpr int inputPads = 1, inputSynth1 = 2, inputSynth1PreFilter = 5, inputFx1 = 8;   // fx{n}_input choice indices (Parameters.cpp)
 
     juce::File routeKit (const char* name)
     {
@@ -157,6 +157,9 @@ public:
         testRemovedDeviceIsReset();
         testInputHeadsTheRack();
         testNotInTheRack();
+        testNamedInputBeatsAuto();
+        testTwoNamedOnPads();
+        testAutoChainLoopRefused();
     }
 
 private:
@@ -527,6 +530,69 @@ private:
         rig.run (4 * routeBlock, juce::MidiBuffer {});
         expectEquals (rig.engine->routingDiagnostics().joinIntoString (" | "),
                       juce::String ("Fx 1 takes Synth 3, which is not in the rack; Fx 1 gets silence."));
+    }
+
+    /** Amendment 16's example: the named input is resolved first, so the Auto EQ goes in series after the reverb. */
+    void testNamedInputBeatsAuto()
+    {
+        beginTest ("named input beats auto: pads, auto EQ at 3, reverb at 7 on Pads gives pads -> reverb -> EQ -> master, "
+                   "no diagnostic, nothing silent");
+        RouteRig rig ({ DeviceId::fx1, DeviceId::fx4 });
+        rig.set (rig.refs.rack.padsPosition, 1);
+        rig.set (rig.refs.rack.fxPosition[0], 3);   // Fx 1, the EQ, on Auto
+        rig.set (rig.refs.rack.fxPosition[3], 7);   // Fx 4, the "reverb", names Pads
+        rig.set (rig.refs.fx[3].input, inputPads);
+        rig.set (rig.refs.fx[3].mix, 0.0f);         // Fx 4 passes its input exactly
+        rig.attenuate (0);
+        rig.engine->prepare (routeFs, 512);
+        const auto y = rig.run ((int) padPart, padThenSynth());
+
+        expect (rig.engine->routingDiagnostics().isEmpty(), rig.engine->routingDiagnostics().joinIntoString (" | "));
+        expectEquals (rig.engine->effectHears (3).source, juce::String ("Pads"), "the reverb takes the pads");
+        expectEquals (rig.engine->effectHears (0).source, juce::String ("Fx 4"), "the EQ takes the reverb's output");
+        expect (rig.engine->effectHears (0).silence.isEmpty() && rig.engine->effectHears (3).silence.isEmpty(), "nothing is silent");
+
+        const auto ref = dryReference();   // synth 1 is silent before padPart
+        const auto ratio = routePeak (y, 0, padPart) / routePeak (ref, 0, padPart);
+        expectLessThan (ratio, 0.35f, "the pads reach the master through the EQ");
+        expectGreaterThan (ratio, 0.0f, "and are heard");
+    }
+
+    void testTwoNamedOnPads()
+    {
+        beginTest ("two named inputs on Pads: lower position wins, the other silent with a diagnostic");
+        RouteRig rig ({ DeviceId::fx2, DeviceId::fx6 });
+        rig.set (rig.refs.rack.fxPosition[1], 8);
+        rig.set (rig.refs.rack.fxPosition[5], 4);
+        rig.set (rig.refs.fx[1].input, inputPads);
+        rig.set (rig.refs.fx[5].input, inputPads);
+        rig.engine->prepare (routeFs, 512);
+        rig.run (4 * routeBlock, juce::MidiBuffer {});
+
+        expectEquals (rig.engine->routingDiagnostics().joinIntoString (" | "),
+                      juce::String ("Fx 6 and Fx 2 both take Pads; Fx 2 gets silence."));
+        expectEquals (rig.engine->effectHears (5).source, juce::String ("Pads"));
+        expect (rig.engine->effectHears (1).source.isEmpty());
+    }
+
+    /** Fx 5 (3) names Fx 3 and Fx 6 (9) names Fx 5; Fx 3 (4) on Auto: its source, Fx 5, is taken, so it follows the chain
+        to Fx 6, whose output feeds back into Fx 3. Refused. */
+    void testAutoChainLoopRefused()
+    {
+        beginTest ("auto chaining that would loop is refused with silence and a diagnostic");
+        RouteRig rig ({ DeviceId::fx3, DeviceId::fx5, DeviceId::fx6 });
+        rig.set (rig.refs.rack.padsPosition, 1);
+        rig.set (rig.refs.rack.fxPosition[4], 3);
+        rig.set (rig.refs.rack.fxPosition[2], 4);
+        rig.set (rig.refs.rack.fxPosition[5], 9);
+        rig.set (rig.refs.fx[4].input, inputFx1 + 2);   // Fx 5 takes Fx 3
+        rig.set (rig.refs.fx[5].input, inputFx1 + 4);   // Fx 6 takes Fx 5
+        rig.engine->prepare (routeFs, 512);
+        rig.run (4 * routeBlock, juce::MidiBuffer {});
+
+        expectEquals (rig.engine->routingDiagnostics().joinIntoString (" | "),
+                      juce::String ("Fx 3 taking Fx 6 would make a loop; Fx 3 gets silence."));
+        expect (rig.engine->effectHears (2).source.isEmpty(), "Fx 3 gets silence");
     }
 };
 

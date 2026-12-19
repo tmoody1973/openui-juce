@@ -30,5 +30,13 @@ namespace dspcore
 
         /** Reads what write() wrote; missing parts come back empty (nothing active, no sources, empty patterns). */
         RackState read (const juce::ValueTree&);
+
+        /** One flag per device id as a string of '0' and '1' (the Panel node's `placed` and `removed` properties). */
+        using DeviceFlags = std::array<std::atomic<bool>, numDeviceIds>;
+        juce::String writeFlags (const DeviceFlags&);
+
+        /** Reads what writeFlags() wrote into `flags`; a missing or short string reads as false (an older save has no such
+            property: nothing placed, nothing removed). */
+        void readFlags (const juce::String&, DeviceFlags& flags);
     }
 }

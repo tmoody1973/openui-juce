@@ -213,12 +213,10 @@ void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
 
     tree.getOrCreateChildWithName (dspcore::savedstate::panel, nullptr).setProperty ("source", panelSource(), nullptr);
 
-    juce::String placedFlags;   // one 0/1 per device id: the slots a panel has placed (decision 023)
-
-    for (const auto& flag : placed)
-        placedFlags << (flag.load() ? '1' : '0');
-
-    tree.getChildWithName (dspcore::savedstate::panel).setProperty ("placed", placedFlags, nullptr);
+    // One 0/1 per device id: the slots a panel has placed (decision 023), and those a header's remove key took off (S9).
+    auto panelNode = tree.getChildWithName (dspcore::savedstate::panel);
+    panelNode.setProperty ("placed", dspcore::savedstate::writeFlags (placed), nullptr);
+    panelNode.setProperty ("removed", dspcore::savedstate::writeFlags (removed), nullptr);
 
     juce::MemoryOutputStream stream (destData, false);
     tree.writeToStream (stream);
@@ -245,10 +243,9 @@ void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
 
     setPanelSource (restored.getChildWithName (dspcore::savedstate::panel)["source"].toString());   // none saved: no panel
 
-    const auto placedFlags = restored.getChildWithName (dspcore::savedstate::panel)["placed"].toString();   // none saved: all false
-
-    for (size_t i = 0; i < placed.size(); ++i)
-        placed[i] = (int) i < placedFlags.length() && placedFlags[(int) i] == '1';
+    const auto panelNode = restored.getChildWithName (dspcore::savedstate::panel);   // none saved (an older project): all false
+    dspcore::savedstate::readFlags (panelNode["placed"].toString(), placed);
+    dspcore::savedstate::readFlags (panelNode["removed"].toString(), removed);
     ++hostRestores;   // after the source: an editor that sees the count move reads the new source
     loadPadsInBackground();
 }
@@ -412,8 +409,138 @@ void SixteenProcessor::setDeviceActive (const juce::String& kind, int slot, bool
     }
 
     placed[(size_t) *id] = true;   // on or off, it has had its place: switching it on again keeps it, and starting settings never repeat
+    removed[(size_t) *id] = false;   // off: its Device left the panel, so the mark goes with it; on: it is back on the rack
 
     engine.setActive (*id, on);
+}
+
+namespace
+{
+    void setWithGesture (juce::RangedAudioParameter& p, float plain)
+    {
+        p.beginChangeGesture();
+        p.setValueNotifyingHost (p.convertTo0to1 (plain));
+        p.endChangeGesture();
+    }
+}
+
+int SixteenProcessor::moveDevice (const juce::String& kind, int slot, int position, const juce::String& input)
+{
+    const auto id = rackDevice (kind, slot);
+
+    if (! id.has_value() || ! engine.isActive (*id))
+        return 0;
+
+    if (input.isNotEmpty())
+    {
+        auto* choice = kind == "effect" ? dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (dspcore::deviceName (*id) + "_input")) : nullptr;
+        const auto index = choice != nullptr ? choice->choices.indexOf (input) : -1;   // the exact name
+
+        if (index < 0)
+            return 0;
+
+        if (choice->getIndex() != index)
+            setWithGesture (*choice, (float) index);
+    }
+
+    std::vector<DeviceId> order;   // the active devices in rack order, without the one that moves
+
+    for (const auto other : rackOrder())
+        if (other != *id && engine.isActive (other))
+            order.push_back (other);
+
+    std::stable_sort (order.begin(), order.end(), [this] (DeviceId a, DeviceId b)
+    {
+        return devicePosition (kindOf (a), slotOf (a)) < devicePosition (kindOf (b), slotOf (b));
+    });
+
+    const auto place = juce::jlimit (1, (int) order.size() + 1, position);
+    order.insert (order.begin() + (place - 1), *id);
+
+    for (size_t i = 0; i < order.size(); ++i)
+        if (devicePosition (kindOf (order[i]), slotOf (order[i])) != (int) i + 1)
+            if (auto* p = apvts.getParameter (dspcore::deviceName (order[i]) + "_position"))
+                setWithGesture (*p, (float) (i + 1));
+
+    return place;
+}
+
+bool SixteenProcessor::removeDevice (const juce::String& kind, int slot)
+{
+    const auto id = rackDevice (kind, slot);
+
+    if (! id.has_value() || ! engine.isActive (*id))
+        return false;
+
+    const auto from = devicePosition (kind, slot);
+    removed[(size_t) *id] = true;
+    engine.setActive (*id, false);   // spec 4: a 20 ms fade, then the node is disconnected and reset
+
+    for (const auto other : rackOrder())   // design 5a: the devices after it move up one
+        if (engine.isActive (other))
+            if (const auto at = devicePosition (kindOf (other), slotOf (other)); at > from)
+                if (auto* p = apvts.getParameter (dspcore::deviceName (other) + "_position"))
+                    setWithGesture (*p, (float) (at - 1));
+
+    return true;
+}
+
+bool SixteenProcessor::isDeviceRemoved (const juce::String& kind, int slot) const
+{
+    const auto id = rackDevice (kind, slot);
+    return id.has_value() && removed[(size_t) *id].load();
+}
+
+sixteen::EffectSource SixteenProcessor::effectSource (int slot) const
+{
+    if (slot < 1 || slot > dspcore::numFx)
+        return {};
+
+    const auto heard = engine.effectHears (slot - 1);
+    sixteen::EffectSource s;
+    s.name = heard.source;
+    s.silence = heard.silence;
+
+    // The engine's names are the fx{n}_input choices: "Pads", "Synth N", "Synth N pre-filter", "Fx N", "Input".
+    if (s.name == "Pads")
+    {
+        s.kind = "pads";
+        s.slot = 1;
+    }
+    else if (s.name.startsWith ("Synth ") || s.name.startsWith ("Fx "))
+    {
+        s.kind = s.name.startsWith ("Synth ") ? "synth" : "effect";
+        s.slot = s.name.fromFirstOccurrenceOf (" ", false, false).getIntValue();
+        s.preFilter = s.name.endsWith ("pre-filter");
+    }
+
+    return s;
+}
+
+juce::String SixteenProcessor::unusedReason (const juce::String& parameterId) const
+{
+    if (! parameterId.startsWith ("fx") || ! parameterId.contains ("_p"))
+        return {};
+
+    const auto slot = parameterId.substring (2).getIntValue();
+    const auto suffix = parameterId.fromFirstOccurrenceOf ("_", false, false);
+
+    if (slot < 1 || slot > dspcore::numFx || suffix.length() != 2 || suffix[0] != 'p')
+        return {};
+
+    const auto p = suffix.getTrailingIntValue() - 1;
+    const auto type = params.fx[(size_t) (slot - 1)].type->get();
+    const auto used = dspcore::fxUsedSettings (type);
+    const auto* kind = dspcore::findKind (type);
+
+    if (p < 0 || p >= dspcore::numFxParams || p < used || kind == nullptr)
+        return {};
+
+    static const juce::StringArray counts { "no", "one", "two", "three", "four", "five", "six" };
+    const juce::String name (kind->name);
+    const auto noun = name == "EQ" ? name : name.toLowerCase();
+    const auto article = juce::String ("AEIOU").containsChar (noun[0]) ? "An " : "A ";
+    return article + noun + " uses " + counts[used] + " setting" + (used == 1 ? "" : "s") + "; this one does nothing.";
 }
 
 juce::StringArray SixteenProcessor::applyStartingSettings (const juce::String& kind, int slot, const juce::var& settings)
@@ -559,6 +686,12 @@ sixteen::RackHost SixteenProcessor::toolRackHost()
 
         return out;
     };
+
+    if (auto* input = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter ("fx1_input")))
+        host.fxInputs = input->choices;
+
+    host.move = [this] (const juce::String& kind, int slot, int position, const juce::String& input) { return moveDevice (kind, slot, position, input); };
+    host.remove = [this] (const juce::String& kind, int slot) { return removeDevice (kind, slot); };
 
     host.activate = [this] (const juce::String& kind, int slot, int position, const juce::String& effectType)
     {

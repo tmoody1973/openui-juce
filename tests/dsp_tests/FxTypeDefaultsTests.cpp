@@ -40,9 +40,79 @@ public:
         testSetEffectType();
         testTypeAloneKeepsValues();
         testRestoreKeepsSavedValues();
+        testParamText();
     }
 
 private:
+    /** Decision 024: fx{n}_p1-p6 read in the slot's current type's units (spec 3.3.x), through the curve the engine uses. */
+    void testParamText()
+    {
+        FxDefaultsRig rig;
+        auto& p = rig.fx (0).p;
+        // As a host asks: through AudioProcessorParameter, where getText and getValueForText are public.
+        const auto param = [&p] (int i) -> juce::AudioProcessorParameter& { return *p[(size_t) i]; };
+        const auto text = [&param] (int i, float v) { return param (i).getText (v, 0); };
+
+        beginTest ("fx param text follows the type");
+        {
+            expectEquals (text (0, 0.5f), juce::String ("0 dB"), "EQ p1 at 0.5: the low shelf at 0 dB");
+            expectEquals (text (0, 1.0f), juce::String ("+18.0 dB"));
+            expectEquals (text (0, 0.0f), juce::String ("-18.0 dB"));
+            expectEquals (text (1, 0.0f), juce::String ("20 Hz"), "EQ p2 runs 20 to 500 Hz");
+            expectEquals (text (3, 1.0f), juce::String ("8 kHz"), "EQ p4 tops out at 8 kHz");
+
+            rig.setType (0, 1);   // a compressor: the same values now read in its units
+            const auto attack = text (2, 0.5f);
+            expect (attack.endsWith (" ms"), "Compressor p3 is an attack time: " + attack);
+            expectEquals (attack, juce::String (fxmap::logarithmic (0.5f, 0.1f, 100.0f), 1) + " ms", "on the engine's log curve (3.16 ms)");
+            expectEquals (text (1, 0.5f), juce::String ("4.0:1"), "the ratio's mid is 4");
+            expectEquals (text (0, 0.7f), juce::String ("-18.0 dB"), "threshold, linear -60 to 0 dB");
+
+            rig.setType (0, 2);
+            expectEquals (text (3, 0.5f), juce::String ("1/8"), "Delay p4 is the sync step");
+            expectEquals (text (3, 0.0f), juce::String ("Free"));
+            expectEquals (text (4, 1.0f), juce::String ("On"), "Delay p5 ping-pong");
+            expectEquals (text (1, 1.0f), juce::String ("95%"), "Delay feedback tops out at 95 %");
+        }
+
+        beginTest ("unused fx param reads a dash");
+        {
+            const auto dash = juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x93"));   // spec 3.3: "the display shows '–'"
+            rig.setType (0, 1);
+            expectEquals (text (5, 0.3f), dash, "Compressor p6 does nothing");
+            expectEquals (text (4, 0.3f), juce::String ("+7.2 dB"), "p5, make-up (0 to +24 dB), is used");
+            rig.setType (0, 7);
+            expectEquals (text (2, 0.3f), dash, "the limiter uses two settings");
+            rig.setType (0, 20);
+            expectEquals (text (0, 0.3f), dash, "a type with no kind uses none");
+
+            for (int type = 0; type < 8; ++type)
+                for (int i = 0; i < dspcore::numFxParams; ++i)
+                    expect (dspcore::fxSettingName (type, i).isEmpty() == (i >= dspcore::fxUsedSettings (type)),
+                            "used settings come first: type " + juce::String (type) + " p" + juce::String (i + 1));
+        }
+
+        beginTest ("fx param text round-trips");
+        {
+            for (int type = 0; type < 8; ++type)
+            {
+                rig.setType (0, type);
+
+                for (int i = 0; i < dspcore::fxUsedSettings (type); ++i)
+                    for (const auto v : { 0.0f, 0.13f, 0.5f, 0.77f, 1.0f })
+                    {
+                        const auto shown = text (i, v);
+                        const auto back = param (i).getValueForText (shown);
+                        expectEquals (text (i, back), shown, "type " + juce::String (type) + " p" + juce::String (i + 1) + " at " + juce::String (v));
+                    }
+            }
+
+            rig.setType (0, 0);
+            expectWithinAbsoluteError (param (0).getValueForText ("+2.0 dB"), (2.0f + 18.0f) / 36.0f, 1.0e-6f, "text to value on the EQ gain's linear curve");
+            expectWithinAbsoluteError (param (3).getValueForText ("1.2 kHz"), (float) (std::log (1200.0 / 200.0) / std::log (40.0)), 1.0e-5f, "and on a log curve");
+        }
+    }
+
     void expectSlotHolds (const dspcore::FxRefs& fx, int type)
     {
         const auto d = dspcore::fxDefaultsFor (type);

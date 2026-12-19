@@ -80,6 +80,28 @@ public:
     /** The device's `{device}_position`, 0 for a bad kind or slot. */
     int devicePosition (const juce::String& kind, int slot) const;
 
+    /** Message thread. S9 (spec 2.4, design 5a): moves an active device to `position`, clamped to 1 .. the number of active
+        devices; the active devices are numbered 1 up in their new order, each changed position written as one gesture (so the
+        devices between shift one place). With `input` (an effect only) also sets `fx{n}_input` to that choice name. Answers the
+        new position; 0 for a bad kind or slot, an inactive device, or an unknown input (then nothing changes). */
+    int moveDevice (const juce::String& kind, int slot, int position, const juce::String& input = {});
+
+    /** Message thread. S9: the header's Remove key. Switches an active device off (the engine's 20 ms fade, spec 4), marks it
+        removed, and moves the active devices after it up one place. The mark is saved with the project, keeps a Device that
+        still names the slot from switching it on, and is cleared when that Device leaves (setDeviceActive off) or the slot is
+        switched on. False for a bad kind or slot, or an inactive device. */
+    bool removeDevice (const juce::String& kind, int slot);
+
+    /** True while the device is marked removed (see removeDevice). Any thread. */
+    bool isDeviceRemoved (const juce::String& kind, int slot) const;
+
+    /** Decision 024: what effect slot 1-8 hears in the routing the engine applied. Message thread. */
+    sixteen::EffectSource effectSource (int slot) const;
+
+    /** Decision 024: why `fx{n}_p{k}` does nothing under its slot's current type ("A compressor uses five settings; this one does
+        nothing."); empty for a used setting or any other ID. Any thread but the audio thread. */
+    juce::String unusedReason (const juce::String& parameterId) const;
+
     /** Test seam: runs on the loader thread after an audition job's staleness check and before its decode, so a test can land
         a stop in exactly that gap. Set before any audition; null in the product. */
     std::function<void()> auditionTestHook;
@@ -130,6 +152,7 @@ private:
     std::atomic<bool> tapPrepared { false };    // the tap is only read between prepareToPlay and releaseResources
     int appliedPadsCap = -1;                    // last value sent to the sample store; -1 = not yet
     std::atomic<int> hostRestores { 0 };
+    dspcore::savedstate::DeviceFlags removed {};   // devices a header's remove key took off (S9); saved with the project
     std::array<std::atomic<bool>, dspcore::numDeviceIds> placed {};   // devices a panel has placed: they keep their rack position and never get starting settings again; saved with the project (a host may restore on any thread)
     juce::CriticalSection panelLock;            // guards panelText; never taken on the audio thread
     juce::String panelText;

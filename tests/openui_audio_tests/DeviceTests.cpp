@@ -2,12 +2,30 @@
 
 #include "FormTestHarness.h"
 
+#include <tuple>
+
 using namespace openui;
 using namespace openui::formtest;
 
 namespace
 {
     struct Call { juce::String kind; int slot; bool on; };
+
+    /** The first button inside `c` whose text is `text`. */
+    juce::Button* buttonIn (juce::Component* c, const juce::String& text)
+    {
+        if (c == nullptr)
+            return nullptr;
+
+        if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == text)
+            return b;
+
+        for (auto* child : c->getChildren())
+            if (auto* found = buttonIn (child, text))
+                return found;
+
+        return nullptr;
+    }
 
     struct DeviceRig
     {
@@ -247,6 +265,68 @@ struct DeviceTests : juce::UnitTest
             r.services.removed = [] (juce::String kind, int slot) { return kind == "synth" && slot == 2; };
             r.load ("root = Stack([bass])\nbass = Device(\"synth\", 2, [])\n");
             expectEquals (r.ons(), 0, "never switched on");
+        }
+
+        beginTest ("header buttons move and remove through the host");
+        {
+            DeviceRig r;
+            std::vector<std::tuple<juce::String, int, int>> moves;
+            std::vector<std::pair<juce::String, int>> removes;
+            r.services.move = [&moves] (juce::String kind, int slot, int position) { moves.emplace_back (kind, slot, position); };
+            r.services.remove = [&removes] (juce::String kind, int slot) { removes.emplace_back (kind, slot); };
+            r.load ("root = Stack([bass])\nbass = Device(\"synth\", 2, [])\n");   // the fake host puts synth 2 at 4
+
+            for (const auto* key : { "Up", "Down", "Remove" })
+            {
+                auto* button = buttonIn (r.device ("bass"), key);
+                expect (button != nullptr && button->isVisible(), juce::String ("the header has ") + key);
+
+                if (button != nullptr)
+                    button->triggerClick();
+
+                fmPump();
+            }
+
+            expectEquals ((int) moves.size(), 2);
+
+            if (moves.size() == 2)
+            {
+                expect (moves[0] == std::make_tuple (juce::String ("synth"), 2, 3), "up: one place earlier");
+                expect (moves[1] == std::make_tuple (juce::String ("synth"), 2, 5), "down: one place later");
+            }
+
+            expect (removes.size() == 1 && removes[0] == std::make_pair (juce::String ("synth"), 2), "remove asks the host");
+            expect (buttonIn (r.device ("bass"), "Bypass") == nullptr || ! buttonIn (r.device ("bass"), "Bypass")->isVisible(),
+                    "no host values to bind: no bypass switch");
+        }
+
+        beginTest ("a removed device shows collapsed until its statement leaves");
+        {
+            DeviceRig r;
+            bool removed = false;
+            r.services.removed = [&removed] (juce::String kind, int slot) { return removed && kind == "synth" && slot == 2; };
+            r.load ("root = Stack([bass])\nbass = Device(\"synth\", 2, [body])\nbody = Stack([Button(\"Inside\")])\n");
+            auto* device = r.device ("bass");
+            const auto full = device->getPreferredHeight (400);
+            expect (! device->isCollapsed() && buttonIn (device, "Inside")->isVisible(), "open while on the rack");
+
+            removed = true;   // its header's remove button took it off
+            expect (fmWaitFor ([device] { return device->isCollapsed(); }, 2000), "collapsed once the host says it is removed");
+            const auto shownIn = [device] (juce::Component* c)   // visible up to the Device (no window here, so not isShowing)
+            {
+                for (; c != nullptr && c != device; c = c->getParentComponent())
+                    if (! c->isVisible())
+                        return false;
+
+                return c == device;
+            };
+            expect (! shownIn (buttonIn (device, "Inside")) && ! shownIn (buttonIn (device, "Remove")), "the body and the keys are hidden");
+            expectLessThan (device->getPreferredHeight (400), full, "only the header is left");
+
+            r.panel.applyPatch ("root = Stack([])\n");   // the statement leaves: the slot is let go, so the host can forget the mark
+            r.panel.flushForTesting();
+            fmPump();
+            expect (! r.calls.empty() && ! r.calls.back().on, "switched off as it left");
         }
     }
 };

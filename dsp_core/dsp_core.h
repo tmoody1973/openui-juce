@@ -47,6 +47,7 @@
 #include "fx/DriveEngine.h"
 #include "fx/LimiterEngine.h"
 #include "fx/FxKind.h"
+#include "fx/FxText.h"
 #include "fx/PassThrough.h"
 #include "fx/FxSlot.h"
 #include "fx/FxTypeDefaults.h"

@@ -110,4 +110,20 @@ namespace dspcore::savedstate
         stateReadPatterns (tree.getChildWithName (patternsNode), s);
         return s;
     }
+
+    juce::String writeFlags (const DeviceFlags& flags)
+    {
+        juce::String out;
+
+        for (const auto& flag : flags)
+            out << (flag.load() ? '1' : '0');
+
+        return out;
+    }
+
+    void readFlags (const juce::String& text, DeviceFlags& flags)
+    {
+        for (size_t i = 0; i < flags.size(); ++i)
+            flags[i] = (int) i < text.length() && text[(int) i] == '1';
+    }
 }

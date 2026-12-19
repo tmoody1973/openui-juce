@@ -74,7 +74,8 @@ public:
 private:
     static Seams productionSeams (SixteenProcessor&);
     static const openui::render::ComponentRegistry& registerAll (openui::render::ComponentRegistry&, openui::audio::PadServices&, openui::audio::WaveformServices&,
-                                                                 openui::audio::DeviceServices&, openui::audio::KeyboardServices&, openui::audio::ScopeServices&);
+                                                                 openui::audio::DeviceServices&, openui::audio::KeyboardServices&, openui::audio::ScopeServices&,
+                                                                 openui::audio::KnobServices&);
     openui::audio::PadServices makeServices();
     static openui::audio::WaveformServices makeWaveformServices();
     openui::audio::DeviceServices makeDeviceServices();
@@ -100,6 +101,7 @@ private:
     openui::audio::DeviceServices deviceServices;
     openui::audio::KeyboardServices keyboardServices;
     openui::audio::ScopeServices scopeServices;
+    openui::audio::KnobServices knobServices;     // asks the processor which effect settings do nothing (decision 024)
     bool closing = false;                         // the window is going away: its Devices leave the rack as they are, not switched off
     sixteen::SixteenTools tools;
     openui::render::Panel panelView;              // light theme

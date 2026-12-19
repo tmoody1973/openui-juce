@@ -29,15 +29,30 @@ namespace openui::audio
             keys. Returns the keys it did not take (unknown suffix, a value of the wrong kind, an unknown choice): the Device reports
             them as one diagnostic and drops them. */
         std::function<juce::StringArray (juce::String kind, int slot, const juce::var& settings)> applyStartingSettings;
+
+        /** The header's Up and Down keys: move the device to `position` (1 up); the devices between shift one place. */
+        std::function<void (juce::String kind, int slot, int position)> move;
+
+        /** The header's Remove key: take the device off the rack (a 20 ms fade). From then `removed` is true until its statement
+            leaves the program, and the Device shows collapsed. */
+        std::function<void (juce::String kind, int slot)> remove;
+
+        /** What effect slot 1-8 hears in the routing the engine applied (decision 024; never the model's word). `name` is the
+            engine's name for the source ("Pads", "Synth 2", "Synth 1 pre-filter", "Fx 3", "Input") and `kind` / `slot` the device
+            behind it, when there is one; `silence` is the engine's diagnostic when the effect gets silence. All empty when the
+            effect is not in the routing. */
+        struct Source { juce::String kind; int slot = 0; bool preFilter = false; juce::String name, silence; };
+        std::function<Source (int slot)> source;
     };
 
     /** `Device(kind, slot, children, type?, name?, settings?)` (R11): one device of Sixteen's rack. While it is on the panel its slot is
-        active, and it draws the device header (position, name, kind) over its children. It acts only once its own statement is
+        active, and it draws the device header (position, name, kind, a Bypass switch bound to `{device}_bypass`, and Up, Down and
+        Remove keys) over its children; an effect's header has a line under it naming what the effect hears ("Follows Bass synth"). It acts only once its own statement is
         complete and the reply has ended, so a half-written `Device("syn` switches nothing; a slot another Device already holds,
         or a slot out of range, is a diagnostic and does nothing; removing the statement switches the slot off. */
     void registerDevice (render::ComponentRegistry&, DeviceServices&);
 
-    class Device final : public render::RenderedComponent, private juce::Timer
+    class Device final : public render::RenderedComponent, private render::BindingClient, private juce::Timer
     {
     public:
         explicit Device (DeviceServices&);
@@ -50,6 +65,10 @@ namespace openui::audio
         /** The header's name: the `name` argument, else "Pads", "Synth 2", or the effect's type. */
         juce::String displayName() const;
         int shownPosition() const  { return position; }
+        /** An effect's line under the header: "Follows " and its source, or the engine's silence diagnostic; empty otherwise. */
+        juce::String followsText() const  { return follows; }
+        /** True while the host says its header's remove key took it off the rack: only the header shows. */
+        bool isCollapsed() const  { return collapsed; }
 
         void update (const render::ComponentProps&, const render::RenderContext&) override;
         void setSlotChildren (const juce::String&, const std::vector<juce::Component*>&) override;
@@ -62,13 +81,25 @@ namespace openui::audio
         struct Key { juce::String kind; int slot = 0; bool operator== (const Key&) const = default; };
 
         void timerCallback() override;
+        void bindingsChanged() override  { relink(); }
         std::optional<Key> key() const;
+        juce::String deviceId() const;
+        juce::String sourceText() const;
+        void relink();
+        void layoutHeader();
+        int topHeight() const;
         void reconsider();
         void release();
         void queueReport();
         void reportNew();
 
         DeviceServices& services;
+        juce::ToggleButton bypassButton { "Bypass" };
+        juce::TextButton upButton { "Up" }, downButton { "Down" }, removeButton { "Remove" };
+        render::PanelServices* panelServices = nullptr;
+        std::unique_ptr<render::BindingConnection> bypassLink;
+        juce::String linkedName, follows;
+        bool collapsed = false;
         juce::String kind, typeName, nameProp, appliedType, problem;
         juce::var settings;   // the program's starting values (decision 023); read when the slot is first switched on
         int slot = 0, position = 0;

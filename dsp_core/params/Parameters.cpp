@@ -27,7 +27,8 @@ namespace
     }
 
     juce::AudioParameterFloat* paramFloat (ParamVector& out, const juce::String& id, const juce::String& name,
-                                           juce::NormalisableRange<float> range, float def, const juce::String& unit)
+                                           juce::NormalisableRange<float> range, float def, const juce::String& unit,
+                                           juce::AudioParameterFloatAttributes attributes = {})
     {
         // A restore goes through the parameter's convertTo0to1 / convertFrom0to1, which snap to legal values (APVTS,
         // hosts; juce_RangedAudioParameter.cpp:48-58), so the default must be a fixed point of that trip or a
@@ -41,7 +42,7 @@ namespace
             def = trip (def);
 
         return paramAdd<juce::AudioParameterFloat> (out, juce::ParameterID (id, paramVersion), name, range, def,
-                                                    juce::AudioParameterFloatAttributes().withLabel (unit));
+                                                    attributes.withLabel (unit));
     }
 
     juce::AudioParameterInt* paramInt (ParamVector& out, const juce::String& id, const juce::String& name,
@@ -170,9 +171,21 @@ namespace
         FxRefs r {};
         r.type = paramInt (out, ids::fx (n, "type"), prefix + "Type", 0, 63, 0, {}, paramFxTypeText);
 
+        // Decision 024: the text follows the slot's current type (spec 3.3.x units, the engine's curve); the values stay 0..1.
+        // A host may ask from any thread: the type is read with one atomic load (AudioParameterInt::get).
         for (int p = 0; p < numFxParams; ++p)
+        {
+            const auto text = juce::AudioParameterFloatAttributes()
+                                  .withStringFromValueFunction ([type = r.type, p] (float v, int length)
+                                  {
+                                      const auto t = fxSettingText (type->get(), p, v);
+                                      return length > 0 ? t.substring (0, length) : t;
+                                  })
+                                  .withValueFromStringFunction ([type = r.type, p] (const juce::String& t) { return fxSettingValue (type->get(), p, t); });
+
             r.p[(size_t) p] = paramFloat (out, ids::fx (n, ("p" + juce::String (p + 1)).toRawUTF8()),
-                                          prefix + "P" + juce::String (p + 1), paramRange (0.0f, 1.0f), pDefaults[(size_t) p], {});
+                                          prefix + "P" + juce::String (p + 1), paramRange (0.0f, 1.0f), pDefaults[(size_t) p], {}, text);
+        }
 
         r.mix    = paramFloat (out, ids::fx (n, "mix"), prefix + "Mix", paramRange (0.0f, 100.0f), 100.0f, "%");
         r.bypass = paramBool (out, ids::fx (n, "bypass"), prefix + "Bypass", false);

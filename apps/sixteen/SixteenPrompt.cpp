@@ -229,12 +229,19 @@ namespace
                "then Envelope (attack, decay, sustain, release) beside an Output Card holding a Scope() of the recent output, then a Keys title above a Keyboard(\"synth{n}\") that plays only that synth. "
                "Scope and Keyboard take no sizes: they fill their row. Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:\n"
              + sixteenSynthProgram()
-             + "\nAn effect's controls are its slot's six generic parameters, fx{n}_p1 to fx{n}_p6, whose meaning depends on the type; label each Knob with that meaning and leave out an unused one. "
+             + "\nAn effect's controls are its slot's six generic parameters, fx{n}_p1 to fx{n}_p6, whose meaning depends on the type; label each Knob with that meaning and never bind a setting the type does not use (its Knob would do nothing; the list below is every one each type uses). "
                "EQ: p1 low gain, p2 low freq, p3 mid gain, p4 mid freq, p5 high gain, p6 high freq. Compressor: p1 threshold, p2 ratio, p3 attack, p4 release, p5 make-up. "
                "Delay: p1 time, p2 feedback, p3 damping, p4 sync, p5 ping-pong. Reverb: p1 room size, p2 damping, p3 width, p4 freeze. "
                "Chorus: p1 rate, p2 depth, p3 centre delay, p4 feedback. Phaser: p1 rate, p2 depth, p3 centre frequency, p4 feedback. "
                "Drive: p1 drive, p2 tone, p3 output trim. Limiter: p1 threshold, p2 release. "
                "Every effect also has fx{n}_mix (a Mix Knob) and fx{n}_bypass (a Bypass switch: a SwitchGroup holding a SwitchItem named fx{n}_bypass, with its own `$name = {}`). "
+               "What an effect hears is its fx{n}_input, a choice: \"Auto\" (the device directly above it in the chain, the default), \"Pads\", \"Synth 1\", \"Synth 2\", \"Synth 3\", "
+               "\"Synth 1 pre-filter\", \"Synth 2 pre-filter\", \"Synth 3 pre-filter\" (a synth before its filter), \"Fx 1\", \"Fx 2\", \"Fx 3\", \"Fx 4\", \"Fx 5\", \"Fx 6\", \"Fx 7\", \"Fx 8\" "
+               "(another effect's output) or \"Input\" (the audio coming into the effect plugin). For an effect on one device, such as reverb for the drums or a delay on the bass, "
+               "give the Device settings {input: \"Pads\"} or {input: \"Synth 2\"} (the synth's own slot) and write it in root's Stack directly under the device it serves. "
+               "An effect hears one source and a source feeds one effect: one effect on two instruments at once, or one instrument into two effects side by side, comes in a later version of Sixteen. "
+               "Say so, and offer a chain instead (the second effect takes the first, {input: \"Fx 1\"}) or two separate effects, one for each instrument. "
+               "Every effect's header shows what it hears, from the rack itself; never write that line. "
                "The effect Device sets its type, and with it that type's starting values. Leave settings off an effect unless the person asks for a particular value; for an effect, settings p1 to p6 are from 0 to 1, not in the type's units (mix is in %). "
                "To change an effect's type from a button, run the set_effect Mutation from the Button's @Run; its header and Knob labels keep the type they were written for, "
                "so put such a button only where those labels still fit, and otherwise write a new Device with the new type. "
@@ -392,6 +399,30 @@ juce::var sixteenToolDescriptors()
                                        { "required", juce::Array<juce::var> { "slot", "type" } },
                                        { "additionalProperties", false } }) } });
 
+    const auto rackDevices = juce::Array<juce::var> { "pads", "synth1", "synth2", "synth3", "fx1", "fx2", "fx3", "fx4", "fx5", "fx6", "fx7", "fx8" };
+    const auto fxInputs = juce::Array<juce::var> { "Auto", "Pads", "Synth 1", "Synth 2", "Synth 3", "Synth 1 pre-filter", "Synth 2 pre-filter", "Synth 3 pre-filter",
+                                                   "Fx 1", "Fx 2", "Fx 3", "Fx 4", "Fx 5", "Fx 6", "Fx 7", "Fx 8", "Input" };
+
+    const auto moveDevice = jsonObject ({
+        { "name", "move_device" },
+        { "description", "For a button: move a device that is on the rack to position (from 1; past the end is the end); the devices between shift one place and the sound follows. "
+                         "input, for an effect only, also sets what it hears. It answers { device, position, input }." },
+        { "inputSchema", jsonObject ({ { "type", "object" },
+                                       { "properties", jsonObject ({ { "device", jsonObject ({ { "type", "string" }, { "enum", rackDevices } }) },
+                                                                      { "position", integer (1, 12) },
+                                                                      { "input", jsonObject ({ { "type", "string" }, { "enum", fxInputs } }) } }) },
+                                       { "required", juce::Array<juce::var> { "device", "position" } },
+                                       { "additionalProperties", false } }) } });
+
+    const auto removeDevice = jsonObject ({
+        { "name", "remove_device" },
+        { "description", "For a button: take a device off the rack (it fades out; the devices after it move up one). Its panel stays, collapsed, until you remove its statement. "
+                         "It answers { device, removed: true }. A request to remove a device is leaving its Device out of the panel, not this tool." },
+        { "inputSchema", jsonObject ({ { "type", "object" },
+                                       { "properties", jsonObject ({ { "device", jsonObject ({ { "type", "string" }, { "enum", rackDevices } }) } }) },
+                                       { "required", juce::Array<juce::var> { "device" } },
+                                       { "additionalProperties", false } }) } });
+
     const auto captureLoudness = jsonObject ({
         { "name", "capture_loudness" },
         { "description", "Measure the master output's loudness so far this session (BS.1770): { integrated, truePeak, history: [{ t, lufs }], loudest: [{ t, lufs }] }. "
@@ -400,7 +431,7 @@ juce::var sixteenToolDescriptors()
         { "inputSchema", noArguments } });
 
     return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample, listModules, listParameters, listDevices, addDevice, setEffect,
-                                    captureLoudness };
+                                    moveDevice, removeDevice, captureLoudness };
 }
 
 juce::var sixteenPromptOptions (const juce::var& kitManifest)

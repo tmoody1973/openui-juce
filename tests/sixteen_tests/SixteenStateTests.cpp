@@ -85,9 +85,39 @@ public:
         testPadsCapReachesStore();
         testEverySampleAuditions();
         testDrainSkipsWhileWritersHoldLock();
+        testRemovedSetRoundTrips();
     }
 
 private:
+    /** Task 12, Review Focus 5: the devices taken off by a header's remove key are saved, so a reopened project keeps them off;
+        a save from before the removed set existed loads with nothing removed. */
+    void testRemovedSetRoundTrips()
+    {
+        beginTest ("the removed set round-trips through saved state; an older save loads with nothing removed");
+        SixteenProcessor saved;
+        saved.setDeviceActive ("synth", 2, true);
+        saved.setDeviceActive ("effect", 4, true);
+        expect (saved.removeDevice ("effect", 4) && saved.removeDevice ("synth", 2), "both removed");
+        expect (! saved.removeDevice ("synth", 3), "an inactive device cannot be removed");
+        juce::MemoryBlock state;
+        saved.getStateInformation (state);
+
+        SixteenProcessor reopened;
+        reopened.setStateInformation (state.getData(), (int) state.getSize());
+        expect (reopened.isDeviceRemoved ("synth", 2) && reopened.isDeviceRemoved ("effect", 4), "still removed");
+        expect (! reopened.isDeviceRemoved ("synth", 1) && ! reopened.isDeviceRemoved ("pads", 1), "nothing else is");
+        expect (! reopened.getEngine().isActive (dspcore::synthId (1)) && ! reopened.getEngine().isActive (dspcore::fxId (3)), "and off");
+
+        auto tree = juce::ValueTree::readFromData (state.getData(), state.getSize());
+        tree.getChildWithName (dspcore::savedstate::panel).removeProperty ("removed", nullptr);
+        juce::MemoryBlock older;
+        { juce::MemoryOutputStream out (older, false); tree.writeToStream (out); }
+        SixteenProcessor fromOlder;
+        fromOlder.setStateInformation (older.getData(), (int) older.getSize());
+        expect (! fromOlder.isDeviceRemoved ("synth", 2) && ! fromOlder.isDeviceRemoved ("effect", 4), "an older save has no removed devices");
+        expectEquals (fromOlder.devicePosition ("synth", 1), 2, "and loads as before");
+    }
+
     /** 3 s of held synth note 60 plus a pad hit every 24 blocks; drain (or not) after every block, no editor.
         The instrument clears its input, so the plumbing check uses the engine's own sound, not an injected sine. */
     static dspcore::AnalysisReadout stateTestPlayAndDrain (SixteenProcessor& p, bool drain)

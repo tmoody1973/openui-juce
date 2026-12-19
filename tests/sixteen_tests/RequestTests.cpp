@@ -290,6 +290,14 @@ namespace
             d.setEffectType = [this] (int slot, juce::String type) { return processor.setDeviceEffectType (slot, type); };
             d.position = [this] (juce::String kind, int slot) { return processor.devicePosition (kind, slot); };
             d.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings) { return processor.applyStartingSettings (kind, slot, settings); };
+            d.removed = [this] (juce::String kind, int slot) { return processor.isDeviceRemoved (kind, slot); };
+            d.move = [this] (juce::String kind, int slot, int position) { processor.moveDevice (kind, slot, position); };
+            d.remove = [this] (juce::String kind, int slot) { processor.removeDevice (kind, slot); };
+            d.source = [this] (int slot)
+            {
+                const auto s = processor.effectSource (slot);
+                return audio::DeviceServices::Source { s.kind, s.slot, s.preFilter, s.name, s.silence };
+            };
             return d;
         }
 
@@ -310,6 +318,40 @@ namespace
             audio::registerLoudnessMeter (r);
             return r;
         }
+    };
+
+    /** The first button inside `c` whose text is `text`. */
+    juce::Button* buttonIn (juce::Component* c, const juce::String& text)
+    {
+        if (c == nullptr)
+            return nullptr;
+
+        if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getButtonText() == text)
+            return b;
+
+        for (auto* child : c->getChildren())
+            if (auto* found = buttonIn (child, text))
+                return found;
+
+        return nullptr;
+    }
+
+    /** Change gestures a host sees, by parameter ID. */
+    struct GestureLog final : juce::AudioProcessorListener
+    {
+        explicit GestureLog (juce::AudioProcessor& p) : processor (p)  { processor.addListener (this); }
+        ~GestureLog() override  { processor.removeListener (this); }
+
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {}
+        void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor* p, int index) override
+        {
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p->getParameters()[index]))
+                began.add (ranged->getParameterID());
+        }
+
+        juce::AudioProcessor& processor;
+        juce::StringArray began;
     };
 
     RequestController::Recordings theFixture()
@@ -338,6 +380,8 @@ public:
         startingSettings();
         broadcast();
         savedState();
+        rackEdits();
+        signalPath();
     }
 
 private:
@@ -732,7 +776,7 @@ private:
         {
             std::vector<std::pair<int, int>> posted;
             sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
-            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample,list_modules,list_parameters,list_devices,add_device,set_effect,capture_loudness"));
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample,list_modules,list_parameters,list_devices,add_device,set_effect,move_device,remove_device,capture_loudness"));
 
             const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
             expect (hit.ok, hit.message);
@@ -2160,6 +2204,369 @@ private:
 
             expectEquals ((int) seq.storedPattern (1)[0], 0, "pad 2 is untouched");
             expectEquals ((int) seq.storedPattern (14)[0], 0, "pad 15 is untouched");
+        }
+    }
+
+
+    /** Task 12 (S9): move, bypass and remove, from the header keys and the tools; the removed set survives a reopen. */
+    void rackEdits()
+    {
+        const auto position = [] (SixteenProcessor& p, const char* device)
+        {
+            const juce::String d (device);
+            const auto kind = d == "pads" ? juce::String ("pads") : d.startsWith ("synth") ? juce::String ("synth") : juce::String ("effect");
+            const auto slot = d == "pads" ? 1 : d.getTrailingIntValue();
+            return p.devicePosition (kind, slot);
+        };
+
+        beginTest ("move shifts the devices between");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            p.setDeviceActive ("synth", 2, true);
+            p.setDeviceActive ("effect", 1, true);
+            p.setDeviceActive ("effect", 2, true);   // pads 1, synth1 2, synth2 3, fx1 4, fx2 5
+
+            GestureLog log (p);
+            const auto moved = callTool (t, "move_device", R"({"device": "fx2", "position": 2})");
+            expect (moved.ok, moved.message);
+            expectEquals ((int) moved.data["position"], 2, "it answers the new place");
+            expectEquals (position (p, "pads"), 1, "above the new place: unchanged");
+            expectEquals (position (p, "fx2"), 2);
+            expect (position (p, "synth1") == 3 && position (p, "synth2") == 4 && position (p, "fx1") == 5, "the devices between move down one");
+            log.began.sort (false);
+            expectEquals (log.began.joinIntoString (","), juce::String ("fx1_position,fx2_position,synth1_position,synth2_position"),
+                          "each changed position is written with a gesture, the rest are not touched");
+
+            expect (callTool (t, "move_device", R"({"device": "synth1", "position": 5})").ok);
+            expect (position (p, "synth2") == 3 && position (p, "fx1") == 4 && position (p, "synth1") == 5, "moving down: the devices between move up one");
+            expect (position (p, "pads") == 1 && position (p, "fx2") == 2, "the rest stay");
+
+            expect (callTool (t, "move_device", R"({"device": "pads", "position": 12})").ok);
+            expectEquals (position (p, "pads"), 5, "past the end is the end");
+
+            for (const auto* bad : { R"({"device": "fx9", "position": 2})", R"({"device": "synth3", "position": 2})",
+                                     R"({"device": "fx1", "position": 0})", R"({"device": "fx1"})", R"({"device": "fx1", "position": 2, "x": 1})" })
+            {
+                const auto r = callTool (t, "move_device", bad);
+                expect (! r.ok && r.code == "tool-error" && ! r.message.contains ("/"), juce::String (bad) + " -> " + r.message);
+            }
+        }
+
+        beginTest ("move with input sets fx input");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            p.setDeviceActive ("effect", 1, true);   // pads 1, synth1 2, fx1 3
+            const auto inputOf = [&p] { return dynamic_cast<juce::AudioParameterChoice*> (p.parameters().getParameter ("fx1_input"))->getCurrentChoiceName(); };
+
+            const auto moved = callTool (t, "move_device", R"({"device": "fx1", "position": 1, "input": "Synth 1 pre-filter"})");
+            expect (moved.ok, moved.message);
+            expectEquals (inputOf(), juce::String ("Synth 1 pre-filter"), "the delay now hears the synth before its filter");
+            expectEquals (moved.data["input"].toString(), juce::String ("Synth 1 pre-filter"));
+            expectEquals (position (p, "fx1"), 1);
+
+            expect (callTool (t, "move_device", R"({"device": "fx1", "position": 1, "input": "Pads"})").ok, "the same place, a new input");
+            expectEquals (inputOf(), juce::String ("Pads"));
+
+            const auto unknown = callTool (t, "move_device", R"({"device": "fx1", "position": 1, "input": "Synth 9"})");
+            expect (! unknown.ok && unknown.message.contains ("Synth 1 pre-filter"), "an unknown input names the choices: " + unknown.message);
+            expectEquals (inputOf(), juce::String ("Pads"), "and changes nothing");
+            expect (! callTool (t, "move_device", R"({"device": "synth1", "position": 2, "input": "Pads"})").ok, "input is for an effect");
+        }
+
+        beginTest ("remove while playing");
+        {
+            constexpr int block = 64, removeBlock = 150, total = 16000;
+            const auto fade = (size_t) std::lround (0.020 * 48000.0);
+            const auto render = [] (SixteenProcessor& p, int samples, const std::function<void (int)>& before, bool note = true)
+            {
+                std::vector<float> out;
+                juce::AudioBuffer<float> buffer (2, block);
+
+                for (int b = 0; b * block < samples; ++b)
+                {
+                    if (before)
+                        before (b);
+
+                    juce::MidiBuffer midi;
+
+                    if (b == 0 && note)
+                        midi.addEvent (juce::MidiMessage::noteOn (2, 57, (juce::uint8) 110), 0);   // synth 1, held
+
+                    buffer.clear();
+                    p.processBlock (buffer, midi);
+                    out.insert (out.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + block);
+                    p.getEngine().rebuildConnections();   // as the processor's timer would, between blocks
+                }
+
+                return out;
+            };
+            const auto maxStep = [] (const std::vector<float>& x, size_t from, size_t to)
+            {
+                float d = 0.0f;
+
+                for (auto i = from + 1; i < juce::jmin (to, x.size()); ++i)
+                    d = std::max (d, std::abs (x[i] - x[i - 1]));
+
+                return d;
+            };
+
+            SixteenProcessor kept, removed;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, removed.toolRackHost());
+
+            for (auto* p : { &kept, &removed })
+                p->prepareToPlay (48000.0, block);
+
+            const auto ref = render (kept, total, {});
+            lang::ToolResult answer;
+            const auto y = render (removed, total, [&] (int b) { if (b == removeBlock) answer = callTool (t, "remove_device", R"({"device": "synth1"})"); });
+            const auto at = (size_t) (removeBlock * block + removed.getLatencySamples());
+
+            expect (answer.ok, answer.message);
+            expect (removed.isDeviceRemoved ("synth", 1) && ! removed.getEngine().isActive (dspcore::synthId (0)), "marked removed and switched off");
+            float before = 0.0f;
+
+            for (size_t i = 0; i < at; ++i)
+                before = std::max (before, std::abs (y[i] - ref[i]));
+
+            expectEquals (before, 0.0f, "unchanged before the remove");
+            expectGreaterThan (std::abs (y[at + fade / 2]), 0.0f, "still sounding halfway: a 20 ms fade, not a cut");
+            float after = 0.0f;
+
+            for (auto i = at + fade; i < y.size(); ++i)
+                after = std::max (after, std::abs (y[i]));
+
+            expectEquals (after, 0.0f, "silent from 20 ms on");
+            expectLessOrEqual (maxStep (y, at, at + fade + 1), maxStep (ref, at - 4800, at + fade) * 1.01f, "no step larger than the steady signal's own: no click");
+
+            removed.setDeviceActive ("synth", 1, false);   // its statement left the program
+            removed.setDeviceActive ("synth", 1, true);    // and a Device for it came back
+            expect (removed.getEngine().isActive (dspcore::synthId (0)) && ! removed.isDeviceRemoved ("synth", 1), "back on, no longer marked");
+            const auto again = render (removed, 9600, {}, false);   // no new note-on
+            float stuck = 0.0f;
+
+            for (const auto v : again)
+                stuck = std::max (stuck, std::abs (v));
+
+            expectEquals (stuck, 0.0f, "no stuck note: the held voice went with the removed node's reset");
+        }
+
+        beginTest ("removed device stays removed after restore");
+        {
+            const juce::String program ("root = Stack([bass])\nbass = Device(\"synth\", 2, [], null, \"Bass\")\n");
+            const auto deviceIn = [] (Rig& r) { return dynamic_cast<audio::Device*> (r.panel.reconciler().find ("bass")); };
+            juce::MemoryBlock state;
+            {
+                Rig r;
+                load (r, program);
+                expect (r.processor.getEngine().isActive (dspcore::synthId (1)), "the Device switched synth 2 on");
+                const auto before = r.processor.devicePosition ("synth", 1);
+                auto* remove = buttonIn (deviceIn (r), "Remove");
+                expect (remove != nullptr, "the header has a remove key");
+
+                if (remove != nullptr)
+                    remove->triggerClick();
+
+                formtest::fmPump();
+                r.panel.flushForTesting();
+                expect (! r.processor.getEngine().isActive (dspcore::synthId (1)), "the remove key took it off the rack");
+                expect (deviceIn (r) != nullptr && deviceIn (r)->isCollapsed(), "and its panel collapsed");
+                expect (r.program().contains ("bass = Device"), "while its statement is still in the program");
+                expectEquals (r.processor.devicePosition ("synth", 1), before, "a device above it keeps its place");
+                r.processor.setPanelSource (r.program());
+                r.processor.getStateInformation (state);
+            }
+
+            Rig reopened;
+            reopened.processor.setStateInformation (state.getData(), (int) state.getSize());
+            load (reopened, program);   // the saved panel comes back over the restored engine
+            expect (reopened.processor.isDeviceRemoved ("synth", 2), "the removed set was saved");
+            expect (! reopened.processor.getEngine().isActive (dspcore::synthId (1)), "synth 2 stays off after the reopen");
+            expect (deviceIn (reopened) != nullptr && deviceIn (reopened)->isCollapsed(), "its panel stays collapsed");
+
+            patch (reopened, "root = Stack([])\n");   // the statement leaves: the mark goes with it
+            expect (! reopened.processor.isDeviceRemoved ("synth", 2), "forgotten once the statement leaves");
+            patch (reopened, program);
+            expect (reopened.processor.getEngine().isActive (dspcore::synthId (1)), "a Device written again brings it back");
+        }
+
+        beginTest ("bypass switch bypasses with the spec 4 crossfade");
+        {
+            Rig r;
+            load (r, "root = Stack([fx])\nfx = Device(\"effect\", 1, [], \"EQ\")\n");
+            auto* bypass = buttonIn (r.panel.reconciler().find ("fx"), "Bypass");
+            expect (bypass != nullptr && bypass->isVisible(), "the header has a bypass switch");
+
+            if (bypass != nullptr)
+            {
+                GestureLog log (r.processor);
+                bypass->triggerClick();
+                formtest::fmWaitFor ([&] { return r.hostValue ("fx1_bypass") > 0.5f; }, 2000);
+                expect (r.hostValue ("fx1_bypass") > 0.5f, "the switch bypasses fx1");
+                expect (log.began.contains ("fx1_bypass"), "with a gesture, so a host records it");
+                r.setHost ("fx1_bypass", 0.0f);
+                formtest::fmWaitFor ([bypass] { return ! bypass->getToggleState(); }, 2000);
+                expect (! bypass->getToggleState(), "and follows the host");
+            }
+
+            // The audio: EQ at -18 dB on a held synth note, bypassed at one block. Spec 4: a 10 ms crossfade to the dry signal.
+            constexpr int block = 64, switchBlock = 150, total = 16000;
+            const auto xfade = (size_t) std::lround (0.010 * 48000.0);
+            const auto render = [] (bool bypassFromStart, int flipAt)
+            {
+                SixteenProcessor p;
+                p.setDeviceActive ("effect", 1, true);   // after synth 1: it takes synth 1 (Auto)
+                const auto set = [&p] (const char* id, float normalised) { p.parameters().getParameter (id)->setValueNotifyingHost (normalised); };
+                set ("master_limiter", 0.0f);   // nothing level-dependent after the slot
+                set ("fx1_p1", 0.0f);   set ("fx1_p2", 1.0f);   set ("fx1_p3", 0.0f);   set ("fx1_p5", 0.0f);   set ("fx1_p6", 0.0f);
+                set ("fx1_bypass", bypassFromStart ? 1.0f : 0.0f);
+                p.prepareToPlay (48000.0, block);
+                std::vector<float> out;
+                juce::AudioBuffer<float> buffer (2, block);
+
+                for (int b = 0; b * block < total; ++b)
+                {
+                    if (b == flipAt)
+                        set ("fx1_bypass", 1.0f);
+
+                    juce::MidiBuffer midi;
+
+                    if (b == 0)
+                        midi.addEvent (juce::MidiMessage::noteOn (2, 57, (juce::uint8) 110), 0);
+
+                    buffer.clear();
+                    p.processBlock (buffer, midi);
+                    out.insert (out.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + block);
+                    p.getEngine().rebuildConnections();
+                }
+
+                return std::make_pair (out, p.getLatencySamples());
+            };
+
+            const auto [wet, latency] = render (false, -1);
+            const auto dry = render (true, -1).first;
+            const auto y = render (false, switchBlock).first;
+            const auto at = (size_t) (switchBlock * block + latency);
+            const auto diff = [] (const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to)
+            {
+                float d = 0.0f;
+
+                for (auto i = from; i < juce::jmin (to, a.size()); ++i)
+                    d = std::max (d, std::abs (a[i] - b[i]));
+
+                return d;
+            };
+
+            expectGreaterThan (diff (wet, dry, at, (size_t) total), 0.01f, "the EQ changes the sound");
+            expectLessOrEqual (diff (y, wet, 0, at), 1.0e-6f, "the effect before the switch");
+            expectLessOrEqual (diff (y, dry, at + xfade, (size_t) total), 1.0e-5f, "the dry signal 10 ms after it");
+            const auto mid = at + xfade / 2;
+            expectGreaterThan (diff (y, wet, mid, mid + 1), 1.0e-4f, "halfway: no longer the effect");
+            expectGreaterThan (diff (y, dry, mid, mid + 1), 1.0e-4f, "and not yet the dry signal: a crossfade, not a cut");
+        }
+    }
+
+    /** Decision 024: an effect's header says what it hears, from the engine's routing; prompt and readouts in its terms. */
+    void signalPath()
+    {
+        const auto follows = [] (Rig& r, const char* statement, const juce::String& want)
+        {
+            auto* device = dynamic_cast<audio::Device*> (r.panel.reconciler().find (statement));
+            r.processor.getEngine().rebuildConnections();
+            formtest::fmWaitFor ([&] { return device != nullptr && device->followsText() == want; }, 2000);
+            return device != nullptr ? device->followsText() : juce::String ("(no device)");
+        };
+        const juce::String bassAndDelay ("root = Stack([bass, dly])\nbass = Device(\"synth\", 2, [], null, \"Bass synth\")\ndly = Device(\"effect\", 1, [], \"Delay\")\n");
+
+        beginTest ("effect header names its source");
+        {
+            Rig r;
+            load (r, bassAndDelay);   // pads 1, synth 1 2, Bass synth 3, the delay 4: Auto takes the bass
+            expectEquals (follows (r, "dly", "Follows Bass synth"), juce::String ("Follows Bass synth"), "the source Device's name");
+            expectEquals (dynamic_cast<audio::Device*> (r.panel.reconciler().find ("bass"))->followsText(), juce::String(), "a synth has no such line");
+
+            r.processor.parameters().getParameter ("fx1_input")->setValueNotifyingHost (
+                r.processor.parameters().getParameter ("fx1_input")->convertTo0to1 (1.0f));   // Pads: no Device on the panel for them
+            expectEquals (follows (r, "dly", "Follows Pads"), juce::String ("Follows Pads"), "else the engine's name");
+        }
+
+        beginTest ("effect header shows the silence diagnostic");
+        {
+            Rig r;
+            load (r, "root = Stack([dly])\ndly = Device(\"effect\", 1, [], \"Delay\", null, {input: \"Synth 3\"})\n");
+            const auto want = juce::String ("Fx 1 takes Synth 3, which is not in the rack; Fx 1 gets silence.");
+            expectEquals (follows (r, "dly", want), want, "the engine's own words");
+            expect (r.processor.getEngine().routingDiagnostics().contains (want), "the same line the engine reports");
+        }
+
+        beginTest ("header follows a move");
+        {
+            Rig r;
+            load (r, bassAndDelay);
+            expectEquals (follows (r, "dly", "Follows Bass synth"), juce::String ("Follows Bass synth"));
+            auto* up = buttonIn (r.panel.reconciler().find ("dly"), "Up");
+            expect (up != nullptr, "the header has a move-up key");
+
+            if (up != nullptr)
+                up->triggerClick();
+
+            formtest::fmPump();
+            expectEquals (r.processor.devicePosition ("effect", 1), 3, "the delay moved up one");
+            expectEquals (r.processor.devicePosition ("synth", 2), 4, "the bass moved down one");
+            expectEquals (follows (r, "dly", "Follows Synth 1"), juce::String ("Follows Synth 1"), "now the device above it is synth 1");
+        }
+
+        const auto effectsSection = []
+        {
+            Rig r;
+            const auto prompt = sixteenSystemPrompt (r.registry, kitManifest());
+            return prompt.fromFirstOccurrenceOf ("An effect's controls", true, false).upToFirstOccurrenceOf ("Three-band EQ, a compressor", false, false);
+        }();
+
+        beginTest ("prompt names the fx input choices");
+        {
+            SixteenProcessor p;
+            const auto* input = dynamic_cast<juce::AudioParameterChoice*> (p.parameters().getParameter ("fx1_input"));
+            expect (input != nullptr && input->choices.size() == 17);
+
+            for (const auto& choice : input->choices)
+                expect (effectsSection.contains ("\"" + choice + "\""), "the effects section names \"" + choice + "\"");
+
+            expect (effectsSection.contains ("for the drums") && effectsSection.contains ("directly under"), "and teaches a source by its words and its place");
+        }
+
+        beginTest ("prompt lists only used settings per type");
+        {
+            for (const auto& kind : dspcore::fxKindTable)
+            {
+                const auto sentence = effectsSection.fromFirstOccurrenceOf (juce::String (kind.name) + ": p1 ", true, false).upToFirstOccurrenceOf (".", false, false);
+                expect (sentence.isNotEmpty(), juce::String ("the prompt lists ") + kind.name);
+
+                for (int i = 0; i < dspcore::numFxParams; ++i)
+                {
+                    const auto p = "p" + juce::String (i + 1);
+
+                    if (i < dspcore::fxUsedSettings (kind.value))
+                        expect (sentence.contains (p + " " + dspcore::fxSettingName (kind.value, i).toLowerCase()), sentence + " names " + p);
+                    else
+                        expect (! sentence.contains (p), sentence + " leaves out the unused " + p);
+                }
+            }
+
+            // Every example binds only used settings: each $fx{n}_p{k} is within the used settings of fx{n}'s Device type.
+            for (const auto& program : { sixteenEffectsProgram(), sixteenSynthProgram(), sixteenGrooveProgram() })
+                for (int n = 1; n <= 8; ++n)
+                {
+                    const auto device = program.fromFirstOccurrenceOf ("Device(\"effect\", " + juce::String (n) + ",", false, false).upToFirstOccurrenceOf (")", false, false);
+                    const auto type = device.fromLastOccurrenceOf (",", false, false).trim().unquoted();
+
+                    for (int k = 1; k <= 6; ++k)
+                        if (program.contains ("$fx" + juce::String (n) + "_p" + juce::String (k)))
+                            for (const auto& kind : dspcore::fxKindTable)
+                                if (type == kind.name)
+                                    expect (k <= dspcore::fxUsedSettings (kind.value), "fx" + juce::String (n) + "_p" + juce::String (k) + " is a used " + type + " setting");
+                }
         }
     }
 

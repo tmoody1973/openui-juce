@@ -9,6 +9,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <variant>
 
 namespace sixteen
 {
@@ -27,7 +28,11 @@ namespace sixteen
         free slot of `kind` ("pads", "synth", "effect") on and answers `{ device, kind, slot, position }`; with no free slot it is a tool-error
         whose data carries `replaceable`, the devices of that kind that could be removed; `set_effect { slot: 1-8, type }` sets effect slot `slot`'s type
         by name through RackHost::activate (Engine::setEffectType: a new type's defaults, crossfaded; the type the slot already has changes nothing; an inactive
-        slot is switched on) and answers `{ slot, type }` with the canonical type name. `capture_loudness {}` answers `{ integrated, truePeak, history: [{ t, lufs }],
+        slot is switched on) and answers `{ slot, type }` with the canonical type name. `move_device { device, position: 1-12, input? }` (S9) moves an active
+        device ("pads", "synth2", "fx5") to `position`, clamped to the rack, the devices between shifting one place, and with `input` (an effect only, one
+        of the fx input choices: "Pads", "Synth 1", "Synth 1 pre-filter", "Fx 3", ...) sets what it takes; it answers `{ device, position, input }`.
+        `remove_device { device }` (S9) takes an active device off the rack (a 20 ms fade; the devices after it move up one) and answers `{ device, removed: true }`.
+        `capture_loudness {}` answers `{ integrated, truePeak, history: [{ t, lufs }],
         loudest: [{ t, lufs }] }` from the host's LoudnessHost, every number to 0.1 (silence is null, never -inf; no loudness range: dsp-spec 3.6 does not measure it). Bad input answers `{ ok = false, code "tool-error", message }`. Runs on the Runtime's thread (the
         message thread); `post` is the engine's lock-free note inbox (Engine::postNote) and returns false when it refused. */
     class SixteenTools final : public openui::lang::ToolProvider
@@ -51,6 +56,9 @@ namespace sixteen
         openui::lang::ToolResult listParameters (const juce::var& args) const;
         openui::lang::ToolResult addDevice (const juce::var& args) const;
         openui::lang::ToolResult setEffect (const juce::var& args) const;
+        openui::lang::ToolResult moveDevice (const juce::var& args) const;
+        openui::lang::ToolResult removeDevice (const juce::var& args) const;
+        std::variant<RackDevice, juce::String> activeDevice (const juce::String& tool, const juce::var& args) const;
         openui::lang::ToolResult captureLoudness (const juce::var& args) const;
         void auditionTool (const juce::var& args, std::function<void (openui::lang::ToolResult)> done);
 

@@ -97,8 +97,15 @@ namespace openui::audio
             and given its unit, with Hz past 1000 as kHz; any other own text ("1/16") is shown as it is. */
         juce::String readoutOf (double x, double span, const juce::String& unit, const std::function<juce::String (double)>& ownText)
         {
-            if (ownText != nullptr && ! ownText (x).containsOnly ("0123456789.-+"))
-                return ownText (x);
+            if (ownText != nullptr)
+            {
+                const auto own = ownText (x);
+
+                if (! own.containsOnly ("0123456789.-+"))
+                    return own;
+
+                x = own.getDoubleValue();   // a plain number in the parameter's own terms (a bipolar effect setting reads -0.95 to 0.95, not 0 to 1)
+            }
 
             const auto kilo = unit == "Hz" && std::llround (std::abs (x)) >= 1000;   // on the rounded value: 999.9 Hz is "1 kHz", not "1000 Hz"
             const auto shown = kilo ? x / 1000.0 : x;
@@ -124,11 +131,14 @@ namespace openui::audio
             return std::isfinite (d) ? std::optional<double> (d) : std::nullopt;
         }
 
-        class KnobComponent final : public render::RenderedComponent, private render::BindingClient
+        class KnobComponent final : public render::RenderedComponent, private render::BindingClient, private juce::Timer
         {
         public:
-            KnobComponent()
+            explicit KnobComponent (KnobServices* ks = nullptr) : knobServices (ks)
             {
+                if (knobServices != nullptr && knobServices->unusedReason != nullptr)
+                    startTimerHz (idlePollHz);
+
                 dial.setRange (0.0, 1.0);
                 dial.onDragStart = [this]
                 {
@@ -218,6 +228,7 @@ namespace openui::audio
                 if (! dragging && ! juce::exactlyEqual (dial.getValue(), shown))
                     dial.setValue (shown, juce::dontSendNotification);
 
+                refreshIdle();
                 repaint();
             }
 
@@ -245,6 +256,30 @@ namespace openui::audio
             }
 
         private:
+            /** Decision 024: a setting the host says does nothing draws dimmed, with the reason as the dial's tooltip; and a readout
+                whose text the host changed under it (an effect setting's units follow the slot's type) is redrawn. */
+            void refreshIdle()
+            {
+                const auto reason = knobServices != nullptr && knobServices->unusedReason != nullptr && connection != nullptr
+                                        ? knobServices->unusedReason (connectedName.trimCharactersAtStart ("$"))
+                                        : juce::String();
+
+                if (reason != dial.getTooltip())
+                {
+                    dial.setTooltip (reason);
+                    dial.setAlpha (reason.isEmpty() ? 1.0f : idleAlpha);
+                    repaint();
+                }
+
+                if (const auto text = dial.getTextFromValue (dial.getValue()); text != shownReadout)
+                {
+                    shownReadout = text;
+                    repaint();
+                }
+            }
+
+            void timerCallback() override  { refreshIdle(); }
+
             void bindingsChanged() override
             {
                 if (! statementOpen)
@@ -382,8 +417,12 @@ namespace openui::audio
                 runtime->setState (boundVar, dial.getValue());
             }
 
+            static constexpr int idlePollHz = 4;
+            static constexpr float idleAlpha = 0.35f;
+
+            KnobServices* knobServices = nullptr;
             Dial dial;
-            juce::String label, boundVar, connectedName;
+            juce::String label, boundVar, connectedName, shownReadout;
             lang::Runtime* runtime = nullptr;
             render::PanelServices* services = nullptr;
             render::ValueBindings* connectedTo = nullptr;
@@ -397,17 +436,23 @@ namespace openui::audio
         };
     }
 
-    void registerKnob (render::ComponentRegistry& registry)
+    namespace
     {
-        const auto schema = juce::JSON::parse (R"({"type":"object","properties":{"value":{"type":"number"},"label":{"type":"string"},"min":{"type":"number"},"max":{"type":"number"},"size":{"type":"string","enum":["small"]}},"required":["value"],"additionalProperties":false})");
+        void addKnob (render::ComponentRegistry& registry, KnobServices* services)
+        {
+            const auto schema = juce::JSON::parse (R"({"type":"object","properties":{"value":{"type":"number"},"label":{"type":"string"},"min":{"type":"number"},"max":{"type":"number"},"size":{"type":"string","enum":["small"]}},"required":["value"],"additionalProperties":false})");
 
-        registry.add ({ "Knob", schema,
-                        "A rotary knob with its label under it and its value under that. value is a $variable. When the variable "
-                        "is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and "
-                        "ignores min and max; otherwise it runs from min to max (0 to 1 by default). size \"small\" is a compact 40 px dial for a "
-                        "dense grid of knobs; it is the fifth argument, so a bound knob writes 0, 1 before it.",
-                        {},
-                        [] { return std::make_unique<KnobComponent>(); },
-                        { "value" } });
+            registry.add ({ "Knob", schema,
+                            "A rotary knob with its label under it and its value under that. value is a $variable. When the variable "
+                            "is a synth parameter's name (pad3_cutoff, seq_swing) the knob takes its range and unit from the parameter and "
+                            "ignores min and max; otherwise it runs from min to max (0 to 1 by default). size \"small\" is a compact 40 px dial for a "
+                            "dense grid of knobs; it is the fifth argument, so a bound knob writes 0, 1 before it.",
+                            {},
+                            [services] { return std::make_unique<KnobComponent> (services); },
+                            { "value" } });
+        }
     }
+
+    void registerKnob (render::ComponentRegistry& registry)                          { addKnob (registry, nullptr); }
+    void registerKnob (render::ComponentRegistry& registry, KnobServices& services)  { addKnob (registry, &services); }
 }

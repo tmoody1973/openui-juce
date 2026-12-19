@@ -357,7 +357,7 @@
     },
     "Device": {
       "signature": "Device(kind: \"pads\" | \"synth\" | \"effect\", slot: number, children: any[], type?: \"EQ\" | \"Compressor\" | \"Delay\" | \"Reverb\" | \"Chorus\" | \"Phaser\" | \"Drive\" | \"Limiter\", name?: string, settings?: Record<string, any>)",
-      "description": "One device of the rack: its slot is switched on while it is on the panel and off when it is removed. kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type the effect: EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter). Two Devices never share a slot. It draws the device's header (its place in the chain, name and kind) over its children, one Stack of the device's controls. name defaults to the kind and slot, or the effect's type."
+      "description": "One device of the rack: its slot is switched on while it is on the panel and off when it is removed. kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type the effect: EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter). Two Devices never share a slot. It draws the device's header (its place in the chain, name, kind, a Bypass switch and Up, Down and Remove keys; an effect's also says what it hears) over its children, one Stack of the device's controls. name defaults to the kind and slot, or the effect's type."
     },
     "Keyboard": {
       "signature": "Keyboard(device: string)",

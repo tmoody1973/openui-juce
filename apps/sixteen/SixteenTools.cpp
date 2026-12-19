@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <variant>
 
 namespace sixteen
 {
@@ -83,7 +84,7 @@ namespace sixteen
 
     juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample", "audition_sample",
                                                                          "list_modules", "list_parameters", "list_devices", "add_device", "set_effect",
-                                                                         "capture_loudness" }; }
+                                                                         "move_device", "remove_device", "capture_loudness" }; }
 
     void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
     {
@@ -107,6 +108,10 @@ namespace sixteen
             done (addDevice (args));
         else if (tool == "set_effect")
             done (setEffect (args));
+        else if (tool == "move_device")
+            done (moveDevice (args));
+        else if (tool == "remove_device")
+            done (removeDevice (args));
         else if (tool == "capture_loudness")
             done (captureLoudness (args));
         else
@@ -384,6 +389,84 @@ namespace sixteen
                                 { "default", p.defaultValue } }));
 
         return answered (list);
+    }
+
+    /** The active rack device `tool`'s `device` argument names, or why there is none (pads, synth1-3, fx1-8; never the master). */
+    std::variant<RackDevice, juce::String> SixteenTools::activeDevice (const juce::String& tool, const juce::var& args) const
+    {
+        const auto name = args["device"].toString();
+        const auto rack = rackHost.devices();
+        const auto found = std::find_if (rack.begin(), rack.end(), [&] (const RackDevice& d) { return d.device == name && d.kind != "master"; });
+
+        if (found == rack.end())
+            return tool + " needs device to be pads, synth1 to synth3 or fx1 to fx8.";
+
+        if (! found->active)
+            return name + " is not on the rack; add it first.";
+
+        return *found;
+    }
+
+    openui::lang::ToolResult SixteenTools::moveDevice (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("move_device", args, { "device", "position", "input" }); why.isNotEmpty())
+            return toolError (why);
+
+        if (! rackHost.devices || ! rackHost.move)
+            return toolError ("This host has no rack.");
+
+        const auto found = activeDevice ("move_device", args);
+
+        if (const auto* why = std::get_if<juce::String> (&found))
+            return toolError (*why);
+
+        const auto& device = std::get<RackDevice> (found);
+        const auto position = wholeIn (args["position"], 1, 12);
+
+        if (! position.has_value())
+            return toolError ("move_device position must be a whole number from 1 to 12.");
+
+        const auto input = args["input"].isVoid() ? juce::String() : args["input"].toString();
+
+        if (input.isNotEmpty() && device.kind != "effect")
+            return toolError ("move_device takes input only for an effect.");
+
+        if (input.isNotEmpty() && ! rackHost.fxInputs.contains (input))
+            return toolError ("move_device input must be one of " + rackHost.fxInputs.joinIntoString (", ") + ".");
+
+        const auto now = rackHost.move (device.kind, device.slot, *position, input);
+
+        if (now <= 0)
+            return toolError ("move_device could not move " + device.device + ".");
+
+        juce::String takes = input;
+
+        for (const auto& d : rackHost.devices())   // what it takes now, as list_devices says it
+            if (d.device == device.device)
+                takes = d.input;
+
+        return answered (object ({ { "device", device.device }, { "position", now }, { "input", orNull (takes) } }));
+    }
+
+    openui::lang::ToolResult SixteenTools::removeDevice (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("remove_device", args, { "device" }); why.isNotEmpty())
+            return toolError (why);
+
+        if (! rackHost.devices || ! rackHost.remove)
+            return toolError ("This host has no rack.");
+
+        const auto found = activeDevice ("remove_device", args);
+
+        if (const auto* why = std::get_if<juce::String> (&found))
+            return toolError (*why);
+
+        const auto& device = std::get<RackDevice> (found);
+
+        if (! rackHost.remove (device.kind, device.slot))
+            return toolError ("remove_device could not remove " + device.device + ".");
+
+        return answered (object ({ { "device", device.device }, { "removed", true } }));
     }
 
     openui::lang::ToolResult SixteenTools::addDevice (const juce::var& args) const

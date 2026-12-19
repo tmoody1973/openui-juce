@@ -12,4 +12,16 @@ namespace openui::audio
         move / end gesture on the host, a key, the wheel or a double click one complete. Otherwise the knob is a plain 0 to 1
         control (or `min` to `max`) that writes the variable itself. */
     void registerKnob (render::ComponentRegistry&);
+
+    /** What a Knob may ask its host. Must outlive every Knob. Message thread only. */
+    struct KnobServices
+    {
+        /** Why the parameter `id` (no `$`) does nothing right now, such as an effect setting its slot's type does not use
+            ("A compressor uses five settings; this one does nothing."); empty when it is used. A Knob bound to `id` polls it and,
+            while it is not empty, draws its dial dimmed with the reason as its tooltip (decision 024). */
+        std::function<juce::String (const juce::String& id)> unusedReason;
+    };
+
+    /** As above, with a host to ask about unused settings. */
+    void registerKnob (render::ComponentRegistry&, KnobServices&);
 }

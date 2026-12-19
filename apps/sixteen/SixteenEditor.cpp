@@ -41,10 +41,11 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
       deviceServices (makeDeviceServices()),
       keyboardServices (makeKeyboardServices()),
       scopeServices (makeScopeServices()),
+      knobServices { [&p] (const juce::String& id) { return p.unusedReason (id); } },
       tools ([&p] (int note, int velocity) { return p.getEngine().postNote (note, velocity); }, kitManifest(),
              [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); },
              p.toolSampleHost(), p.toolRackHost(), p.toolLoudnessHost()),
-      panelView (registerAll (registry, services, waveformServices, deviceServices, keyboardServices, scopeServices), {}, tools),
+      panelView (registerAll (registry, services, waveformServices, deviceServices, keyboardServices, scopeServices, knobServices), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },
                   [this] (const sixteen::RequestController::Status& status) { statusChanged (status); }, seams.recordings)
@@ -144,11 +145,12 @@ SixteenEditor::Seams SixteenEditor::productionSeams (SixteenProcessor& p)
 
 const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::render::ComponentRegistry& r, openui::audio::PadServices& s, openui::audio::WaveformServices& w,
                                                                                       openui::audio::DeviceServices& d,
-                                                                                      openui::audio::KeyboardServices& k, openui::audio::ScopeServices& sc)
+                                                                                      openui::audio::KeyboardServices& k, openui::audio::ScopeServices& sc,
+                                                                                      openui::audio::KnobServices& kn)
 {
     openui::render::registerStandardComponents (r);
     openui::audio::registerPadComponents (r, s);
-    openui::audio::registerKnob (r);
+    openui::audio::registerKnob (r, kn);
     openui::audio::registerProgress (r);
     openui::audio::registerCardTitle (r);
     openui::audio::registerWaveform (r, w);
@@ -198,6 +200,14 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
     d.setEffectType = [this] (int slot, juce::String type) { return owner.setDeviceEffectType (slot, type); };
     d.position = [this] (juce::String kind, int slot) { return owner.devicePosition (kind, slot); };
     d.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings) { return owner.applyStartingSettings (kind, slot, settings); };
+    d.removed = [this] (juce::String kind, int slot) { return owner.isDeviceRemoved (kind, slot); };
+    d.move = [this] (juce::String kind, int slot, int position) { owner.moveDevice (kind, slot, position); };
+    d.remove = [this] (juce::String kind, int slot) { owner.removeDevice (kind, slot); };
+    d.source = [this] (int slot)
+    {
+        const auto s = owner.effectSource (slot);
+        return openui::audio::DeviceServices::Source { s.kind, s.slot, s.preFilter, s.name, s.silence };
+    };
     return d;
 }
 

@@ -35,5 +35,26 @@ namespace sixteen
         /** Switches an inactive slot on at `position` (0: after the last active device) and sets an effect's type (empty: keep it).
             False when the type is unknown. */
         std::function<bool (const juce::String& kind, int slot, int position, const juce::String& effectType)> activate;
+
+        /** The fx{n}_input choice names, in order ("Auto", "Pads", "Synth 1", ... "Input"). */
+        juce::StringArray fxInputs;
+
+        /** S9: moves an active device to `position` (clamped to the rack), the devices between shifting one place; with `input`
+            (an effect only, one of fxInputs) also sets what it takes. Answers its new position, 0 when it refused. */
+        std::function<int (const juce::String& kind, int slot, int position, const juce::String& input)> move;
+
+        /** S9: takes an active device off the rack (a 20 ms fade); the devices after it move up one. False when it refused. */
+        std::function<bool (const juce::String& kind, int slot)> remove;
+    };
+
+    /** Decision 024: what an effect hears in the engine's applied routing. `name` is the engine's name for the source ("Pads",
+        "Synth 2", "Synth 1 pre-filter", "Fx 3", "Input"), `kind` and `slot` the device behind it ("pads", "synth", "effect"; empty
+        for the plugin's input); `silence` is the engine's diagnostic when the effect gets silence. All empty when it is not routed. */
+    struct EffectSource
+    {
+        juce::String kind;
+        int slot = 0;
+        bool preFilter = false;
+        juce::String name, silence;
     };
 }

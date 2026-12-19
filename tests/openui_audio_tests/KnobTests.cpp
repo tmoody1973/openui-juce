@@ -45,11 +45,11 @@ namespace
         juce::AudioParameterFloat* cutoff = nullptr;
     };
 
-    render::ComponentRegistry knobRegistry()
+    render::ComponentRegistry knobRegistry (audio::KnobServices& services)
     {
         render::ComponentRegistry r;
         render::registerStandardComponents (r);
-        audio::registerKnob (r);
+        audio::registerKnob (r, services);
         return r;
     }
 
@@ -76,7 +76,8 @@ namespace
 
         SwingProcessor processor;
         HostLog log;
-        render::ComponentRegistry registry = knobRegistry();
+        audio::KnobServices knobServices;   // empty unless a test asks: a plain host
+        render::ComponentRegistry registry = knobRegistry (knobServices);
         FmTools tools;
         render::Panel panel { registry, {}, tools };
         audio::ParameterBridge bridge { processor, panel };
@@ -267,6 +268,31 @@ struct KnobTests : juce::UnitTest
                 free->setValue (15.0, juce::sendNotificationSync);   // an unbound knob writes its own variable
                 r.panel.flushForTesting();
                 expectWithinAbsoluteError ((double) r.panel.runtime().store().get ("$amount"), 15.0, 1.0e-6);
+            }
+        }
+
+        beginTest ("knob on an unused param is dimmed with a reason");
+        {
+            KnobRig r;
+            juce::String reason = "A compressor uses five settings; this one does nothing.";
+            juce::StringArray asked;
+            r.knobServices.unusedReason = [&] (const juce::String& id) { asked.addIfNotAlreadyThere (id); return id == "pad1_cutoff" ? reason : juce::String(); };
+            r.load ("root = Stack([idle, busy])\nidle = Knob($pad1_cutoff, \"Cutoff\")\nbusy = Knob($seq_swing, \"Swing\")\n");
+            auto* idle = r.dial ("idle");
+            auto* busy = r.dial ("busy");
+            expect (idle != nullptr && busy != nullptr, "both knobs exist");
+
+            if (idle != nullptr && busy != nullptr)
+            {
+                expect (asked.contains ("pad1_cutoff"), "the host is asked by parameter ID: " + asked.joinIntoString (", "));
+                expectEquals (idle->getTooltip(), reason, "the reason is the knob's tooltip");
+                expectLessThan (idle->getAlpha(), 1.0f, "drawn dimmed");
+                expectEquals (busy->getTooltip(), juce::String(), "a used setting has no such tooltip");
+                expectEquals (busy->getAlpha(), 1.0f, "and is drawn as usual");
+
+                reason = {};   // the slot's type changed: the setting is used again
+                expect (fmWaitFor ([idle] { return juce::exactlyEqual (idle->getAlpha(), 1.0f); }, 2000), "updates when the type changes");
+                expectEquals (idle->getTooltip(), juce::String());
             }
         }
     }

@@ -15,6 +15,7 @@
 #include "fx/DriveEngine.cpp"
 #include "fx/FxSlot.cpp"
 #include "fx/FxTypeDefaults.cpp"
+#include "fx/FxText.cpp"
 #include "master/LookaheadLimiter.cpp"
 #include "master/MasterDevice.cpp"
 #include "analysis/Meters.cpp"

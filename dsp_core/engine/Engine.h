@@ -121,6 +121,12 @@ namespace dspcore
             Any thread but the audio thread. */
         juce::StringArray routingDiagnostics() const;
 
+        /** What effect slot 0-7 hears in the routing now applied (decision 024): `source` is its input's fx{n}_input choice name
+            ("Pads", "Synth 2", "Synth 1 pre-filter", "Fx 3", "Input"); when it gets silence, `source` is empty and `silence` is
+            its line of routingDiagnostics(). Both empty for an effect not in the routing, or a bad slot. Any thread but the audio thread. */
+        struct Heard { juce::String source, silence; };
+        Heard effectHears (int slot) const;
+
         /** Message thread, at the end of each rebuild of the graph's connections (its latency is current then).
             The processor points it at its latency report. Set it before the engine is shared. */
         std::function<void()> onRebuilt;
@@ -137,7 +143,7 @@ namespace dspcore
 
         // Node uid pairs and the source's first channel (a synth's pre-filter tap is its voice node's 2-3); two channels each.
         using Edges = std::vector<std::tuple<juce::uint32, juce::uint32, int>>;
-        struct Plan { Edges edges; juce::StringArray diagnostics; };
+        struct Plan { Edges edges; juce::StringArray diagnostics; std::array<Heard, numFx> heard; };
         using DeviceSet = std::array<bool, numDeviceIds>;
 
         Plan planRouting (const DeviceSet& wired) const;

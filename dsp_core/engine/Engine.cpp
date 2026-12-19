@@ -210,6 +210,7 @@ namespace dspcore
         else
         {
             applied.diagnostics = plan.diagnostics;
+            applied.heard = plan.heard;
         }
 
         for (int i = 0; i < numDeviceIds; ++i)   // spec 4: disconnected now, so reset (re-added, it starts clean)
@@ -275,7 +276,10 @@ namespace dspcore
         if (force || plan.edges != applied.edges)
             applyPlan (plan);
         else
+        {
             applied.diagnostics = plan.diagnostics;
+            applied.heard = plan.heard;
+        }
     }
 
     /** Spec 2.4 over the devices in `wired`. */
@@ -323,20 +327,25 @@ namespace dspcore
             const auto token = choice != tokenAuto ? choice : (k > 0 ? tokenOf (order[k - 1]) : tokenAuto);
             const auto source = names[token];
 
+            auto& heard = plan.heard[(size_t) fx];
+
             if (token == tokenAuto)
-                plan.diagnostics.add (me + " has no device above it; " + me + " gets silence.");
+                heard.silence = me + " has no device above it; " + me + " gets silence.";
             else if (! wired[(size_t) deviceOfToken (token)])
-                plan.diagnostics.add (me + " takes " + source + ", which is not in the rack; " + me + " gets silence.");
+                heard.silence = me + " takes " + source + ", which is not in the rack; " + me + " gets silence.";
             else if (loops (token, fx))
-                plan.diagnostics.add (me + " taking " + source + " would make a loop; " + me + " gets silence.");
+                heard.silence = me + " taking " + source + " would make a loop; " + me + " gets silence.";
             else if (takenBy[(size_t) token] >= 0)
-                plan.diagnostics.add (names[tokenFx + takenBy[(size_t) token]] + " and " + me + " both take " + source
-                                      + "; " + me + " gets silence.");
+                heard.silence = names[tokenFx + takenBy[(size_t) token]] + " and " + me + " both take " + source + "; " + me + " gets silence.";
             else
             {
                 takenBy[(size_t) token] = fx;
                 takes[(size_t) fx] = token;
+                heard.source = source;
             }
+
+            if (heard.silence.isNotEmpty())
+                plan.diagnostics.add (heard.silence);
         }
 
         const auto edge = [&plan] (EngineNodeId from, EngineNodeId to, int channel = 0) { plan.edges.push_back ({ from.uid, to.uid, channel }); };
@@ -441,6 +450,12 @@ namespace dspcore
     {
         const juce::ScopedLock lock (writers);
         return applied.diagnostics;
+    }
+
+    Engine::Heard Engine::effectHears (int slot) const
+    {
+        const juce::ScopedLock lock (writers);
+        return slot >= 0 && slot < numFx ? applied.heard[(size_t) slot] : Heard {};
     }
 
     /** Hosts may call this off the message thread; the graph's prepare rebuilds at once on any thread

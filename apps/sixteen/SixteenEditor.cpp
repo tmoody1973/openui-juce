@@ -196,7 +196,8 @@ openui::audio::WaveformServices SixteenEditor::makeWaveformServices()
     return w;
 }
 
-// The Devices' hand on the rack. A Device that is destroyed because the window closed leaves its slot as it was (`closing`).
+// The Devices' hand on the rack. A Device that is destroyed because the window closed, or because a host restore swapped the
+// panel, leaves its slot as it was (`closing`, `restoringPanel`).
 openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
 {
     openui::audio::DeviceServices d;
@@ -207,7 +208,7 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
         else
             panelDevices.erase ({ kind, slot });
 
-        if (on || ! closing)
+        if (on || ! (closing || restoringPanel))
             owner.setDeviceActive (kind, slot, on);
     };
     d.setEffectType = [this] (int slot, juce::String type) { return owner.setDeviceEffectType (slot, type); };
@@ -308,7 +309,10 @@ void SixteenEditor::timerCallback()
     if (const auto restores = owner.hostRestoreCount(); restores != seenHostRestores)
     {
         seenHostRestores = restores;
+        restoringPanel = true;
         controller.restore (owner.panelSource());
+        panelView.flushForTesting();   // reconcile now (Panel::end only marks it dirty), so the flag covers the pass that swaps the Devices
+        restoringPanel = false;
     }
 
     if (tempo != nullptr)

@@ -118,6 +118,7 @@ private:
     openui::audio::ScopeServices scopeServices;
     openui::audio::KnobServices knobServices;     // asks the processor which effect settings do nothing (decision 024)
     bool closing = false;                         // the window is going away: its Devices leave the rack as they are, not switched off
+    bool restoringPanel = false;                  // a host restore's panel swap: the restored rack is the truth, as when closing
     std::set<std::pair<juce::String, int>> panelDevices;   // slots a Device in the panel holds (the panel is a rack); before the Panel: its Devices write it as they go
     sixteen::SixteenTools tools;
     openui::render::Panel panelView;              // light theme

@@ -425,6 +425,7 @@ target_sources(sixteen_request_tests PRIVATE
     sixteen_tests/RequestTests.cpp
     sixteen_tests/EditorTests.cpp
     sixteen_tests/SignalPathTests.cpp
+    sixteen_tests/RackPanelTests.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp)
 target_include_directories(sixteen_request_tests PRIVATE render_tests transport_tests)
 target_link_libraries(sixteen_request_tests

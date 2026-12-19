@@ -110,6 +110,16 @@ private:
             if (threadShouldExit() || (! bytes.empty() && peer.write (bytes.data(), (int) bytes.size()) < 0))
                 return;
         }
+
+        // Drain anything the client sent past Content-Length (WinINet adds a CRLF after a POST body). On Windows,
+        // closesocket with unread bytes resets the connection, and the client loses the reply's tail and its status.
+        for (int waited = 0; waited < 100; waited += 10)
+        {
+            const auto ready = peer.waitUntilReady (true, 10);
+
+            if (ready < 0 || (ready > 0 && peer.read (buf, sizeof (buf), false) <= 0))
+                break;
+        }
     }
 
     juce::StreamingSocket listener;

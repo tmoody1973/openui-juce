@@ -1,158 +1,238 @@
 # openui_juce
 
-> The OpenUI renderer for JUCE. Streams model-written interfaces into native JUCE controls, inside standalone apps and VST3/AU plugins. No web view.
+A JUCE module that renders streamed OpenUI Lang as native JUCE controls, while the reply is still arriving. No web view.
 
-An entry in **Burn The Chat**, the OpenUI Buildathon, Renderer track. Entries close December 20, 2026.
+[![CI](https://github.com/tmoody1973/openui-juce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tmoody1973/openui-juce/actions/workflows/ci.yml)
+[![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL%20v3-blue.svg)](LICENSE)
 
-**Status: in progress (December 12, 2026).** Milestone 4 of 10. The language core is complete; the component library is being built. Numbers below come from the test suite, not estimates.
+An entry in Burn The Chat, the OpenUI Buildathon, Renderer track. The renderer is the entry. Sixteen, an instrument
+built on it, is the working example that proves it.
 
 ## What it is
 
-[OpenUI Lang](https://github.com/thesysdev/openui) is a small language a model writes to describe an interface: `name = Component(args)`, one statement per line, streamed as the model types. A renderer turns that text into real controls.
+[OpenUI Lang](https://github.com/thesysdev/openui) is a small language a model writes to describe an interface: one
+statement per line, `name = Component(args)`, streamed as the model types. A renderer turns that text into controls.
 
-`openui_juce` is a renderer for [JUCE](https://juce.com), the C++ framework behind most audio plugins. As each line arrives, it builds or updates a native JUCE control: a `Slider`, a `TableListBox`, a `TextEditor`. Nothing runs in a browser.
+`openui_juce` is a renderer for [JUCE](https://juce.com), the C++ framework most audio plugins are built with. As each
+statement arrives it builds or updates a real JUCE component: a `juce::Slider`, a `juce::TableListBox`, a
+`juce::TextEditor`. Nothing runs in a browser. C++20, and no dependency beyond JUCE.
 
-Three parts live in this repository:
+This reply, from [`examples/hello-openui`](examples/hello-openui/):
 
-1. **`openui_juce`** (the entry): a JUCE module that parses, evaluates and renders OpenUI Lang. C++20, no dependency beyond JUCE.
-2. **OpenUI Gallery**: a desktop app that streams every component sample and every conformance fixture through the renderer at an adjustable speed.
-3. **Sixteen** (the working example, in progress): an instrument with one request field and an empty panel. You ask for pads, a synth or an effect; the panel streams in, and every generated knob drives a real plugin parameter that a DAW can record and automate.
+```
+root = Stack([card])
+card = Card([header, body])
+header = CardHeader("Hello, OpenUI", "A recorded reply, streamed into native JUCE controls")
+body = Stack([volume, readout, gauge, buttons], "column", "m")
+$volume = [40]
+volume = Slider("volume", "continuous", 0, 100, 1, [40], "Volume", {}, $volume)
+readout = TextContent("Volume is " + $volume[0])
+gauge = Gauge($volume[0], 100, "Volume")
+buttons = Buttons([reset])
+reset = Button("Reset", @Reset($volume), "secondary")
+```
 
-## Why OpenUI for instrument interfaces
+becomes a card with a heading, a JUCE slider, a line of text and a gauge that follow the slider, and a Reset button.
+`root` names `card` before `card` exists; the card appears as soon as its line arrives. `Gauge` is not a standard
+component: the example registers it itself, through the same API the standard library uses.
 
-An instrument's interface has two jobs: look like what you asked for, and stay safe to play. OpenUI splits them. The model writes the layout, in a few dozen short lines. The renderer and the audio engine supply every control and every sound, built and tested before any model touches them. The model picks and arranges controls; it never writes them.
+<!-- DEMO: the owner adds a GIF or video of a panel streaming in here. -->
 
-What that gives a musician or producer:
+## Status, measured
 
-- **The panel appears while you watch.** Each line of OpenUI Lang is a complete statement, so a pad or knob appears the moment its line arrives, not after the whole reply.
-- **Asking again edits; it does not rebuild.** A follow-up request ("add swing") merges into the panel by statement name. Every control keeps its value, position and focus (measured: 1,000+ re-parses, see Status).
-- **A bad reply cannot break the panel.** The worst a model can do is a poor layout: a malformed reply renders what is valid and drops the rest (requirement R9, measured by the error fixtures and the prefix-stream test). The sound side follows the same rule (Sixteen, in progress): the model only arranges controls for parameters the plugin declared at load, and no model-written code runs on the audio thread.
-- **Your DAW sees ordinary parameters** (Sixteen, in progress). Every parameter is declared when the plugin loads. A control bound to `$pad3_cutoff` moves the real `pad3_cutoff` parameter, so automation, presets and saved projects always point at the right knob.
-- **Range comes from combination.** A fixed set of tested devices (drum pads, synths, effects) can be chained and patched into far more sounds than the slot count suggests, the way a modular rig makes thousands of patches from a few dozen circuits.
-
-## Status
+Every number below comes from a command in this repository. CI runs the test programs on every push; the badge above
+shows the latest result.
 
 | Area | Result | How it is measured |
 | --- | --- | --- |
-| OpenUI Lang 1.0 conformance | **59 of 59** program fixtures, **12 of 12** replay fixtures | `ctest --preset dev -R fixtures -V` over the vendored fixtures in `spec/fixtures/1.0/` |
-| Streaming robustness | every fixture fed one character at a time: no crash, final result equals the one-shot parse | `ctest --preset dev -R prefix_stream` |
-| Stable identity | one live control per statement name; focus, caret and typed text survive 1,000+ re-parses | `render_tests`, groups "Forms" and "Container stillness" |
-| Standard components | **82 of 82** built and reviewed | `render_tests --test "Gallery sweep"` |
-| Component snapshots | **82 components in 50 pictures per theme** (light, dark, high contrast); some components are checked inside another's picture | `ctest --preset snapshots` (macOS), see `tests/snapshots/README.md` |
-| Readability | every text in every built sample measured against what is painted behind it, WCAG 4.5:1 | `render_tests --test "Contrast"` |
-| Sixteen audio engine | not started (Milestone 6) | |
-| Windows and Linux builds | not yet built (Milestone 8) | |
+| OpenUI Lang 1.0 conformance | **59 of 59** program fixtures (actions 10, editing 5, entry 7, errors 12, evaluation 9, grammar 7, state 5, streaming 4); **12 of 12** replay fixtures | `fixture_runner --require 59` over the vendored fixtures in `spec/fixtures/1.0/` |
+| Streaming robustness | every fixture fed one character at a time: no crash, and the final result equals the one-shot parse | ctest `prefix_stream` |
+| Standard components | **82 of 82** in the library and in the exported `openui-spec.json`; **82 of 82** have a real JUCE factory | ctest `lang_tests` and `spec_export_tests`; `render_tests` test "factoryCount" logs `factories: 82 of 82` |
+| Component snapshots | 82 baselines in each of three themes (light, dark, high contrast), 246 in all | `ctest --preset snapshots` (macOS; opens windows) |
+| Stable identity | a table page, a cell being typed in and a background tab survive 1,000 re-parses | `render_tests`, "Container stillness" |
+| ctest tests | 80 tests, none failed; 2 of them skipped (they need the EBU loudness reference set, which is not in the repository) | `ctest --preset dev -E "render_tests\|snapshots"`, December 19, 2026 |
+| Plugin validity | pluginval 1.0.4 at strictness 10 passed on Sixteen and Sixteen FX, as VST3 and as AU (25 test groups each); `auval` passed on both AUs | run by hand on macOS, December 19, 2026 |
+| Platforms | macOS: signed, notarised download. Linux and Windows: CI builds and runs the renderer and DSP test programs; no download | `.github/workflows/ci.yml` |
 
-## Quick start (macOS)
+`render_tests` and the snapshots open real windows, so the 80 above leave them out; CI runs `render_tests` on macOS.
 
-### Prerequisites
+## Install
 
-- macOS with Xcode command-line tools
-- CMake 3.22 or newer
-- Ninja
+### Download (macOS)
 
-```bash
-brew install cmake ninja
-```
+Get the `.dmg` from the [latest release](https://github.com/tmoody1973/openui-juce/releases/latest). It is signed with
+a Developer ID and notarised by Apple, so it opens without a Gatekeeper warning. The apps are built for Apple Silicon
+Macs running macOS 26 or later.
 
-JUCE 9.0.7 is fetched by CMake on the first configure, so that step needs a network connection.
+Inside:
 
-### Build
+| Item | What it is | Where it goes |
+| --- | --- | --- |
+| `Sixteen.app` | the instrument, as a standalone app | Applications |
+| `Sixteen FX.app` | the effect version, as a standalone app | Applications |
+| `OpenUI Gallery.app` | streams every conformance fixture and every component through the renderer | Applications |
+| `Plugins/Sixteen.vst3`, `Plugins/Sixteen FX.vst3` | VST3 plugins | `~/Library/Audio/Plug-Ins/VST3` |
+| `Plugins/Sixteen.component`, `Plugins/Sixteen FX.component` | Audio Unit plugins | `~/Library/Audio/Plug-Ins/Components` |
+
+Sixteen starts in Replay mode, which needs no key and no network. See [docs/install.md](docs/install.md) for details.
+
+### Build from source (macOS)
+
+You need CMake 3.22 or later, Ninja, and the Xcode command line tools. CMake fetches JUCE 9.0.7 itself.
 
 ```bash
 git clone https://github.com/tmoody1973/openui-juce.git
 cd openui-juce
 cmake --preset dev
 cmake --build --preset dev
-```
-
-### Test
-
-```bash
-ctest --preset dev
-```
-
-Seven test groups run: `spec_integrity`, `vendor_integrity`, `lang_gui_free`, `lang_tests`, `fixtures`, `prefix_stream`, `render_tests`. `render_tests` opens test windows briefly; that is expected.
-
-### Run the gallery
-
-```bash
+ctest --preset dev -E render_tests          # the headless test programs
 open "build/dev/apps/gallery/OpenUIGallery_artefacts/Debug/OpenUI Gallery.app"
 ```
 
-Pick a sample on the left. The top slider sets characters per second, so you can watch a panel assemble itself as the text streams in. **Open .oui...** loads your own OpenUI Lang file.
+Sixteen builds to `build/dev/apps/sixteen/Sixteen_artefacts/Debug/` (Standalone, VST3, AU). For Linux and Windows, and
+for the optional DSP measurement tests, see [docs/install.md](docs/install.md).
 
-### Sixteen
+## Use it in your own JUCE app
 
-<img src="apps/sixteen/brand/sixteen-lockup.svg" alt="Sixteen: a four by four pad grid with one pad lit orange, beside the word Sixteen" width="360">
+Add the module to your CMake project and link it:
 
-Sixteen builds as two plugins, because hosts list instruments and effects separately:
+```cmake
+juce_add_module(path/to/openui-juce/modules/openui_juce)
+target_link_libraries(YourApp PRIVATE openui_juce juce::juce_gui_basics)
+```
 
-| Target | Kind | Formats |
+[`examples/hello-openui`](examples/hello-openui/) is the whole thing in one file of 74 lines. The calls that matter:
+
+1. `render::registerStandardComponents (registry)` fills a `ComponentRegistry` with the 82 standard components.
+2. `render::Panel panel { registry, {}, tools }` is the `juce::Component` you put on screen. It owns the parser, the
+   state store and the live controls. `tools` answers the program's `Query` and `Mutation` calls.
+3. Feed it text with `panel.push (chunk)` and finish with `panel.end()`. `render::ReplayPlayer` does this from a
+   recorded reply; for a live model, wire a `transport::StreamClient`'s text and done events to the same two calls.
+
+To add a control of your own, register a name, a JSON schema for its arguments and a factory that returns a
+`juce::Component`. [docs/custom-components.md](docs/custom-components.md) walks through `Gauge` line by line, and a test
+checks that the page quotes the compiled code exactly. Your component then appears in the `openui-spec.json` you
+export, which a backend turns into the model's system prompt.
+
+Everything in the module runs on the message thread except the network reads and web image fetches, which hand their
+results back to it. Themes (light, dark, high contrast) switch at run time with `Panel::setTheme`.
+
+## How streaming works
+
+1. **Chunks arrive on the network thread.** `StreamClient` reads server-sent events (a stream of small text messages
+   over one HTTP response) and hands each piece of text to the message thread. It never touches a control.
+2. **The parser accepts any prefix.** A statement cut off halfway, even inside a string, is held back, not rejected
+   (R4). The `prefix_stream` test checks this on every fixture, one character at a time.
+3. **Forward references resolve late.** A statement may name one that has not arrived yet; it fills in when the later
+   statement lands (R3).
+4. **One live component per statement name.** The reconciler matches each name to the control it built last time and
+   calls `update` with the new properties. It never rebuilds, so focus, the caret, typed text and a slider's position
+   survive while the rest of the panel streams in around them (R10).
+5. **Follow-up replies merge by statement name.** A second request sends only the statements it changes; the panel is
+   edited in place, and every control it did not mention keeps its value (R8).
+
+A malformed reply renders what is valid and drops the rest, with diagnostics the host can read (R9).
+
+## Sixteen, the example instrument
+
+Sixteen is an instrument with one request field and an empty panel. You type a request ("give me sixteen pads with a
+drum kit"), and a rack of devices streams in: drum pads, synths, effects. Every control the model writes drives real
+audio, and the host sees ordinary plugin parameters it can automate and save. It builds as an instrument (`Sixteen`)
+and an effect (`Sixteen FX`), each as Standalone, VST3 and AU. MIDI notes 36 to 51 play the pads, and in the standalone
+app the keys `z x c v`, `a s d f`, `q w e r` and `1 2 3 4` do too.
+
+**The binding rule.** A state variable named after a parameter is bound to it. `$pad3_cutoff` is the parameter
+`pad3_cutoff`, so a slider whose value is `$pad3_cutoff` moves pad 3's filter, and host automation moves the slider
+back. Range, unit and skew come from the parameter, not from the model. All 298 parameters are declared when the plugin
+loads; the model turns on devices that already exist and arranges controls for them. It never creates a parameter and
+never writes sound code.
+
+**Replay mode** streams real recorded replies at the pace they first arrived: no key, no network. The empty panel lists
+the requests as suggestions. A typed request must match a recording's wording (case does not matter; punctuation
+does). They build on each other, so play them in this order:
+
+1. Give me sixteen pads with a drum kit
+2. Add swing and a filter on every pad
+3. Turn on 1988 mode
+4. Show me every sample with its tempo and key
+5. A bass synth, two detuned oscillators, slow attack.
+6. Three-band EQ, a compressor and an output meter
+7. Is this ready for broadcast?
+8. Add a bass synth and a delay after it,
+9. Move the delay before the synth's filter
+10. Bypass the delay
+11. Remove the synth
+12. Add reverb to the drums
+13. Remove Bass 2
+
+Request 11 is kept because the model asks which synth to remove rather than guessing. What each recording does is in
+[recordings/README.md](recordings/README.md).
+
+**Live mode** sends your own request to a model. Sixteen reads these environment variables at start-up:
+
+| Variable | Meaning | Default |
 | --- | --- | --- |
-| `Sixteen` | instrument (takes MIDI) | AU, VST3, Standalone |
-| `SixteenFX` | effect | AU, VST3, Standalone |
+| `SIXTEEN_API_KEY` | the key, sent only in the request header | none: without it, Live mode is unavailable |
+| `SIXTEEN_ENDPOINT` | base URL of an OpenAI-compatible API; Sixteen posts to `<base>/chat/completions` | unset: Anthropic's Messages API |
+| `SIXTEEN_MODEL` | model name | `claude-sonnet-5-5` |
 
-Build output is under `build/dev/apps/sixteen/`. Today it is a shell: it loads, but makes no sound until the audio engine lands.
+Apps opened from the Finder do not see variables set in a shell, so start Sixteen from Terminal:
 
-## How it works
+```bash
+SIXTEEN_API_KEY=... "/Applications/Sixteen.app/Contents/MacOS/Sixteen"
+```
 
-Text arrives a few characters at a time. For each chunk:
+### Use your own AI
 
-1. The **parser** reads whatever statements are complete so far. A half-written line, even one cut off inside a string, is held back rather than rejected.
-2. The **evaluator** works out each statement's value, resolving references to statements that have not arrived yet once they do, and reading `$variables` from a reactive state store.
-3. The **reconciler** matches each statement name to the control it built last time and updates that control's properties in place. It never rebuilds a control, so a field you are typing in keeps its text, caret and focus while the rest of the panel streams in around it.
-4. **Actions and tool calls** (`Query`, `Mutation`) go to a tool provider the host app supplies. Sixteen's provider will connect them to its audio engine.
+Sixteen works with a local server that offers the OpenAI chat-completions API with streaming. Point
+`SIXTEEN_ENDPOINT` at its base URL (for example `http://localhost:8080/v1`) and set `SIXTEEN_MODEL` to a model it
+serves. A key is currently required even for a local server: set `SIXTEEN_API_KEY` to any non-empty text if your server
+ignores it. The OpenAI format is tested against a loopback server in `transport_tests`; no particular local server
+product has been tried. The recordings were made with Claude, and other models have not been measured against the
+nine requests.
 
-A follow-up response merges by statement name, so a second request edits the panel instead of replacing it.
+## Project layout
 
-### Binding to audio (Sixteen, in progress)
-
-A state variable named after a plugin parameter is bound to it. `$pad3_cutoff` is pad 3's filter cutoff, so a `Slider` whose value is `$pad3_cutoff` moves that filter, and host automation moves the slider back. The model never creates parameters; hosts need the full list fixed when the plugin loads. It turns on modules that already exist and generates the controls for them.
-
-### Threads
+```
+openui-juce/
+  modules/openui_juce/     the entry: a JUCE module
+    lang/                  tokenizer, parser, evaluator, state store (juce_core only; a test enforces it)
+    render/                component registry, reconciler, Panel
+    components/            the 82 standard components, charts and Markdown included
+    theme/                 light, dark and high-contrast themes
+    transport/             streaming client (server-sent events) and replay
+  modules/openui_audio/    binds $variables to plugin parameters; Sixteen's audio components
+  dsp_core/                voices, effects, sequencer, loudness (no JUCE GUI code)
+  apps/sixteen/            the example instrument and effect
+  apps/gallery/            OpenUI Gallery: every fixture and component, streamed
+  examples/hello-openui/   the smallest app that uses the module
+  spec/                    vendored OpenUI Lang 1.0 spec and fixtures (read-only)
+  recordings/              the recorded replies Replay mode plays
+  tests/                   fixture runner, prefix-stream test, render, DSP and plugin tests
+```
 
 | Thread | Owns | Never does |
 | --- | --- | --- |
 | Network | the streaming connection | touch controls or audio |
-| Message | parser, evaluator, state store, all controls | block on network or file loading |
-| Loader | decoding samples and images | touch controls |
+| Message | parser, evaluator, state store, every control, the parameter bridge | block on the network or on file loading |
+| Loader | decoding samples, preparing effects | touch controls |
 | Audio | `processBlock` | allocate, lock, log, or read anything but atomics and lock-free queues |
 
-## Project structure
+**Design decisions.** Each choice a reasonable person could have made differently is written up in
+[docs/decisions/](docs/decisions/), with the options, what each cost, and what we gave up.
 
-```
-openui-juce/
-  modules/openui_juce/   the renderer (a JUCE module)
-    lang/                tokenizer, parser, evaluator, state store (no GUI code; enforced by a test)
-    render/              component registry, reconciler, panel
-    components/          the standard component library
-  apps/
-    gallery/             OpenUI Gallery and its component samples (samples/*.oui)
-    sixteen/             the example instrument and effect plugins
-  spec/                  vendored OpenUI Lang 1.0 spec and conformance fixtures (read-only)
-  tests/                 fixture runner, prefix-stream test, render tests
-  docs/                  product requirements, DSP spec, plans, decision records
-```
+**Parameter IDs are only ever added, never renamed**, so saved projects and host automation keep pointing at the right
+control. `dsp_tests` checks every one of the 298 IDs against a fixed table.
 
-## Adding your own components
+## Licence
 
-The component library uses the same registration API any host app can use: a name, an argument schema, and a factory that returns a `juce::Component`. Sixteen's audio controls (pads, knobs, meters, a keyboard) will be registered this way, which is the proof that a JUCE plugin developer can give their own plugin a generated interface.
+GNU AGPLv3 ([LICENSE](LICENSE)). JUCE is dual-licensed under the AGPLv3 and a commercial licence; using JUCE in
+closed-source software may require a commercial JUCE licence (see JUCE's `LICENSE.md`). The vendored OpenUI spec keeps
+its own licence, in `spec/LICENSE.upstream`; the other vendored files keep theirs, listed under `vendor/`. Sixteen's
+factory sounds were synthesized for this project ([samples/factory/LICENSE.md](samples/factory/LICENSE.md)).
 
-Instruments are one use. Anything built with JUCE can register its own controls and its own engine behind them: a lighting desk, a guitar-pedal designer, a mixing console, a lab instrument. The registered library is described in `openui-spec.json`, which a backend turns into the model's instructions with `@openuidev/lang-core`, so a model can use a new control as soon as it is registered.
-
-## Design decisions
-
-Each decision a reasonable person could have made differently is written up in `docs/decisions/`, with the options, the cost of each, and what we gave up. Start with `001-juce-9.md`.
-
-## Demo
-
-Video: to be added before submission.
-
-## License
-
-GNU AGPLv3. JUCE is dual-licensed under the AGPLv3 and a commercial licence; using JUCE in closed-source software may require a commercial JUCE licence (see JUCE's `LICENSE.md`). The vendored OpenUI spec keeps its own licence, in `spec/LICENSE.upstream`.
-
-You are free to build on `openui_juce`. Under the AGPLv3, a tool you distribute or offer over a network that is built on it must also publish its source under the same licence. A closed-source product needs a commercial JUCE licence and separate permission from the author.
+You are free to build on `openui_juce`. Under the AGPLv3, a tool you distribute or offer over a network that is built on
+it must also publish its source under the same licence. A closed-source product needs a commercial JUCE licence and
+separate permission from the author.
 
 Built by Tarik Moody.

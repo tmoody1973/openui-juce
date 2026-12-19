@@ -1,0 +1,27 @@
+# openui_juce
+
+> A JUCE module (C++20, no dependency beyond JUCE) that renders streamed OpenUI Lang as native JUCE components while the model's reply is still arriving, with no web view. It parses any prefix of a reply, resolves forward references when the later statement arrives, keeps one live component per statement name so focus, caret and values survive re-parses, and merges follow-up replies by statement name. It passes 59 of 59 OpenUI Lang 1.0 conformance fixtures and renders all 82 standard components. Sixteen, an instrument and effect plugin (Standalone, VST3, AU) built on it, binds OpenUI `$variables` to plugin parameters (`$pad3_cutoff` is the parameter `pad3_cutoff`). Licence: AGPLv3.
+
+## Start here
+
+- [README](README.md): what it is, measured status, install, using the module, how streaming works, Sixteen
+- [Install guide](docs/install.md): download, building on macOS, Linux and Windows, running the tests, the release script
+- [Hello OpenUI example](examples/hello-openui/README.md): the smallest app that streams an OpenUI panel into a JUCE window
+- [Add your own component](docs/custom-components.md): registering a component, its schema, binding a state variable
+
+## Library spec
+
+- [openui-spec.json](openui-spec.json): the standard library (82 components) as exported by the renderer; a backend builds the model's system prompt from it with `@openuidev/lang-core`
+- [apps/sixteen/openui-spec.json](apps/sixteen/openui-spec.json): the standard library plus Sixteen's audio components
+- [OpenUI Lang 1.0 spec, vendored](spec/language.md): the language the renderer implements; fixtures in `spec/fixtures/1.0/`
+
+## Design and engineering
+
+- [Design decisions](docs/decisions/): one record per decision, with options, costs and what was given up
+- [DSP spec](docs/dsp-spec.md): Sixteen's signal flow, modules, real-time rules, reference signals and tolerances
+- [Recordings](recordings/README.md): the real model replies Sixteen's Replay mode plays, with their exact request wordings
+
+## Optional
+
+- [Product requirements](docs/PRD.md): the full requirements the work was built against
+- [Public module header](modules/openui_juce/openui_juce.h): where to start reading the code

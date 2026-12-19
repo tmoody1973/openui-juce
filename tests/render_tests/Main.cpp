@@ -1,4 +1,5 @@
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "../ConsoleRunner.h"
 
 #include "DefaultRun.h"
 
@@ -13,7 +14,7 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
 
-    juce::UnitTestRunner runner;
+    ConsoleRunner runner;
     runner.setAssertOnFailure (false);
 
     if (argc >= 3 && juce::String (argv[1]) == "--test")

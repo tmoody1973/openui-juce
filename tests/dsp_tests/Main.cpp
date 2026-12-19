@@ -1,4 +1,5 @@
 #include <juce_core/juce_core.h>
+#include "../ConsoleRunner.h"
 #include <juce_events/juce_events.h>
 #include <cstdio>
 
@@ -6,7 +7,7 @@
 // Exits non-zero if any expectation failed or if a named test does not exist.
 int main (int argc, char** argv)
 {
-    juce::UnitTestRunner runner;
+    ConsoleRunner runner;
     runner.setAssertOnFailure (false);
 
     juce::String filter;

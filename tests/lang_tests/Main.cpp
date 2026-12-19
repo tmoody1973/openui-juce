@@ -1,9 +1,10 @@
 #include <juce_core/juce_core.h>
+#include "../ConsoleRunner.h"
 
 // Runs every registered juce::UnitTest; exits non-zero if any expectation failed.
 int main()
 {
-    juce::UnitTestRunner runner;
+    ConsoleRunner runner;
     runner.setAssertOnFailure (false);
     runner.runAllTests();
 

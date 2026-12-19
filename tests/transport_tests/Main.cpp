@@ -1,4 +1,5 @@
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "../ConsoleRunner.h"
 #include <csignal>
 
 // Runs every registered juce::UnitTest; exits non-zero if any expectation failed.
@@ -9,7 +10,7 @@ int main()
     std::signal (SIGPIPE, SIG_IGN);   // the loopback server writes to peers that cancelled on purpose
    #endif
 
-    juce::UnitTestRunner runner;
+    ConsoleRunner runner;
     runner.setAssertOnFailure (false);
     runner.runAllTests();
 

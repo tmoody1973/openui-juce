@@ -43,10 +43,13 @@ plugins=(
     "$sixteen/SixteenFX_artefacts/Release/AU/Sixteen FX.component"
 )
 
-# JUCE writes each target's entitlements next to its generated code; Ninja builds do not apply them, so we do.
+# JUCE writes each target's entitlements next to its generated code; Ninja builds do not apply them, so we do. A missing file
+# stops the release: an app signed under the hardened runtime without them (Sixteen FX without audio-input) fails at run time.
 entitlements_for() {
-    local name="$1"   # e.g. Sixteen_Standalone
-    find "$build/apps" -name "$name.entitlements" -print -quit
+    local name="$1" found   # e.g. Sixteen_Standalone
+    found="$(find "$build/apps" -name "$name.entitlements" -print -quit)"
+    [[ -n "$found" ]] || { echo "No $name.entitlements under $build/apps: not signing without it." >&2; return 1; }
+    echo "$found"
 }
 
 sign() {
@@ -72,9 +75,10 @@ notarise() {
 }
 
 echo "== Signing as: $identity"
-sign "${apps[0]}" "$(entitlements_for Sixteen_Standalone)"
-sign "${apps[1]}" "$(entitlements_for SixteenFX_Standalone)"
-sign "${apps[2]}" "$(entitlements_for OpenUIGallery)"
+# Assigned first: set -e stops on a failed assignment, not on a failed substitution inside another command's arguments.
+ent="$(entitlements_for Sixteen_Standalone)";   sign "${apps[0]}" "$ent"
+ent="$(entitlements_for SixteenFX_Standalone)"; sign "${apps[1]}" "$ent"
+ent="$(entitlements_for OpenUIGallery)";        sign "${apps[2]}" "$ent"
 for p in "${plugins[@]}"; do sign "$p" ""; done
 
 rm -rf "$dist"; mkdir -p "$stage/Plugins"

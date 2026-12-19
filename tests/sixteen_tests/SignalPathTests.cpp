@@ -98,9 +98,44 @@ public:
         emptySlotMenu();
         emptySlotNeverOverlapsCards();
         emptySlotFollowsTheLastCard();
+        footerDeletedFirst();
     }
 
 private:
+    /** The Panel holds its footer by SafePointer (Task 12c review): a host that deletes the footer first leaves no dangling
+        pointer, and the root is the scrolled content again at the next layout. Headless: the Panel is never shown. */
+    void footerDeletedFirst()
+    {
+        beginTest ("a footer deleted before the panel is let go");
+        {
+            struct NoTools final : lang::ToolProvider
+            {
+                juce::StringArray toolNames() const override  { return {}; }
+                void call (const juce::String&, const juce::var&, std::function<void (lang::ToolResult)>) override {}
+            } tools;
+
+            render::ComponentRegistry registry;
+            render::registerStandardComponents (registry);
+            render::Panel panel (registry, {}, tools);
+            panel.setSize (300, 300);
+            auto footer = std::make_unique<juce::Component>();
+            footer->setSize (0, 40);
+            footer->setVisible (true);
+            panel.setFooter (footer.get(), 9);
+            panel.push ("root = Stack([])\n");
+            panel.end();
+            panel.flushForTesting();
+
+            auto* root = panel.reconciler().find ("root");
+            auto* viewport = dynamic_cast<juce::Viewport*> (panel.getChildComponent (0));
+            expect (root != nullptr && viewport != nullptr && footer->getParentComponent() == viewport->getViewedComponent(), "the footer is in the content");
+
+            footer.reset();
+            panel.setSize (320, 300);   // a layout after the footer is gone
+
+            expect (viewport != nullptr && viewport->getViewedComponent() == root, "the root is the content again");
+        }
+    }
     /** Request 9 (09d): the root lists the cards in an order the device positions do not follow (the reverb is device 2 but
         the last card). The row must sit after every card, inside the scrolling content, and come into view at its end. */
     void emptySlotNeverOverlapsCards()

@@ -110,8 +110,8 @@ namespace openui::render
 
         /** A host's own component shown after the generated content, inside the scrolling area, `gapAbove` px under the
             root and as wide as it, so it scrolls with the panel and never covers a control. It keeps the height it has and
-            takes no space while hidden. Not owned: it must outlive the Panel or be removed first with `setFooter (nullptr)`.
-            Call it again after the footer's visibility or height changes: the content is laid out again. With no footer
+            takes no space while hidden. Not owned, and held by SafePointer: a footer the host deletes first is let go of, and
+            the root is the scrolled content again at the next layout. Call it again after the footer's visibility or height changes: the content is laid out again. With no footer
             the viewport shows the root itself; with one, a holder of the root and the footer. */
         void setFooter (juce::Component* footer, int gapAbove = 0);
 
@@ -178,7 +178,7 @@ namespace openui::render
         theme::Theme currentTheme = theme::Theme::light;
         juce::Component content;                    // with a footer: what the viewport shows, the root and then the footer
         juce::Component::SafePointer<juce::Component> shownRoot;   // the root the last pass returned (the reconciler owns it)
-        juce::Component* footer = nullptr;
+        juce::Component::SafePointer<juce::Component> footer;   // the host's; null again if the host deletes it
         int footerGap = 0;
         juce::Viewport viewport;
         OverlayHost overlayHost;   // after the viewport: above it. Destroyed before the reconciler's components, which hold it by SafePointer

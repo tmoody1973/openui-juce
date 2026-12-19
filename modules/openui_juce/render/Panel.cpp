@@ -396,8 +396,9 @@ namespace openui::render
     void Panel::showContent()
     {
         auto* root = shownRoot.getComponent();
+        auto* f = footer.getComponent();
 
-        if (footer == nullptr)
+        if (f == nullptr)
         {
             content.removeAllChildren();
             viewport.setViewedComponent (root, false);
@@ -407,7 +408,7 @@ namespace openui::render
         viewport.setViewedComponent (&content, false);   // no change, and no scroll reset, when it already shows it
 
         for (auto* child : juce::Array<juce::Component*> (content.getChildren()))   // a root the last pass replaced
-            if (child != root && child != footer)
+            if (child != root && child != f)
                 content.removeChildComponent (child);
 
         if (root != nullptr && root->getParentComponent() != &content)
@@ -416,8 +417,8 @@ namespace openui::render
             root->setTopLeftPosition (0, 0);
         }
 
-        if (footer->getParentComponent() != &content)
-            content.addChildComponent (footer);   // visible as the host has it
+        if (f->getParentComponent() != &content)
+            content.addChildComponent (f);   // visible as the host has it
     }
 
     void Panel::layoutRoot()
@@ -430,6 +431,9 @@ namespace openui::render
             return;
         }
 
+        if (footer == nullptr && viewport.getViewedComponent() == &content)
+            showContent();   // the host deleted its footer: the root is the content again
+
         // The height depends on the width, and a vertical scrollbar appearing or going changes the
         // width: size, re-read, and size again (the third pass settles it; a bar that flips every time cannot).
         const auto before = root->getBounds();
@@ -439,11 +443,10 @@ namespace openui::render
             const auto width = viewport.getMaximumVisibleWidth();
             root->setSize (width, root->getPreferredHeight (width));
 
-            if (footer != nullptr)
+            if (auto* f = footer.getComponent())
             {
-                const auto shown = footer->isVisible();
-                footer->setBounds (0, root->getHeight() + footerGap, width, footer->getHeight());
-                content.setSize (width, shown ? footer->getBottom() : root->getHeight());
+                f->setBounds (0, root->getHeight() + footerGap, width, f->getHeight());
+                content.setSize (width, f->isVisible() ? f->getBottom() : root->getHeight());
             }
 
             if (viewport.getMaximumVisibleWidth() == width)

@@ -3,6 +3,7 @@
 #include "../../apps/sixteen/SixteenPrompt.h"
 
 #include "FormTestHarness.h"
+#include "RecordedPanels.h"
 
 #include <vector>
 
@@ -141,9 +142,107 @@ public:
         secondsCountersFollowLoads();
         synthKeyboardAndScope();
         effectsSurviveReopen();
+        proseOnlyReplyShowsTheWords();
+        proseAfterStatementsIsShown();
+        codeFenceLinesAreNotShown();
+        nextRequestClearsTheWords();
     }
 
 private:
+    /** Request 9 replayed from recordings/ over the panel the earlier requests left. */
+    struct RecordedRig
+    {
+        explicit RecordedRig (const juce::String& shownAfter)
+        {
+            processor.setPanelSource (sixteen::testing::savedThrough (shownAfter));
+            editor = std::make_unique<SixteenEditor> (processor, testSeams (posts, sixteen::findRecording));
+            editor->stopTimerForTesting();
+            editor->panel().flushForTesting();
+            formtest::fmPump();
+        }
+
+        bool ask (const juce::String& request)
+        {
+            editor->requestController().build (request);
+            return formtest::fmWaitFor ([this] { return editor->statusStrip().statusText() == "Done"; }, 20000);
+        }
+
+        SixteenProcessor processor;
+        Posts posts;
+        std::unique_ptr<SixteenEditor> editor;
+    };
+
+    void proseOnlyReplyShowsTheWords()
+    {
+        beginTest ("prose-only reply shows the model's words");
+        RecordedRig r ("Bypass the delay");
+        auto& editor = *r.editor;
+        const auto before = editor.panel().runtime().programText();
+        expect (r.ask ("Remove the synth"), "the 09c replay ends");
+
+        const juce::String asked ("There are two synths on the panel, \"Bass\" (synth 1) and \"Bass 2\" (synth 2), so I haven't removed anything yet. "
+                                  "Which one should go, or should I remove both? Once you say, I'll take that synth's Device out of the panel and "
+                                  "leave everything else as it is.");
+        auto& words = editor.replyWords();
+        expectEquals (words.text(), asked);
+        expect (words.isVisible(), "the words are on screen");
+        expectEquals (words.getTooltip(), asked, "the whole text in the tooltip");
+        expectEquals (editor.panel().runtime().programText(), before, "the panel is as it was");
+
+        for (const auto& d : editor.panel().diagnostics())
+            expect (! d.message.contains ("Which one should go"), "the words are not a diagnostic: " + d.message);
+
+        // Near the request field, in the window: under the panel and above the bar, never over either.
+        const auto area = words.getBounds();
+        expect (area.getY() >= editor.panel().getBottom() && area.getBottom() <= editor.requestBar().getY(),
+                "between the panel " + editor.panel().getBounds().toString() + " and the bar " + editor.requestBar().getBounds().toString()
+                    + ": " + area.toString());
+        expect (area.getHeight() >= 1 && area.getHeight() <= words.preferredHeight (area.getWidth()), "as tall as its lines: " + area.toString());
+        expect (words.lineCount (area.getWidth()) <= sixteen::ui::ReplyWords::maxLines, "three lines at most");
+    }
+
+    void proseAfterStatementsIsShown()
+    {
+        beginTest ("prose after statements is shown and the panel still applies");
+        RecordedRig r ("Add a bass synth and a delay after it,");
+        auto& editor = *r.editor;
+        expect (r.ask ("Move the delay before the synth's filter"), "the 09a replay ends");
+
+        expectEquals (editor.replyWords().text(),
+                      juce::String ("I took \"the synth\" to mean Bass 2 (synth 2), the one the delay already sits under. The delay now hears synth 2 "
+                                    "before its filter. If you meant Bass (synth 1), tell me and I'll point it at \"Synth 1 pre-filter\" instead."));
+        expect (editor.panel().runtime().programText().contains ("{input: \"Synth 2 pre-filter\"}"), "the delay statement merged");
+        expect (formtest::fmWaitFor ([&] { return r.processor.effectSource (3).preFilter; }, 2000),   // the engine rebuilds its connections from a posted call
+                "the delay hears synth 2 before its filter");
+    }
+
+    void codeFenceLinesAreNotShown()
+    {
+        beginTest ("code fence lines are not shown");
+        RecordedRig r ("Add a bass synth and a delay after it,");
+        expect (r.ask ("Move the delay before the synth's filter"), "the 09a replay ends");
+        expect (! r.editor->replyWords().text().contains ("`"), "no fence: " + r.editor->replyWords().text());
+
+        expectEquals (sixteen::replyWords ("```openui\nroot = Stack([a])\na = Card([])\n```\nAll set."), juce::String ("All set."));
+        expectEquals (sixteen::replyWords ("Here it is:\n```\nroot = Stack([])\n```"), juce::String ("Here it is:"));
+        expectEquals (sixteen::replyWords ("root = Stack([a])\na = Card([TextContent(\"two\nlines\")])"), juce::String(), "statements alone say nothing");
+    }
+
+    void nextRequestClearsTheWords()
+    {
+        beginTest ("next request clears the words");
+        RecordedRig r ("Bypass the delay");
+        auto& editor = *r.editor;
+        expect (r.ask ("Remove the synth"), "the 09c replay ends");
+        expect (editor.replyWords().text().isNotEmpty() && editor.replyWords().isVisible(), "the question shows");
+
+        editor.requestController().build ("Add reverb to the drums");
+        expect (editor.statusStrip().isStreaming(), "the next request started");
+        expect (editor.replyWords().text().isEmpty() && ! editor.replyWords().isVisible(), "cleared as it starts");
+        expect (formtest::fmWaitFor ([&] { return editor.statusStrip().statusText() == "Done"; }, 20000), "the 09d replay ends");
+        expect (editor.replyWords().text().isEmpty() && ! editor.replyWords().isVisible(), "09d has no words: none show");
+    }
+
     /** Request 6 across a window close and reopen: the effect Devices mount again and must not reset what the person set, and a
         restored Meter has its analysis values from the first frame. */
     void effectsSurviveReopen()

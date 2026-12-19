@@ -260,6 +260,40 @@ struct PanelTests : juce::UnitTest
             expect (root->getWidth() <= 200, "and follows the width");
         }
 
+        // Task 12c: a host's footer (Sixteen's empty-slot row) scrolls with the content, after the root, never over it.
+        beginTest ("footer sits after the root inside the scrolling content");
+        {
+            auto registry = panelRegistry();
+            PanelTools tools;
+            render::Panel panel (registry, {}, tools);
+            panel.setSize (300, 300);
+            panelTallHeight = 900;
+            juce::Component footer;
+            footer.setSize (0, 40);
+            footer.setVisible (true);
+            panel.setFooter (&footer, 9);
+            panelPush (panel, "root = Tall([])\n");
+            auto* root = panel.reconciler().find ("root");
+            expect (root != nullptr, "root built");
+
+            if (root == nullptr)
+                return;
+
+            auto* viewport = dynamic_cast<juce::Viewport*> (panel.getChildComponent (0));   // the Panel's first child
+            expect (viewport != nullptr && viewport->getViewedComponent() == root->getParentComponent()
+                        && footer.getParentComponent() == root->getParentComponent(), "root and footer share the scrolled content");
+            expect (footer.getBounds() == juce::Rectangle<int> (0, 909, root->getWidth(), 40), "under the root, as wide: " + footer.getBounds().toString());
+            expect (viewport != nullptr && viewport->getViewedComponent()->getHeight() == 949, "the content ends with the footer");
+
+            footer.setVisible (false);
+            panel.setFooter (&footer, 9);
+            expect (viewport != nullptr && viewport->getViewedComponent()->getHeight() == 900, "hidden, it takes no space");
+
+            panel.setFooter (nullptr);
+            expect (viewport != nullptr && viewport->getViewedComponent() == root && footer.getParentComponent() == nullptr,
+                    "removed: the root is the content again");
+        }
+
         beginTest ("rootWidthTracksScrollbar");
         {
             auto registry = panelRegistry();

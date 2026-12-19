@@ -108,6 +108,13 @@ namespace openui::render
             menu parented inside the window. */
         bool keyPressed (const juce::KeyPress& key) override  { return overlayHost.keyPressed (key); }
 
+        /** A host's own component shown after the generated content, inside the scrolling area, `gapAbove` px under the
+            root and as wide as it, so it scrolls with the panel and never covers a control. It keeps the height it has and
+            takes no space while hidden. Not owned: it must outlive the Panel or be removed first with `setFooter (nullptr)`.
+            Call it again after the footer's visibility or height changes: the content is laid out again. With no footer
+            the viewport shows the root itself; with one, a holder of the root and the footer. */
+        void setFooter (juce::Component* footer, int gapAbove = 0);
+
         /** The overlay layer (design 6.3): a child above the viewport, hidden while nothing is shown. */
         OverlayHost& overlay()  { return overlayHost; }
 
@@ -150,6 +157,7 @@ namespace openui::render
         void markDirty();
         void reconcileNow();
         void layoutRoot();
+        void showContent();
         void settlePending();
         void timerCallback() override;
         void handleAsyncUpdate() override;
@@ -168,6 +176,10 @@ namespace openui::render
         theme::OpenUILookAndFeel lightLook { theme::Theme::light }, darkLook { theme::Theme::dark },
                                  contrastLook { theme::Theme::highContrast };
         theme::Theme currentTheme = theme::Theme::light;
+        juce::Component content;                    // with a footer: what the viewport shows, the root and then the footer
+        juce::Component::SafePointer<juce::Component> shownRoot;   // the root the last pass returned (the reconciler owns it)
+        juce::Component* footer = nullptr;
+        int footerGap = 0;
         juce::Viewport viewport;
         OverlayHost overlayHost;   // after the viewport: above it. Destroyed before the reconciler's components, which hold it by SafePointer
         ImageLoader imageLoader;   // its destructor joins its workers; results still posted are dropped

@@ -104,7 +104,9 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     addAndMakeVisible (empty);
     addChildComponent (signalPathCard);
     addChildComponent (master);
-    addChildComponent (slotRow);   // after the panel: it may sit over the panel's empty end, under the last device
+    slotRow.setSize (0, sixteen::ui::EmptySlot::height);
+    panelView.setFooter (&slotRow, slotGap);   // inside the panel's scrolling content, after its last card (hidden until a rack shows)
+    addChildComponent (words);
     addAndMakeVisible (bar);
 
     setResizeLimits (initialWidth, initialHeight, 4096, 4096);
@@ -270,6 +272,13 @@ void SixteenEditor::chooseLive()
 void SixteenEditor::statusChanged (const sixteen::RequestController::Status& status)
 {
     strip.setStatus (status.kind == Kind::streaming, status.message);
+
+    // The model's words (Task 12c): the finished reply's, until the next request starts or another panel is shown.
+    if (status.kind == Kind::done)
+        showWords (sixteen::replyWords (controller.reply()));
+    else if (status.kind == Kind::streaming || status.kind == Kind::restored || status.kind == Kind::cleared)
+        showWords ({});
+
     hasProgram = (hasProgram || status.kind == Kind::streaming || status.kind == Kind::done || status.kind == Kind::restored)
                  && status.kind != Kind::cleared;
 
@@ -279,6 +288,16 @@ void SixteenEditor::statusChanged (const sixteen::RequestController::Status& sta
         hasProgram = false;
 
     empty.setVisible (! hasProgram);
+}
+
+// A change relays the window out; the words only change as a request starts or ends, never inside a reconcile pass.
+void SixteenEditor::showWords (const juce::String& text)
+{
+    if (text == words.text())
+        return;
+
+    words.setText (text);
+    resized();
 }
 
 // 30 Hz: the tempo, the OUT meter and the analysis variables, all from the processor's latest drain (lock-free for audio).
@@ -318,24 +337,17 @@ void SixteenEditor::refreshRack()
     const auto shown = hasProgram && ! panelDevices.empty();   // the pads screen (2-pads) has no right column; a rack (4-rack) does
     const auto slotWanted = shown && inUse < sixteen::totalSlots;
 
-    if (shown != rackShown || slotWanted != slotRow.isVisible() || (shown && (panelContentHeight() != laidOutContent
-                                                                              || signalPathCard.getHeight() != signalPathCard.preferredHeight (rackColumnWidth))))
+    if (slotWanted != slotRow.isVisible())
+    {
+        slotRow.setVisible (slotWanted);
+        panelView.setFooter (&slotRow, slotGap);   // the Panel lays its content out again, the row after the last card
+    }
+
+    if (shown != rackShown || (shown && signalPathCard.getHeight() != signalPathCard.preferredHeight (rackColumnWidth)))
     {
         rackShown = shown;
-        slotRow.setVisible (slotWanted);
         resized();
     }
-}
-
-/** The generated content's height: the Panel's root, inside its Viewport. ponytail: found by type among the Panel's children; a
-    Panel accessor if the renderer ever gains one. */
-int SixteenEditor::panelContentHeight() const
-{
-    for (auto* child : panelView.getChildren())
-        if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
-            return viewport->getViewedComponent() != nullptr ? viewport->getViewedComponent()->getHeight() : 0;
-
-    return 0;
 }
 
 /** A pad whose hit count moved since the last tick (the sequencer, a MIDI note or a key played it) lights; the first tick with
@@ -375,6 +387,13 @@ void SixteenEditor::resized()
     strip.setBounds (area.removeFromTop (sixteen::ui::StatusStrip::height));
     bar.setBounds (area.removeFromBottom (sixteen::ui::RequestBar::height));
     auto middle = area.reduced (panelPadX, panelPadY);
+
+    if (words.isVisible())
+    {
+        words.setBounds (middle.removeFromBottom (words.preferredHeight (middle.getWidth())));
+        middle.removeFromBottom (wordsGap);
+    }
+
     empty.setBounds (middle);
     signalPathCard.setVisible (rackShown);
     master.setVisible (rackShown);
@@ -388,20 +407,7 @@ void SixteenEditor::resized()
         master.setBounds (column);
     }
 
-    if (slotRow.isVisible())
-    {
-        // The row's place is kept free at the bottom; with a short rack it rises to sit just under the last device.
-        const auto panelBottom = middle.getBottom() - sixteen::ui::EmptySlot::height - slotGap;
-        panelView.setBounds (middle.withBottom (panelBottom));
-        const auto y = juce::jmin (middle.getY() + panelContentHeight() + slotGap, panelBottom + slotGap);
-        slotRow.setBounds (middle.getX(), y, middle.getWidth(), sixteen::ui::EmptySlot::height);
-    }
-    else
-    {
-        panelView.setBounds (middle);
-    }
-
-    laidOutContent = panelContentHeight();
+    panelView.setBounds (middle);   // the empty-slot row is the Panel's footer, inside its scrolling content
 }
 
 bool SixteenEditor::padKeysCanHandleKeys() const

@@ -57,6 +57,9 @@ namespace sixteen
             state with no panel clears the panel instead and reports Cleared (the window shows its empty state again). */
         void restore (const juce::String& storedMessage);
 
+        /** The last request's reply as it arrived so far (all of it once Done): statements and any words around them. */
+        const juce::String& reply() const  { return received; }
+
         /** From PadServices::onPadsShown, inside a reconcile pass: records the count and reports it while streaming. */
         void setPadsShown (int);
 

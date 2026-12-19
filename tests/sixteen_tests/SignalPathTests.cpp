@@ -4,6 +4,7 @@
 #include "../../apps/sixteen/SixteenProcessor.h"
 
 #include "FormTestHarness.h"
+#include "RecordedPanels.h"
 
 #include <vector>
 
@@ -60,6 +61,27 @@ namespace
         s.liveConfig = [] { return std::optional<transport::TransportConfig>(); };   // no key, whatever the shell has
         return s;
     }
+
+    /** Where `c` is, in the editor's coordinates, wherever it sits (the Panel's scrolling content or the editor itself). */
+    juce::Rectangle<int> inEditor (SixteenEditor& editor, juce::Component& c)  { return editor.getLocalArea (&c, c.getLocalBounds()); }
+
+    /** The Panel's own scrolling area (found by type: it is the Panel's only Viewport child). */
+    juce::Viewport* panelViewport (SixteenEditor& editor)
+    {
+        for (auto* child : editor.panel().getChildren())
+            if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
+                return viewport;
+
+        return nullptr;
+    }
+
+    /** Builds, lays out and ticks once, as the window's first frame would. */
+    void settle (SixteenEditor& editor)
+    {
+        editor.panel().flushForTesting();
+        formtest::fmPump();
+        editor.tickForTesting();
+    }
 }
 
 class SignalPathTests final : public juce::UnitTest
@@ -74,9 +96,96 @@ public:
         slotsInUse();
         emptySlotNamesWhatIsFree();
         emptySlotMenu();
+        emptySlotNeverOverlapsCards();
+        emptySlotFollowsTheLastCard();
     }
 
 private:
+    /** Request 9 (09d): the root lists the cards in an order the device positions do not follow (the reverb is device 2 but
+        the last card). The row must sit after every card, inside the scrolling content, and come into view at its end. */
+    void emptySlotNeverOverlapsCards()
+    {
+        beginTest ("empty slot row never overlaps panel cards");
+        {
+            SixteenProcessor processor;
+            processor.setPanelSource (sixteen::testing::savedThrough ("Add reverb to the drums"));
+            SixteenEditor editor (processor, quietSeams());
+            editor.stopTimerForTesting();
+            settle (editor);
+
+            auto& slot = editor.emptySlot();
+            expect (slot.isVisible(), "the rack has free slots: the row shows");
+            const auto row = inEditor (editor, slot);
+            int lastBottom = 0, cards = 0;
+
+            for (auto name : { "panel", "sortBy", "table", "wave", "bass", "eq", "comp", "meterCard", "broadcast", "bass2", "delay", "reverb" })
+            {
+                auto* card = editor.panel().reconciler().find (name);
+                expect (card != nullptr, juce::String (name) + " is on the panel");
+
+                if (card == nullptr)
+                    continue;
+
+                ++cards;
+                const auto area = inEditor (editor, *card);
+                expect (! row.intersects (area), juce::String (name) + " " + area.toString() + " is not under the row " + row.toString());
+                lastBottom = juce::jmax (lastBottom, area.getBottom());
+            }
+
+            expectEquals (cards, 12);
+            expect (row.getY() >= lastBottom && row.getY() - lastBottom <= SixteenEditor::slotGap + 1,
+                    "after the last card: row " + row.toString() + ", last card ends at " + juce::String (lastBottom));
+
+            auto* viewport = panelViewport (editor);
+            expect (viewport != nullptr, "the panel scrolls");
+
+            if (viewport != nullptr)
+            {
+                viewport->setViewPosition (0, viewport->getViewedComponent()->getHeight());   // clamped to the end
+                const auto visible = inEditor (editor, *viewport);
+                expect (visible.contains (inEditor (editor, slot)), "scrolled to the end, the row is in view: row "
+                                                                     + inEditor (editor, slot).toString() + ", view " + visible.toString());
+            }
+        }
+    }
+
+    /** The reverb of 09d arrives as an edit at the end of the root: the row moves down under it. */
+    void emptySlotFollowsTheLastCard()
+    {
+        beginTest ("empty slot row follows the last card after an edit");
+        {
+            SixteenProcessor processor;
+            processor.setPanelSource (sixteen::testing::savedThrough ("Remove the synth"));
+            auto seams = quietSeams();
+            seams.recordings = sixteen::findRecording;
+            SixteenEditor editor (processor, seams);
+            editor.stopTimerForTesting();
+            settle (editor);
+
+            auto& slot = editor.emptySlot();
+            auto* delay = editor.panel().reconciler().find ("delay");
+            expect (delay != nullptr && slot.isVisible(), "the 09c rack: the delay is the last card and the row shows");
+
+            if (delay != nullptr)
+                expect (inEditor (editor, slot).getY() >= inEditor (editor, *delay).getBottom(), "under the delay before the edit");
+
+            editor.requestController().setMode (sixteen::RequestController::Mode::replay);
+            editor.requestController().build ("Add reverb to the drums");
+            expect (formtest::fmWaitFor ([&] { return editor.statusStrip().statusText() == "Done"; }, 20000), "the replay ends");
+            settle (editor);
+
+            auto* reverb = editor.panel().reconciler().find ("reverb");
+            expect (reverb != nullptr, "the reverb card arrived");
+
+            if (reverb != nullptr)
+            {
+                const auto row = inEditor (editor, slot), card = inEditor (editor, *reverb);
+                expect (slot.isVisible() && row.getY() >= card.getBottom() && row.getY() - card.getBottom() <= SixteenEditor::slotGap + 1,
+                        "just under the new last card: row " + row.toString() + ", reverb " + card.toString());
+            }
+        }
+    }
+
     void rowsFollowTheRouting()
     {
         beginTest ("signal path rows follow the routing");
@@ -166,10 +275,12 @@ private:
             expect (slot.isVisible(), "shown under the rack");
             expectEquals (slot.label(), juce::String ("SLOT 4, EMPTY"));
             expectEquals (slot.text(), juce::String ("Ask for another device: 2 synths and 7 effects free."));
+            // The row is the Panel's footer (Task 12c), so it is measured in the editor's coordinates, as the delay is.
             auto* delay = editor.panel().reconciler().find ("dly");
-            const auto delayBottom = delay != nullptr ? editor.getLocalArea (delay, delay->getLocalBounds()).getBottom() : 10000;
-            expect (slot.getY() >= delayBottom && slot.getY() - delayBottom <= SixteenEditor::slotGap + 1, "just under the last device");
-            expect (slot.getX() == editor.panel().getX() && slot.getRight() <= editor.signalPath().getX(), "as wide as the panel, left of the column");
+            const auto delayBottom = delay != nullptr ? inEditor (editor, *delay).getBottom() : 10000;
+            const auto row = inEditor (editor, slot);
+            expect (row.getY() >= delayBottom && row.getY() - delayBottom <= SixteenEditor::slotGap + 1, "just under the last device");
+            expect (row.getX() == editor.panel().getX() && row.getRight() <= editor.signalPath().getX(), "as wide as the panel, left of the column");
 
             const std::vector<sixteen::RackDevice> oneSynth { device ("synth", 1, 1) };
             expectEquals (sixteen::freeSlotsText (oneSynth), juce::String ("Ask for another device: the drum pads, 2 synths and 8 effects free."));

@@ -93,6 +93,7 @@ namespace openui::render
         for (auto* look : { &lightLook, &darkLook, &contrastLook })   // and a descendant may hold one explicitly
             panelClearLookBelow (*this, *look);
         viewport.setViewedComponent (nullptr, false);   // the reconciler owns the root
+        content.removeAllChildren();                    // and the host the footer
     }
 
     void Panel::push (const juce::String& chunk)
@@ -287,7 +288,7 @@ namespace openui::render
         context.streaming = streaming;
         context.services = services.get();
 
-        auto* previousRoot = viewport.getViewedComponent();
+        auto* previousRoot = shownRoot.getComponent();
         reconciling = true;
 
         // Resets the flag on every exit (a throwing control included), unless the panel is gone.
@@ -322,7 +323,8 @@ namespace openui::render
 
         if (root != previousRoot)
         {
-            viewport.setViewedComponent (root, false);
+            shownRoot = root;
+            showContent();
             layoutRoot();
 
             if (self == nullptr)
@@ -381,12 +383,52 @@ namespace openui::render
         }
     }
 
+    void Panel::setFooter (juce::Component* newFooter, int gapAbove)
+    {
+        JUCE_ASSERT_MESSAGE_THREAD
+        footer = newFooter;
+        footerGap = gapAbove;
+        showContent();
+        layoutRoot();
+    }
+
+    /** What the viewport shows: the root alone, or with a footer the holder of both (the root at its top). */
+    void Panel::showContent()
+    {
+        auto* root = shownRoot.getComponent();
+
+        if (footer == nullptr)
+        {
+            content.removeAllChildren();
+            viewport.setViewedComponent (root, false);
+            return;
+        }
+
+        viewport.setViewedComponent (&content, false);   // no change, and no scroll reset, when it already shows it
+
+        for (auto* child : juce::Array<juce::Component*> (content.getChildren()))   // a root the last pass replaced
+            if (child != root && child != footer)
+                content.removeChildComponent (child);
+
+        if (root != nullptr && root->getParentComponent() != &content)
+        {
+            content.addAndMakeVisible (root, 0);
+            root->setTopLeftPosition (0, 0);
+        }
+
+        if (footer->getParentComponent() != &content)
+            content.addChildComponent (footer);   // visible as the host has it
+    }
+
     void Panel::layoutRoot()
     {
-        auto* root = dynamic_cast<RenderedComponent*> (viewport.getViewedComponent());
+        auto* root = dynamic_cast<RenderedComponent*> (shownRoot.getComponent());
 
         if (root == nullptr)
+        {
+            content.setSize (0, 0);   // no program: nothing to scroll, the footer included
             return;
+        }
 
         // The height depends on the width, and a vertical scrollbar appearing or going changes the
         // width: size, re-read, and size again (the third pass settles it; a bar that flips every time cannot).
@@ -396,6 +438,13 @@ namespace openui::render
         {
             const auto width = viewport.getMaximumVisibleWidth();
             root->setSize (width, root->getPreferredHeight (width));
+
+            if (footer != nullptr)
+            {
+                const auto shown = footer->isVisible();
+                footer->setBounds (0, root->getHeight() + footerGap, width, footer->getHeight());
+                content.setSize (width, shown ? footer->getBottom() : root->getHeight());
+            }
 
             if (viewport.getMaximumVisibleWidth() == width)
                 break;

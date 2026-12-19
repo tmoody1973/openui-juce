@@ -79,6 +79,28 @@ public:
             expect (store.save (fakeKey), "saved again");
             expectEquals (modeOf (store.file()), 0600);
         }
+
+        beginTest ("a save replaces the file whole: a failed write keeps the old key, nothing half-written is left");
+        {
+            TempFolder temp;
+            sixteen::KeyStore store (temp.folder);
+            const juce::String newKey { "test-key-9999efgh" };
+            expect (store.save (fakeKey), "saved");
+
+            // A leftover temporary file from an earlier crash does not block the next save.
+            expect (temp.folder.getChildFile ("api-key.tmp").replaceWithText ("partial"), "leftover temp written");
+            expect (store.save (newKey), "saved over a leftover temp file");
+            expect (store.load() == newKey, "the new key");
+            expect (temp.folder.findChildFiles (juce::File::findFilesAndDirectories, false).size() == 1, "only api-key is left");
+            expectEquals (modeOf (store.file()), 0600);
+
+            // A folder nothing new can be written into: the save fails and the old key is still there, whole.
+            expect (chmod (temp.folder.getFullPathName().toRawUTF8(), 0500) == 0, "folder made read-only");
+            expect (! store.save (fakeKey), "the save fails");
+            expect (chmod (temp.folder.getFullPathName().toRawUTF8(), 0700) == 0, "folder writable again");
+            expect (store.load() == newKey, "the old key is intact");
+            expect (temp.folder.findChildFiles (juce::File::findFilesAndDirectories, false).size() == 1, "no partial file left");
+        }
        #endif
 
         beginTest ("the environment's key wins over the saved key");

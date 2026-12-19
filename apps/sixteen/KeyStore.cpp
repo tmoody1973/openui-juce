@@ -13,22 +13,34 @@ namespace sixteen
         constexpr int shownEnding = 4, shortestToShow = 12;   // a key shorter than 12 shows none of itself
 
        #if JUCE_MAC || JUCE_LINUX
-        // Opened 0600 and narrowed to 0600 again (an existing file keeps its old mode through O_CREAT) before any byte is
-        // written: there is no moment where the key sits in a file others can read.
+        // Written whole to `api-key.tmp` and renamed over `api-key`, so a failed or short write (disk full) never leaves an
+        // empty or partial key and the old one stays (review M1). The temp file is created 0600 and narrowed to 0600 again
+        // before any byte is written: there is no moment where the key sits in a file others can read. O_EXCL|O_NOFOLLOW
+        // refuse anything already at that name, a planted link included; a crash's leftover is unlinked first.
         bool writeOwnerOnly (const juce::File& f, const juce::String& text)
         {
-            const int fd = ::open (f.getFullPathName().toRawUTF8(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, S_IRUSR | S_IWUSR);
+            const auto tempPath = f.getSiblingFile (f.getFileName() + ".tmp").getFullPathName();
+            ::unlink (tempPath.toRawUTF8());
+
+            const int fd = ::open (tempPath.toRawUTF8(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR);
 
             if (fd < 0)
                 return false;
 
             const auto* bytes = text.toRawUTF8();
             const auto size = (ssize_t) text.getNumBytesAsUTF8();
-            const bool ok = ::fchmod (fd, S_IRUSR | S_IWUSR) == 0 && ::write (fd, bytes, (size_t) size) == size;
-            return (::close (fd) == 0) && ok;
+            const bool written = ::fchmod (fd, S_IRUSR | S_IWUSR) == 0 && ::write (fd, bytes, (size_t) size) == size && ::fsync (fd) == 0;
+            const bool closed = ::close (fd) == 0;
+
+            if (written && closed && ::rename (tempPath.toRawUTF8(), f.getFullPathName().toRawUTF8()) == 0)
+                return true;
+
+            ::unlink (tempPath.toRawUTF8());
+            return false;
         }
        #else
         // ponytail: Windows keeps the user profile's own permissions (AppData is per-user); an ACL call if that is not enough.
+        // replaceWithText already writes a temporary file and moves it over the target, so a failed write keeps the old key.
         bool writeOwnerOnly (const juce::File& f, const juce::String& text)  { return f.replaceWithText (text, false, false, nullptr); }
        #endif
     }

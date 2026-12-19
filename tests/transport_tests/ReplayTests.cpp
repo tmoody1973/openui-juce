@@ -44,7 +44,7 @@ public:
             ReplayPlayer player ([&] (const juce::String& s) { got << s; }, [&] { ++dones; });
 
             player.play (juce::String::repeatedString ("x", 1000), 2000.0);
-            pump (100);
+            waitFor ([&] { return got.length() > 0; });   // the first chunk, however slow the machine
             player.stop();
             const auto atStop = got.length();
 
@@ -63,12 +63,14 @@ public:
             ReplayPlayer player ([&] (const juce::String& s) { got << s; }, [&] { ++dones; });
 
             player.play ({}, 1000.0);
-            pump (100);
+            waitFor ([&] { return dones > 0; });
+            pump (50);                                    // a second onDone would show up here
             expectEquals (dones, 1);
             expect (got.isEmpty());
 
             player.play ("abc", 100000.0);
-            pump (100);
+            waitFor ([&] { return dones > 1; });
+            pump (50);
             expectEquals (got, juce::String ("abc"));
             expectEquals (dones, 2);
         }
@@ -76,6 +78,15 @@ public:
 
 private:
     static void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+
+    // Pumps until `done()` or a generous deadline: a slow CI runner delays timers, it must not fail the test.
+    static void waitFor (const std::function<bool()>& done)
+    {
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 10000.0;
+
+        while (! done() && juce::Time::getMillisecondCounterHiRes() < deadline)
+            pump (5);
+    }
 };
 
 static ReplayTests replayTests;

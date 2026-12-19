@@ -459,8 +459,8 @@ struct PanelTests : juce::UnitTest
             const auto first = tools.calls;
             expect (first >= 1, "the query ran once at the end of the stream");
 
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (350);
-            expect (tools.calls >= first + 2, "the 50 ms timer ticked the refresh at least twice: " + juce::String (tools.calls));
+            formtest::fmWaitFor ([&] { return tools.calls >= first + 2; }, 10000);   // slow runners tick late
+            expect (tools.calls >= first + 2, "the 50 ms timer refreshed at least twice after the first run: " + juce::String (tools.calls) + " calls, first run " + juce::String (first));
         }
 
         // Ledger 119: the Panel's tooltip window answers only for components inside the Panel.

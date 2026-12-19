@@ -43,14 +43,17 @@ public:
             int dones = 0;
             ReplayPlayer player ([&] (const juce::String& s) { got << s; }, [&] { ++dones; });
 
-            player.play (juce::String::repeatedString ("x", 1000), 2000.0);
+            // 50 s of content: even a first tick at waitFor's 10 s deadline is owed only a fifth of it, so a slow machine
+            // cannot finish the replay before stop() (review M9).
+            const int total = 100000;
+            player.play (juce::String::repeatedString ("x", total), 2000.0);
             waitFor ([&] { return got.length() > 0; });   // the first chunk, however slow the machine
             player.stop();
             const auto atStop = got.length();
 
-            expect (atStop > 0 && atStop < 1000);
+            expect (atStop > 0 && atStop < total, "stopped part way: " + juce::String (atStop));
             expect (! player.isPlaying());
-            pump (700);                                   // well past when it would have finished
+            pump (700);                                   // a running player would add about 1,400 characters here
 
             expectEquals (got.length(), atStop);
             expectEquals (dones, 0);

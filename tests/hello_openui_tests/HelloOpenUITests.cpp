@@ -54,22 +54,32 @@ public:
                                                                                        HelloOpenUIData::hello_openui_txtSize));
             expect (reply.ended, "the recording has its end line");
 
+            // The panel grows statement by statement, not all at once: fed one line at a time, as a stream delivers it, with
+            // no timer involved (a late tick on a slow runner could hand ReplayPlayer's whole recording over in one chunk).
+            {
+                render::Panel stepped { registry, {}, tools };
+                stepped.setSize (460, 460);
+                std::set<int> sizesSeen;
+
+                for (const auto& line : juce::StringArray::fromLines (reply.content))
+                {
+                    stepped.push (line + "\n");
+                    stepped.flushForTesting();
+                    sizesSeen.insert (stepped.reconciler().addresses().size());
+                }
+
+                expect (sizesSeen.size() >= 3, "built in steps: " + juce::String ((int) sizesSeen.size()) + " distinct sizes");
+            }
+
             bool done = false;
             render::ReplayPlayer replay { [&] (const juce::String& text) { panel.push (text); }, [&] { panel.end(); done = true; } };
             replay.play (reply.content, 3000.0);
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 10000.0;
 
-            std::set<int> sizesSeen;   // the panel grows statement by statement, not all at once
-            const auto start = juce::Time::getMillisecondCounterHiRes();
-
-            while (! done && juce::Time::getMillisecondCounterHiRes() - start < 10000.0)
-            {
+            while (! done && juce::Time::getMillisecondCounterHiRes() < deadline)
                 pump (5);
-                panel.flushForTesting();
-                sizesSeen.insert (panel.reconciler().addresses().size());
-            }
 
             expect (done, "the replay finished");
-            expect (sizesSeen.size() >= 3, "built in steps: " + juce::String ((int) sizesSeen.size()) + " distinct sizes");
             panel.flushForTesting();
 
             for (const auto& d : panel.diagnostics())

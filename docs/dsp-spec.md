@@ -151,6 +151,20 @@ preview player.
   does not click. The fade covers the last 5 ms of the file. The 1e-6 test applies between the end of the fade-in and
   the start of that final fade-out.
 
+Amendment 16, 2026-12-19, Tarik's decision at the Milestone 7 part 2a final review (a named input beats Auto). Changes
+the order rule in 2.4:
+- Inputs are resolved in two passes. First, every effect whose `fx{n}_input` names a device (not Auto), in position
+  order. The rules in 2.4 apply unchanged among them: two effects that name the same input, the lower position wins and
+  the other gets silence and a diagnostic; an input that would make a loop is refused (silence and a diagnostic).
+- Then every Auto effect, in position order. Its source is the nearest device above it in position order, as in 2.4.
+  If an effect already takes that device's output, the Auto effect instead takes the output at the end of that chain:
+  follow the effects that take each output until reaching an output no effect takes. The Auto effect is then in series
+  after them, and nothing goes silent. A result that would make a loop is refused (silence and a diagnostic).
+- Example: pads at 1, an Auto EQ at 3, a reverb at 7 with input Pads. The reverb takes the pads; the EQ's source, the
+  pads, is taken, so the EQ takes the reverb's output: pads → reverb → EQ → master.
+- Test: that example gives the chain shown, with no diagnostic and no silent effect; two effects that both name Pads
+  still give the lower position the pads and the other silence and a diagnostic.
+
 ## Decisions for the owner
 
 Each item is a judgement call made in this draft. Strike through or change any of them
@@ -287,7 +301,7 @@ Audio: every source goes to the master sum. Effects are active only once added.
   `synth1`–`synth3` and `fx1`–`fx8`. Master has neither parameter and is always last.
 - Each effect has `fx{n}_input`, a choice: Auto, Pads, Synth 1–3, Synth 1–3 pre-filter,
   Fx 1–8 (and Input, in the FX target). Auto means the nearest device above it in
-  position order.
+  position order. Named inputs are resolved before Auto ones (Amendment 16).
 - An effect takes the output of its input device. That output then goes only through the
   effect (insert). Any output that no effect takes goes to the master sum.
 - If two effects name the same input, the lower position wins. The other gets silence

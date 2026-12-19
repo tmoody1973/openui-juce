@@ -73,6 +73,16 @@ public:
         parameter, a value of the wrong kind, an unknown choice), checked every time. */
     juce::StringArray applyStartingSettings (const juce::String& kind, int slot, const juce::var& settings);
 
+    /** Message thread. Controller ruling on S9: the settings keys that are spoken edits, `position` (moveDevice), `input` (an
+        effect's fx{n}_input, a choice name) and `bypass` (a bool, `{device}_bypass`), applied at the first mount and again only
+        when the program's value differs from the one last applied from the program (kept per parameter, saved with the project,
+        forgotten when the device's Device leaves). So a re-parse, a merge or a reopened project with the same value never undoes
+        a person's header click. Each write is a gesture. Returns the spoken-edit keys it could not use. */
+    juce::StringArray applySettingChanges (const juce::String& kind, int slot, const juce::var& settings);
+
+    /** The settings keys applySettingChanges handles; applyStartingSettings leaves them alone. */
+    static bool isSpokenEditKey (const juce::String& key)  { return key == "position" || key == "input" || key == "bypass"; }
+
     /** Message thread. Sets effect slot 1-8's type by name ("EQ", "Delay", ... any case) through Engine::setEffectType. False for
         an unknown name or slot. */
     bool setDeviceEffectType (int slot, const juce::String& type);
@@ -154,8 +164,9 @@ private:
     std::atomic<int> hostRestores { 0 };
     dspcore::savedstate::DeviceFlags removed {};   // devices a header's remove key took off (S9); saved with the project
     std::array<std::atomic<bool>, dspcore::numDeviceIds> placed {};   // devices a panel has placed: they keep their rack position and never get starting settings again; saved with the project (a host may restore on any thread)
-    juce::CriticalSection panelLock;            // guards panelText; never taken on the audio thread
+    juce::CriticalSection panelLock;            // guards panelText and programValues; never taken on the audio thread
     juce::String panelText;
+    juce::NamedValueSet programValues;          // parameter ID -> the spoken-edit value last applied from the program (canonical text)
     dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;
                                            r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
                                            return r; }();

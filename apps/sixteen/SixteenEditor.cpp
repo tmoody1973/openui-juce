@@ -201,6 +201,7 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
     d.position = [this] (juce::String kind, int slot) { return owner.devicePosition (kind, slot); };
     d.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings) { return owner.applyStartingSettings (kind, slot, settings); };
     d.removed = [this] (juce::String kind, int slot) { return owner.isDeviceRemoved (kind, slot); };
+    d.applySettingChanges = [this] (juce::String kind, int slot, const juce::var& settings) { return owner.applySettingChanges (kind, slot, settings); };
     d.move = [this] (juce::String kind, int slot, int position) { owner.moveDevice (kind, slot, position); };
     d.remove = [this] (juce::String kind, int slot) { owner.removeDevice (kind, slot); };
     d.source = [this] (int slot)

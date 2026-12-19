@@ -218,6 +218,16 @@ void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
     panelNode.setProperty ("placed", dspcore::savedstate::writeFlags (placed), nullptr);
     panelNode.setProperty ("removed", dspcore::savedstate::writeFlags (removed), nullptr);
 
+    {
+        const juce::ScopedLock lock (panelLock);
+        auto* values = new juce::DynamicObject();
+
+        for (const auto& v : programValues)
+            values->setProperty (v.name, v.value);
+
+        panelNode.setProperty ("programValues", juce::JSON::toString (juce::var (values), true), nullptr);
+    }
+
     juce::MemoryOutputStream stream (destData, false);
     tree.writeToStream (stream);
 }
@@ -246,6 +256,16 @@ void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto panelNode = restored.getChildWithName (dspcore::savedstate::panel);   // none saved (an older project): all false
     dspcore::savedstate::readFlags (panelNode["placed"].toString(), placed);
     dspcore::savedstate::readFlags (panelNode["removed"].toString(), removed);
+
+    {
+        const juce::ScopedLock lock (panelLock);   // none saved (an older project): nothing applied yet, so the first mount applies
+        programValues.clear();
+
+        const auto parsed = juce::JSON::parse (panelNode["programValues"].toString());   // held: it owns the object
+
+        if (const auto* values = parsed.getDynamicObject())
+            programValues = values->getProperties();
+    }
     ++hostRestores;   // after the source: an editor that sees the count move reads the new source
     loadPadsInBackground();
 }
@@ -411,6 +431,14 @@ void SixteenProcessor::setDeviceActive (const juce::String& kind, int slot, bool
     placed[(size_t) *id] = true;   // on or off, it has had its place: switching it on again keeps it, and starting settings never repeat
     removed[(size_t) *id] = false;   // off: its Device left the panel, so the mark goes with it; on: it is back on the rack
 
+    if (! on)   // its Device left the panel: a Device written again is a first mount, and applies its spoken edits
+    {
+        const juce::ScopedLock lock (panelLock);
+
+        for (const auto* key : { "position", "input", "bypass" })
+            programValues.remove (dspcore::deviceName (*id) + "_" + key);
+    }
+
     engine.setActive (*id, on);
 }
 
@@ -557,6 +585,10 @@ juce::StringArray SixteenProcessor::applyStartingSettings (const juce::String& k
     for (const auto& property : object->getProperties())
     {
         const auto key = property.name.toString();
+
+        if (isSpokenEditKey (key))
+            continue;   // applySettingChanges: these apply whenever the program changes them
+
         auto* parameter = apvts.getParameter (dspcore::deviceName (*id) + "_" + key);
         const auto& value = property.value;
         std::optional<float> normalised;
@@ -593,6 +625,62 @@ juce::StringArray SixteenProcessor::applyStartingSettings (const juce::String& k
             parameter->setValueNotifyingHost (*normalised);
             parameter->endChangeGesture();
         }
+    }
+
+    return refused;
+}
+
+juce::StringArray SixteenProcessor::applySettingChanges (const juce::String& kind, int slot, const juce::var& settings)
+{
+    juce::StringArray refused;
+    const auto id = rackDevice (kind, slot);
+    auto* object = settings.getDynamicObject();
+
+    if (! id.has_value() || object == nullptr)
+        return refused;
+
+    for (const auto* name : { "position", "input", "bypass" })
+    {
+        const juce::String key (name);
+
+        if (! object->hasProperty (key))
+            continue;
+
+        const auto value = object->getProperty (key);
+        const auto parameterId = dspcore::deviceName (*id) + "_" + key;
+        auto* parameter = apvts.getParameter (parameterId);
+        auto* choice = dynamic_cast<juce::AudioParameterChoice*> (parameter);
+        juce::String canonical;
+
+        if (key == "position" && (value.isInt() || value.isInt64() || value.isDouble())
+            && std::isfinite ((double) value) && (double) value == std::floor ((double) value) && (double) value >= 1.0)
+            canonical = juce::String ((int) juce::jmin (12.0, (double) value));
+        else if (key == "input" && choice != nullptr && value.isString() && choice->choices.indexOf (value.toString(), true) >= 0)
+            canonical = choice->choices[choice->choices.indexOf (value.toString(), true)];
+        else if (key == "bypass" && parameter != nullptr && value.isBool())
+            canonical = (bool) value ? "true" : "false";
+
+        if (canonical.isEmpty())
+        {
+            refused.add (key);
+            continue;
+        }
+
+        {
+            const juce::ScopedLock lock (panelLock);
+
+            if (programValues.contains (parameterId) && programValues[parameterId].toString() == canonical)
+                continue;   // the program says what it said before: a person's later change stands
+
+            programValues.set (parameterId, canonical);
+        }
+
+        if (key == "position")
+            moveDevice (kind, slot, canonical.getIntValue());
+        else if (key == "input" && choice->getCurrentChoiceName() != canonical)
+            setWithGesture (*choice, (float) choice->choices.indexOf (canonical));
+        else if (key == "bypass" && (parameter->getValue() >= 0.5f) != (canonical == "true"))
+            setWithGesture (*parameter, canonical == "true" ? 1.0f : 0.0f);   // the header switch's path: the engine crossfades (spec 4)
     }
 
     return refused;

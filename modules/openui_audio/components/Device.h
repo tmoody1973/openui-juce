@@ -30,6 +30,13 @@ namespace openui::audio
             them as one diagnostic and drops them. */
         std::function<juce::StringArray (juce::String kind, int slot, const juce::var& settings)> applyStartingSettings;
 
+        /** Controller ruling on S9. Called each time a Device that holds its slot (and is not removed) is updated with the reply
+            ended, just after `setActive` on the first time, with its `settings`. The host applies the keys that are spoken edits
+            (`position`, `input`, `bypass`) when the device first mounts and whenever a value differs from the one it last applied
+            from the program, so the same value on a re-parse never undoes a person's click. Returns the keys it could not use;
+            the Device reports them as it does the starting settings'. */
+        std::function<juce::StringArray (juce::String kind, int slot, const juce::var& settings)> applySettingChanges;
+
         /** The header's Up and Down keys: move the device to `position` (1 up); the devices between shift one place. */
         std::function<void (juce::String kind, int slot, int position)> move;
 

@@ -291,6 +291,7 @@ namespace
             d.position = [this] (juce::String kind, int slot) { return processor.devicePosition (kind, slot); };
             d.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings) { return processor.applyStartingSettings (kind, slot, settings); };
             d.removed = [this] (juce::String kind, int slot) { return processor.isDeviceRemoved (kind, slot); };
+            d.applySettingChanges = [this] (juce::String kind, int slot, const juce::var& settings) { return processor.applySettingChanges (kind, slot, settings); };
             d.move = [this] (juce::String kind, int slot, int position) { processor.moveDevice (kind, slot, position); };
             d.remove = [this] (juce::String kind, int slot) { processor.removeDevice (kind, slot); };
             d.source = [this] (int slot)
@@ -382,6 +383,7 @@ public:
         savedState();
         rackEdits();
         signalPath();
+        spokenEdits();
     }
 
 private:
@@ -2144,15 +2146,17 @@ private:
                 }
             }
 
-            for (const auto& [statement, id] : std::vector<std::pair<juce::String, juce::String>> { { "eqBypass", "fx1_bypass" }, { "compBypass", "fx2_bypass" } })
-            {
-                std::vector<juce::Button*> buttons;
-                buttonsUnder (r.panel.reconciler().find (statement), buttons);
-                expect (buttons.size() == 1, statement + " holds one switch");
+            // The bypass is the Device header's switch (one per device; the example has no second one in its Out card).
+            expect (r.panel.reconciler().find ("eqBypass") == nullptr && r.panel.reconciler().find ("compBypass") == nullptr, "no duplicate bypass switch");
 
-                if (buttons.size() == 1)
+            for (const auto& [statement, id] : std::vector<std::pair<juce::String, juce::String>> { { "eq", "fx1_bypass" }, { "comp", "fx2_bypass" } })
+            {
+                auto* bypass = buttonIn (r.panel.reconciler().find (statement), "Bypass");
+                expect (bypass != nullptr, statement + "'s header has a bypass switch");
+
+                if (bypass != nullptr)
                 {
-                    buttons[0]->triggerClick();
+                    bypass->triggerClick();
                     formtest::fmWaitFor ([&] { return r.hostValue (id) > 0.5f; }, 3000);
                     expect (r.hostValue (id) > 0.5f, statement + " turns " + id + " on");
                 }
@@ -2567,6 +2571,108 @@ private:
                                 if (type == kind.name)
                                     expect (k <= dspcore::fxUsedSettings (kind.value), "fx" + juce::String (n) + "_p" + juce::String (k) + " is a used " + type + " setting");
                 }
+        }
+    }
+
+    /** Controller ruling on S9: a Device's settings position, input and bypass apply when it first mounts and again whenever the
+        model writes a different value; the same value on a re-parse or merge never re-applies, so a person's header click stands. */
+    void spokenEdits()
+    {
+        const auto delayWith = [] (const juce::String& settings)
+        {
+            return "root = Stack([bass, dly])\nbass = Device(\"synth\", 2, [], null, \"Bass synth\")\n"
+                   "dly = Device(\"effect\", 1, [], \"Delay\", null, " + settings + ")\n";
+        };
+        const auto heard = [] (Rig& r)
+        {
+            r.processor.getEngine().rebuildConnections();
+            return r.processor.effectSource (1).name;
+        };
+        const auto deviceIn = [] (Rig& r, const char* statement) { return dynamic_cast<audio::Device*> (r.panel.reconciler().find (statement)); };
+
+        beginTest ("spoken move changes the device position");
+        {
+            Rig r;
+            load (r, delayWith ("{position: 2}"));   // first mount: the program's place, not the end of the chain
+            expectEquals (r.processor.devicePosition ("effect", 1), 2, "the delay mounts at 2");
+            expect (r.processor.devicePosition ("synth", 1) == 3 && r.processor.devicePosition ("synth", 2) == 4, "the synths shift down one");
+            expectEquals (heard (r), juce::String ("Pads"), "Auto: it now hears the pads, the device above it");
+
+            patch (r, delayWith ("{position: 4}"));   // "move the delay after the bass"
+            expectEquals (r.processor.devicePosition ("effect", 1), 4, "the edit moves it");
+            expect (r.processor.devicePosition ("synth", 1) == 2 && r.processor.devicePosition ("synth", 2) == 3, "the devices between move up one");
+            expectEquals (heard (r), juce::String ("Synth 2"), "and the sound follows: it hears the bass");
+            expect (formtest::fmWaitFor ([&] { return deviceIn (r, "dly")->shownPosition() == 4; }, 2000), "the header shows 4");
+        }
+
+        beginTest ("spoken input change reroutes the effect");
+        {
+            Rig r;
+            load (r, delayWith ("{}"));
+            expectEquals (heard (r), juce::String ("Synth 2"), "after the bass, Auto hears the bass");
+
+            patch (r, delayWith ("{input: \"Synth 2 pre-filter\"}"));   // "move the delay before the synth's filter"
+            const auto* input = dynamic_cast<juce::AudioParameterChoice*> (r.processor.parameters().getParameter ("fx1_input"));
+            expectEquals (input->getCurrentChoiceName(), juce::String ("Synth 2 pre-filter"));
+            expectEquals (heard (r), juce::String ("Synth 2 pre-filter"), "the engine routes the synth's pre-filter tap into the delay");
+            expect (formtest::fmWaitFor ([&] { return deviceIn (r, "dly")->followsText() == "Follows Bass synth before its filter"; }, 2000),
+                    "the header says so: " + deviceIn (r, "dly")->followsText());
+        }
+
+        beginTest ("spoken bypass bypasses the device");
+        {
+            Rig r;
+            load (r, delayWith ("{}"));
+            GestureLog log (r.processor);
+            auto* bypass = buttonIn (deviceIn (r, "dly"), "Bypass");
+
+            patch (r, delayWith ("{bypass: true}"));   // "bypass the delay"
+            expect (r.hostValue ("fx1_bypass") > 0.5f, "the edit bypasses fx1");
+            expect (log.began.contains ("fx1_bypass"), "with a gesture, through the parameter the header switch writes (spec 4 crossfade)");
+            expect (bypass != nullptr && formtest::fmWaitFor ([bypass] { return bypass->getToggleState(); }, 2000), "the header switch shows it");
+
+            patch (r, delayWith ("{bypass: false}"));
+            expect (r.hostValue ("fx1_bypass") < 0.5f, "and back in");
+
+            patch (r, delayWith ("{bypass: \"yes\"}"));
+            expect (r.hostValue ("fx1_bypass") < 0.5f, "a value of the wrong kind changes nothing");
+            expect (problems (r.panel.diagnostics()).contains ("bypass"), "and is reported: " + problems (r.panel.diagnostics()));
+        }
+
+        beginTest ("same argument on re-parse keeps the person's click");
+        {
+            const auto program = delayWith ("{bypass: false, input: \"Auto\"}");
+            juce::MemoryBlock state;
+            {
+                Rig r;
+                load (r, program);
+                expect (r.processor.devicePosition ("effect", 1) == 4 && r.hostValue ("fx1_bypass") < 0.5f, "mounted at 4, not bypassed");
+
+                for (const auto* key : { "Bypass", "Up" })   // the person clicks the header
+                    if (auto* b = buttonIn (deviceIn (r, "dly"), key))
+                        b->triggerClick();
+
+                formtest::fmPump();
+                expect (r.hostValue ("fx1_bypass") > 0.5f && r.processor.devicePosition ("effect", 1) == 3, "the clicks took");
+
+                patch (r, program);   // a re-parse with the same values
+                patch (r, program + "note = TextContent(\"later\")\n");   // a merge that edits something else
+                expect (r.hostValue ("fx1_bypass") > 0.5f, "the person's bypass stands");
+                expectEquals (r.processor.devicePosition ("effect", 1), 3, "the person's move stands");
+
+                r.processor.setPanelSource (r.program());
+                r.processor.getStateInformation (state);
+            }
+
+            Rig reopened;   // a reopened project mounts the Device again with the same values: still nothing re-applies
+            reopened.processor.setStateInformation (state.getData(), (int) state.getSize());
+            load (reopened, program);
+            expect (reopened.hostValue ("fx1_bypass") > 0.5f, "still bypassed after the reopen");
+            expectEquals (reopened.processor.devicePosition ("effect", 1), 3, "still at 3 after the reopen");
+
+            patch (reopened, delayWith ("{bypass: true, input: \"Auto\"}"));
+            patch (reopened, program);   // the model writes a different value: that one applies
+            expect (reopened.hostValue ("fx1_bypass") < 0.5f, "a changed value from the model applies");
         }
     }
 

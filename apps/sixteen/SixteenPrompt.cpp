@@ -134,7 +134,7 @@ namespace
         "keys = Keyboard(\"synth2\")\n";
 
     // Request 6: one effect Device per effect, the lowest free effect slots. Each Device is a row of two Cards: the type's own Knobs, bound to
-    // fx{n}_p1 ... and labelled by the type's meanings (dsp-spec 3.3.1, 3.3.2), then an Out Card with the Mix Knob and a Bypass switch. The
+    // fx{n}_p1 ... and labelled by the type's meanings (dsp-spec 3.3.1, 3.3.2), then an Out Card with the Mix Knob (the bypass is the Device header's own switch). The
     // master meter is not a device: an Output Card (masterOut: the synth example already has an `output`) beside the Devices holds a Meter of the peak read-only variables and a Spectrum.
     const char* const effectsStatements =
         "eq = Device(\"effect\", 1, [eqBody], \"EQ\")\n"
@@ -147,10 +147,8 @@ namespace
         "eqMidFreq = Knob($fx1_p4, \"Mid freq\")\n"
         "eqHighGain = Knob($fx1_p5, \"High gain\")\n"
         "eqHighFreq = Knob($fx1_p6, \"High freq\")\n"
-        "eqOut = Card([CardTitle(\"Out\"), eqMix, eqBypass])\n"
+        "eqOut = Card([CardTitle(\"Out\"), eqMix])\n"
         "eqMix = Knob($fx1_mix, \"Mix\")\n"
-        "$eqSwitch = {}\n"
-        "eqBypass = SwitchGroup(\"eqSwitch\", [SwitchItem(\"Bypass\", \"\", \"fx1_bypass\")], \"clear\", $eqSwitch)\n"
         "comp = Device(\"effect\", 2, [compBody], \"Compressor\")\n"
         "compBody = Stack([compKnobsCard, compOut], \"row\", \"m\")\n"
         "compKnobsCard = Card([CardTitle(\"Dynamics\"), compKnobs])\n"
@@ -160,10 +158,8 @@ namespace
         "compAttack = Knob($fx2_p3, \"Attack\")\n"
         "compRelease = Knob($fx2_p4, \"Release\")\n"
         "compMakeup = Knob($fx2_p5, \"Make-up\")\n"
-        "compOut = Card([CardTitle(\"Out\"), compMix, compBypass])\n"
+        "compOut = Card([CardTitle(\"Out\"), compMix])\n"
         "compMix = Knob($fx2_mix, \"Mix\")\n"
-        "$compSwitch = {}\n"
-        "compBypass = SwitchGroup(\"compSwitch\", [SwitchItem(\"Bypass\", \"\", \"fx2_bypass\")], \"clear\", $compSwitch)\n"
         "masterOut = Card([CardTitle(\"Output\"), meter, spectrum])\n"
         "meter = Meter($meter_peak_l, $meter_peak_r, \"Peak\")\n"
         "spectrum = Spectrum($spectrum)\n";
@@ -221,7 +217,12 @@ namespace
                "kind \"pads\" (slot 1), \"synth\" (slot 1 to 3) or \"effect\" (slot 1 to 8, with type EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter), "
                "children one Stack of that device's controls. Its slot is switched on while the Device is in the panel and off when you remove its statement, so write it once, keep it when you edit the panel, "
                "and leave it out only to remove the device. Never write two Devices for one slot: take the lowest slot of its kind the panel does not already use. "
-               "A new device goes after the last one in the chain. The settings object gives the device's own parameters their starting values, once, when the device is first placed (never again, so a person's later changes stand): "
+               "A new device goes after the last one in the chain. The settings object gives the device's own parameters their starting values, once, when the device is first placed (never again, so a person's later changes stand), "
+               "except three keys that are edits to the rack and apply whenever you write a new value: position (its place in the chain, from 1; the devices between shift one place), "
+               "input (an effect's source, below) and bypass (true or false). Every Device header already has a Bypass switch, Up and Down keys and a Remove key, so never add your own. "
+               "To move a device when the person asks, edit its Device: settings {position: 2}, or for an effect a new input; \"move the delay before the synth's filter\" is {input: \"Synth 2 pre-filter\"} for synth 2. "
+               "To bypass one, write {bypass: true} in its settings ({bypass: false} to bring it back). To remove one, leave its Device statement out (and out of root). "
+               "Keep the rest of the settings as they were; a key you write again with the same value changes nothing. For other keys: "
                "its keys are the parameter's name after the device prefix (for synth 2, attack is synth2_attack and osc2_detune is synth2_osc2_detune), its values are in the parameter's own units (attack in ms, detune in cents, level in dB), "
                "and a choice is its text; write null for type when the device has none. A synth's second oscillator starts silent (osc2_level at its minimum): a request for two detuned oscillators "
                "sets osc2_level and osc2_detune in settings and offers synth{n}_osc1_detune and synth{n}_osc2_detune, with synth{n}_attack, synth{n}_cutoff and the rest of the synth's parameters as Knobs. "
@@ -234,7 +235,7 @@ namespace
                "Delay: p1 time, p2 feedback, p3 damping, p4 sync, p5 ping-pong. Reverb: p1 room size, p2 damping, p3 width, p4 freeze. "
                "Chorus: p1 rate, p2 depth, p3 centre delay, p4 feedback. Phaser: p1 rate, p2 depth, p3 centre frequency, p4 feedback. "
                "Drive: p1 drive, p2 tone, p3 output trim. Limiter: p1 threshold, p2 release. "
-               "Every effect also has fx{n}_mix (a Mix Knob) and fx{n}_bypass (a Bypass switch: a SwitchGroup holding a SwitchItem named fx{n}_bypass, with its own `$name = {}`). "
+               "Every effect also has fx{n}_mix (a Mix Knob); its bypass is the switch in the Device header. "
                "What an effect hears is its fx{n}_input, a choice: \"Auto\" (the device directly above it in the chain, the default), \"Pads\", \"Synth 1\", \"Synth 2\", \"Synth 3\", "
                "\"Synth 1 pre-filter\", \"Synth 2 pre-filter\", \"Synth 3 pre-filter\" (a synth before its filter), \"Fx 1\", \"Fx 2\", \"Fx 3\", \"Fx 4\", \"Fx 5\", \"Fx 6\", \"Fx 7\", \"Fx 8\" "
                "(another effect's output) or \"Input\" (the audio coming into the effect plugin). For an effect on one device, such as reverb for the drums or a delay on the bass, "
@@ -245,7 +246,7 @@ namespace
                "The effect Device sets its type, and with it that type's starting values. Leave settings off an effect unless the person asks for a particular value; for an effect, settings p1 to p6 are from 0 to 1, not in the type's units (mix is in %). "
                "To change an effect's type from a button, run the set_effect Mutation from the Button's @Run; its header and Knob labels keep the type they were written for, "
                "so put such a button only where those labels still fit, and otherwise write a new Device with the new type. "
-               "An effect's panel is a row inside its Device: a Card of the type's Knobs, then an Out Card with Mix and Bypass. "
+               "An effect's panel is a row inside its Device: a Card of the type's Knobs, then an Out Card with Mix. "
                "An output meter is not a device: an Output Card holding Meter($meter_peak_l, $meter_peak_r, \"Peak\") shows the master output's level (Meter($meter_rms_l, $meter_rms_r, \"Average\") its average), "
                "and a Spectrum($spectrum) under it shows its frequencies when the person asks for a spectrum or an analyser, or wants to see the EQ work. "
                "These are read-only values the host keeps: never declare or write them. Add the Devices and masterOut to root's Stack after what is already there. "

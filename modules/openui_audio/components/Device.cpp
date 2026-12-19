@@ -168,6 +168,8 @@ namespace openui::audio
             }
         }
 
+        juce::StringArray refusedKeys;   // settings the host could not use, from both calls below
+
         const auto applyType = [this]
         {
             if (kind == "effect" && typeName.isNotEmpty() && typeName != appliedType && services.setEffectType != nullptr)
@@ -192,8 +194,7 @@ namespace openui::audio
             {
                 // The starting values go in before the slot is switched on, and only the host knows whether this is its first placement.
                 if (services.applyStartingSettings != nullptr && settings.getDynamicObject() != nullptr)
-                    if (const auto refused = services.applyStartingSettings (kind, slot, settings); ! refused.isEmpty())
-                        problem = "Device " + kind + " " + juce::String (slot) + " settings not used (unknown name or wrong kind of value): " + refused.joinIntoString (", ");
+                    refusedKeys.addArray (services.applyStartingSettings (kind, slot, settings));
 
                 if (services.setActive != nullptr)
                     services.setActive (kind, slot, true);
@@ -203,6 +204,13 @@ namespace openui::audio
         }
 
         applyType();
+
+        // Spoken edits (position, input, bypass): the host applies only a value that changed since it last applied one.
+        if (services.applySettingChanges != nullptr && settings.getDynamicObject() != nullptr && (services.removed == nullptr || ! services.removed (kind, slot)))
+            refusedKeys.addArray (services.applySettingChanges (kind, slot, settings));
+
+        if (! refusedKeys.isEmpty())
+            problem = "Device " + kind + " " + juce::String (slot) + " settings not used (unknown name or wrong kind of value): " + refusedKeys.joinIntoString (", ");
 
         timerCallback();
     }

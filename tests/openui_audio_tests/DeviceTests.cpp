@@ -300,6 +300,30 @@ struct DeviceTests : juce::UnitTest
                     "no host values to bind: no bypass switch");
         }
 
+        beginTest ("change key prefills without sending");
+        {
+            DeviceRig r;
+            juce::StringArray prefills;
+            int moves = 0, removes = 0;
+            r.services.prefill = [&prefills] (juce::String text) { prefills.add (text); };
+            r.services.move = [&moves] (juce::String, int, int) { ++moves; };
+            r.services.remove = [&removes] (juce::String, int) { ++removes; };
+            r.load ("root = Stack([bass])\nbass = Device(\"synth\", 2, [], \"EQ\", \"Bass synth\")\n");
+            const auto callsBefore = r.calls.size();
+
+            auto* change = buttonIn (r.device ("bass"), "Change");
+            auto* up = buttonIn (r.device ("bass"), "Up");
+            expect (change != nullptr && change->isVisible(), "the header has a Change key");
+            expect (change != nullptr && up != nullptr && change->getRight() <= up->getX(), "before move and remove");
+
+            if (change != nullptr)
+                change->triggerClick();
+
+            fmPump();
+            expectEquals (prefills.joinIntoString ("|"), juce::String ("Change the Bass synth: "));
+            expect (moves == 0 && removes == 0 && r.calls.size() == callsBefore, "nothing else asked of the host");
+        }
+
         beginTest ("a removed device shows collapsed until its statement leaves");
         {
             DeviceRig r;

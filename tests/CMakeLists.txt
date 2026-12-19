@@ -302,12 +302,14 @@ set_tests_properties(rtsan_bridge_gate_selftest PROPERTIES SKIP_RETURN_CODE 77)
 # builds SixteenEditor.cpp builds these with it and links the two modules. Tests construct editors and never show them.
 set(sixteen_editor_sources
     ${CMAKE_SOURCE_DIR}/apps/sixteen/AnalysisFeed.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/MasterCard.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/Recordings.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/RequestController.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenPrompt.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenTools.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/SignalPathPanel.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/ui/EmptyPanel.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/ui/RequestBar.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/ui/StatusStrip.cpp)
@@ -422,6 +424,7 @@ target_sources(sixteen_request_tests PRIVATE
     openui_audio_tests/Main.cpp
     sixteen_tests/RequestTests.cpp
     sixteen_tests/EditorTests.cpp
+    sixteen_tests/SignalPathTests.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenProcessor.cpp)
 target_include_directories(sixteen_request_tests PRIVATE render_tests transport_tests)
 target_link_libraries(sixteen_request_tests

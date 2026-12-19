@@ -50,11 +50,14 @@ namespace openui::audio
             effect is not in the routing. */
         struct Source { juce::String kind; int slot = 0; bool preFilter = false; juce::String name, silence; };
         std::function<Source (int slot)> source;
+
+        /** The header's Change key (decision 024): puts `text` ("Change the Bass synth: ") in the request field and focuses it. Never sends. */
+        std::function<void (juce::String text)> prefill;
     };
 
     /** `Device(kind, slot, children, type?, name?, settings?)` (R11): one device of Sixteen's rack. While it is on the panel its slot is
-        active, and it draws the device header (position, name, kind, a Bypass switch bound to `{device}_bypass`, and Up, Down and
-        Remove keys) over its children; an effect's header has a line under it naming what the effect hears ("Follows Bass synth"). It acts only once its own statement is
+        active, and it draws the device header (position, name, kind, a Bypass switch bound to `{device}_bypass`, and Change, Up,
+        Down and Remove keys; Change only pre-fills the request field) over its children; an effect's header has a line under it naming what the effect hears ("Follows Bass synth"). It acts only once its own statement is
         complete and the reply has ended, so a half-written `Device("syn` switches nothing; a slot another Device already holds,
         or a slot out of range, is a diagnostic and does nothing; removing the statement switches the slot off. */
     void registerDevice (render::ComponentRegistry&, DeviceServices&);
@@ -102,7 +105,7 @@ namespace openui::audio
 
         DeviceServices& services;
         juce::ToggleButton bypassButton { "Bypass" };
-        juce::TextButton upButton { "Up" }, downButton { "Down" }, removeButton { "Remove" };
+        juce::TextButton changeButton { "Change" }, upButton { "Up" }, downButton { "Down" }, removeButton { "Remove" };
         render::PanelServices* panelServices = nullptr;
         std::unique_ptr<render::BindingConnection> bypassLink;
         juce::String linkedName, follows;

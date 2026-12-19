@@ -12,6 +12,9 @@ namespace sixteen
     struct RackDevice
     {
         juce::String device, kind, input, type;
+        /** An effect's source as the engine applied it (decision 024): Engine::effectHears' name ("Pads", "Synth 2", "Synth 1 pre-filter",
+            "Fx 3", "Input"); empty when it gets silence, is not routed, or is not an effect. */
+        juce::String heard;
         int slot = 1, position = 0;
         bool active = false, bypass = false;
     };

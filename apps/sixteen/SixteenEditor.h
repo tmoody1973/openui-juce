@@ -1,7 +1,9 @@
 #pragma once
 
+#include "MasterCard.h"
 #include "PadKeys.h"
 #include "RequestController.h"
+#include "SignalPathPanel.h"
 #include "SixteenTools.h"
 #include "ui/EmptyPanel.h"
 #include "ui/RequestBar.h"
@@ -16,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 
 class SixteenProcessor;
 
@@ -45,6 +48,9 @@ public:
     static constexpr int initialWidth = 960, initialHeight = 640;   // also the minimum
     // docs/mockups/light/1-empty.html: the panel area sits 20 px below the strip and above the bar, 24 px in from the sides.
     static constexpr int panelPadX = 24, panelPadY = 20;
+    // docs/mockups/light/4-rack: with a rack, a 218 px right column 18 px from the panel holds the Signal path card and, 11 px under
+    // it, the Master card; the empty-slot row sits 9 px under the last device.
+    static constexpr int rackColumnWidth = 218, rackColumnGap = 18, cardGap = 11, slotGap = 9;
 
     explicit SixteenEditor (SixteenProcessor&);
     SixteenEditor (SixteenProcessor&, Seams);
@@ -66,6 +72,9 @@ public:
     sixteen::ui::StatusStrip& statusStrip()            { return strip; }
     sixteen::ui::RequestBar& requestBar()              { return bar; }
     sixteen::ui::EmptyPanel& emptyPanel()              { return empty; }
+    sixteen::ui::SignalPathPanel& signalPath()         { return signalPathCard; }
+    sixteen::ui::MasterCard& masterCard()              { return master; }
+    sixteen::ui::EmptySlot& emptySlot()                { return slotRow; }
     openui::audio::PadActivity& padActivity()          { return activity; }
     /** Test seams for the 30 Hz tick: stop the timer, then drive one tick at a time (no sleeping, no race with the timer). */
     void stopTimerForTesting()                         { stopTimer(); }
@@ -88,6 +97,9 @@ private:
     void statusChanged (const sixteen::RequestController::Status&);
     void timerCallback() override;
     void flashPlayedPads();
+    void refreshRack();
+    void prefill (const juce::String& text);
+    int panelContentHeight() const;
 
     SixteenProcessor& owner;
     Seams seams;
@@ -103,6 +115,7 @@ private:
     openui::audio::ScopeServices scopeServices;
     openui::audio::KnobServices knobServices;     // asks the processor which effect settings do nothing (decision 024)
     bool closing = false;                         // the window is going away: its Devices leave the rack as they are, not switched off
+    std::set<std::pair<juce::String, int>> panelDevices;   // slots a Device in the panel holds (the panel is a rack); before the Panel: its Devices write it as they go
     sixteen::SixteenTools tools;
     openui::render::Panel panelView;              // light theme
     openui::audio::ParameterBridge bridge;
@@ -110,6 +123,12 @@ private:
     sixteen::ui::StatusStrip strip;
     sixteen::ui::RequestBar bar;
     sixteen::ui::EmptyPanel empty;
+    sixteen::ui::SignalPathPanel signalPathCard;
+    sixteen::ui::MasterCard master;
+    sixteen::ui::EmptySlot slotRow;
+    const sixteen::RackHost rack;                 // the rack list behind list_devices, read for the right column and the empty slot
+    bool rackShown = false;                       // the panel holds a Device: the right column and the slot row show
+    int laidOutContent = -1;                      // the panel's content height at the last layout (the slot row sits under it)
 
     std::atomic<float>* tempo = nullptr;          // seq_tempo's raw value, read on the 30 Hz timer
     std::array<std::uint32_t, 16> seenPadHits {};   // Engine::padHitCount as the timer last saw it, pad 1 at index 0

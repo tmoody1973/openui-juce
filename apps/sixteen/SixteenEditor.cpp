@@ -48,7 +48,9 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
       panelView (registerAll (registry, services, waveformServices, deviceServices, keyboardServices, scopeServices, knobServices), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },
-                  [this] (const sixteen::RequestController::Status& status) { statusChanged (status); }, seams.recordings)
+                  [this] (const sixteen::RequestController::Status& status) { statusChanged (status); }, seams.recordings),
+      master (p.parameters()),
+      rack (p.toolRackHost())
 {
     if (seams.liveConfig != nullptr)
         controller.setTransportConfig (seams.liveConfig());
@@ -95,10 +97,14 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     };
 
     empty.setSuggestions (sixteen::bundledRequests());   // every bundled recording, so Replay has an answer for each key
+    slotRow.onPrefill = [this] (const juce::String& text) { prefill (text); };
 
     addAndMakeVisible (strip);
     addAndMakeVisible (panelView);
     addAndMakeVisible (empty);
+    addChildComponent (signalPathCard);
+    addChildComponent (master);
+    addChildComponent (slotRow);   // after the panel: it may sit over the panel's empty end, under the last device
     addAndMakeVisible (bar);
 
     setResizeLimits (initialWidth, initialHeight, 4096, 4096);
@@ -194,6 +200,11 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
     openui::audio::DeviceServices d;
     d.setActive = [this] (juce::String kind, int slot, bool on)
     {
+        if (on)
+            panelDevices.insert ({ kind, slot });
+        else
+            panelDevices.erase ({ kind, slot });
+
         if (on || ! closing)
             owner.setDeviceActive (kind, slot, on);
     };
@@ -209,6 +220,7 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
         const auto s = owner.effectSource (slot);
         return openui::audio::DeviceServices::Source { s.kind, s.slot, s.preFilter, s.name, s.silence };
     };
+    d.prefill = [this] (juce::String text) { prefill (text); };
     return d;
 }
 
@@ -229,6 +241,17 @@ openui::audio::ScopeServices SixteenEditor::makeScopeServices()
 }
 
 void SixteenEditor::build (const juce::String& request)  { controller.build (request); }
+
+// The Change key and the empty slot's menu (decision 024): the text goes in the field with the cursor at its end; nothing is sent.
+void SixteenEditor::prefill (const juce::String& text)
+{
+    auto& field = bar.field();
+    field.setText (text, false);
+    field.setCaretPosition (text.length());
+
+    if (isShowing())
+        field.grabKeyboardFocus();
+}
 
 // Live needs a key; without one the mode stays Replay and the strip says why, in the controller's words.
 void SixteenEditor::chooseLive()
@@ -276,8 +299,43 @@ void SixteenEditor::timerCallback()
 
     const auto readout = owner.latestReadout();
     strip.setMeter (readout.peakDb[0], readout.peakDb[1]);
+    master.setMeter (readout.peakDb[0], readout.peakDb[1]);
     sixteen::publishAnalysis (bridge, readout);
     sixteen::publishSampleSeconds (bridge, owner.sampleSecondsUsed());
+    refreshRack();
+}
+
+/** The right column and the empty slot, from the engine's rack and routing (decision 024), never from the program. Polled here on
+    the message thread: a move, a type, a bypass or an arrival changes them as surely as a rebuild of the connections does. */
+void SixteenEditor::refreshRack()
+{
+    const auto devices = rack.devices != nullptr ? rack.devices() : std::vector<sixteen::RackDevice>();
+    const auto inUse = sixteen::slotsInUse (devices);
+    signalPathCard.refresh (devices, owner.getEngine().routingDiagnostics());
+    master.setSlotsInUse (inUse);
+    slotRow.setRack (devices);
+
+    const auto shown = hasProgram && ! panelDevices.empty();   // the pads screen (2-pads) has no right column; a rack (4-rack) does
+    const auto slotWanted = shown && inUse < sixteen::totalSlots;
+
+    if (shown != rackShown || slotWanted != slotRow.isVisible() || (shown && (panelContentHeight() != laidOutContent
+                                                                              || signalPathCard.getHeight() != signalPathCard.preferredHeight (rackColumnWidth))))
+    {
+        rackShown = shown;
+        slotRow.setVisible (slotWanted);
+        resized();
+    }
+}
+
+/** The generated content's height: the Panel's root, inside its Viewport. ponytail: found by type among the Panel's children; a
+    Panel accessor if the renderer ever gains one. */
+int SixteenEditor::panelContentHeight() const
+{
+    for (auto* child : panelView.getChildren())
+        if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
+            return viewport->getViewedComponent() != nullptr ? viewport->getViewedComponent()->getHeight() : 0;
+
+    return 0;
 }
 
 /** A pad whose hit count moved since the last tick (the sequencer, a MIDI note or a key played it) lights; the first tick with
@@ -316,9 +374,34 @@ void SixteenEditor::resized()
     auto area = getLocalBounds();
     strip.setBounds (area.removeFromTop (sixteen::ui::StatusStrip::height));
     bar.setBounds (area.removeFromBottom (sixteen::ui::RequestBar::height));
-    const auto middle = area.reduced (panelPadX, panelPadY);
-    panelView.setBounds (middle);
+    auto middle = area.reduced (panelPadX, panelPadY);
     empty.setBounds (middle);
+    signalPathCard.setVisible (rackShown);
+    master.setVisible (rackShown);
+
+    if (rackShown)
+    {
+        auto column = middle.removeFromRight (rackColumnWidth);
+        middle.removeFromRight (rackColumnGap);
+        signalPathCard.setBounds (column.removeFromTop (signalPathCard.preferredHeight (column.getWidth())));
+        column.removeFromTop (cardGap);
+        master.setBounds (column);
+    }
+
+    if (slotRow.isVisible())
+    {
+        // The row's place is kept free at the bottom; with a short rack it rises to sit just under the last device.
+        const auto panelBottom = middle.getBottom() - sixteen::ui::EmptySlot::height - slotGap;
+        panelView.setBounds (middle.withBottom (panelBottom));
+        const auto y = juce::jmin (middle.getY() + panelContentHeight() + slotGap, panelBottom + slotGap);
+        slotRow.setBounds (middle.getX(), y, middle.getWidth(), sixteen::ui::EmptySlot::height);
+    }
+    else
+    {
+        panelView.setBounds (middle);
+    }
+
+    laidOutContent = panelContentHeight();
 }
 
 bool SixteenEditor::padKeysCanHandleKeys() const

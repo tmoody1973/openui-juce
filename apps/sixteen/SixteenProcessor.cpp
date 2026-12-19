@@ -726,6 +726,8 @@ sixteen::RackHost SixteenProcessor::toolRackHost()
                 if (auto* input = dynamic_cast<juce::AudioParameterChoice*> (apvts.getParameter (d.device + "_input")))
                     d.input = input->getCurrentChoiceName();
 
+                d.heard = engine.effectHears (d.slot - 1).source;   // decision 024: the routing applied, for the signal path panel
+
                 if (const auto* type = apvts.getRawParameterValue (d.device + "_type"))
                     if (const auto* row = dspcore::findKind ((int) std::lround (type->load())))
                         d.type = row->name;

@@ -18,13 +18,14 @@ namespace openui::audio
     {
         liveDevices()[&services].push_back (this);
 
-        for (auto* b : std::initializer_list<juce::Button*> { &bypassButton, &upButton, &downButton, &removeButton })
+        for (auto* b : std::initializer_list<juce::Button*> { &bypassButton, &changeButton, &upButton, &downButton, &removeButton })
             addChildComponent (b);
 
         // The header's keys (spec 2.4, S9). The host clamps a move past either end and ignores one for a device it has not placed.
         upButton.onClick = [this] { if (services.move != nullptr && position > 1) services.move (kind, slot, position - 1); timerCallback(); };
         downButton.onClick = [this] { if (services.move != nullptr && position > 0) services.move (kind, slot, position + 1); timerCallback(); };
         removeButton.onClick = [this] { if (services.remove != nullptr) services.remove (kind, slot); timerCallback(); };
+        changeButton.onClick = [this] { if (services.prefill != nullptr) services.prefill ("Change the " + displayName() + ": "); };   // decision 024: never sends
         bypassButton.onClick = [this] { if (bypassLink != nullptr) bypassLink->complete (bypassButton.getToggleState()); };   // one gesture on the host
     }
 
@@ -334,13 +335,13 @@ namespace openui::audio
 
     int Device::getPreferredWidth (int maxWidth)  { return maxWidth; }
 
-    /** The keys sit at the header's right end: Bypass, Up, Down, Remove. Only a Device that holds its slot, and is not removed, shows them. */
+    /** The keys sit at the header's right end: Bypass, Change, Up, Down, Remove. Only a Device that holds its slot, and is not removed, shows them. */
     void Device::layoutHeader()
     {
         const auto keys = owning && ! collapsed;
         auto row = getLocalBounds().removeFromTop (headerHeightPx).reduced (0, 2);
 
-        for (auto* b : { &removeButton, &downButton, &upButton })
+        for (auto* b : { &removeButton, &downButton, &upButton, &changeButton })
         {
             b->setVisible (keys);
             b->setBounds (row.removeFromRight (keyWidthPx));
@@ -380,7 +381,7 @@ namespace openui::audio
         auto text = header.withTrimmedLeft (8);
 
         if (owning && ! collapsed)   // the keys take the right end
-            text.setRight (bypassButton.isVisible() ? bypassButton.getX() - keyGapPx : upButton.getX() - keyGapPx);
+            text.setRight (bypassButton.isVisible() ? bypassButton.getX() - keyGapPx : changeButton.getX() - keyGapPx);
 
         g.setColour (t.ink);
         g.setFont (roleFont (t.type.label));

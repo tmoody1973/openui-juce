@@ -1,0 +1,12 @@
+]]>openui:content?library=sixteen%400.8.0
+root = Stack([panel, sortBy, table, wave, bass, eq, comp, meterCard, broadcast], "column")
+broadcast = Card([CardTitle("Broadcast check: EBU R128"), loudMeter, loudVerdict, loudChart, loudMoments])
+loud = Query("capture_loudness", {}, {integrated: null, truePeak: null, history: [], loudest: []}, 2)
+loudMeter = LoudnessMeter($loudness_momentary, $loudness_shortterm, $loudness_integrated, $true_peak, "Now")
+loudReady = loud.integrated >= -23.5 && loud.integrated <= -22.5 && loud.truePeak <= -1
+loudVerdict = TextCallout(loudReady ? "success" : "danger", loudReady ? "Ready for broadcast" : "Not ready yet", "Integrated " + loud.integrated + " LUFS, true peak " + loud.truePeak + " dBTP. Target: -23 LUFS integrated (within 0.5 LU), true peak -1 dBTP or lower.")
+loudChart = LineChart(loud.history.t, [Series("Short-term LUFS", loud.history.lufs)], "linear", "Seconds", "LUFS")
+loudMoments = Table([Col("Time (s)", loud.loudest.t, "number"), Col("Short-term LUFS", loud.loudest.lufs, "number")])
+]]>openui:context
+{"request": "Is this ready for broadcast?", "model": "claude-sonnet-5-5", "firstTextMs": 2642, "totalMs": 4842}
+]]>openui:end

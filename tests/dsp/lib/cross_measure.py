@@ -4,6 +4,7 @@ the master, the input, and the eight effect slots, one of each kind, routed by r
 positions and Auto inputs chain synth 3 -> Fx 1 ... Fx 8 -> master), so G10's channel-4 chords flow through all eight
 kinds (entry criterion 3). X2 and R2 carry the same eight kinds (R2 with synth 3 off, so the restored active set
 is not everything)."""
+import os
 import random
 from pathlib import Path
 
@@ -262,8 +263,13 @@ def x3(ctx: Context):
                            if (name, value) in X3_SELF_OSCILLATION and r_first > 0 and r_last > 0 else "")
                         + ("" if good else "!"))
     ratio, best = _x3_cpu(ctx)
-    ok &= ratio < 1.2
-    rows.append(f"cpu G9/G5={ratio:.3f} (G9 {best['G9']:.2f} s, G5 {best['G5']:.2f} s)")
+    # The CPU bound runs locally; CI's shared macOS runner sets OPENUI_SKIP_CPU_RATIO=1 and only logs the ratio
+    # (owner's ruling, December 19, 2026). The sound checks above are enforced everywhere.
+    cpu_skipped = os.environ.get("OPENUI_SKIP_CPU_RATIO") == "1"
+    if not cpu_skipped:
+        ok &= ratio < 1.2
+    rows.append(f"cpu G9/G5={ratio:.3f} (G9 {best['G9']:.2f} s, G5 {best['G5']:.2f} s)"
+                + (" (CPU bound skipped on this runner)" if cpu_skipped else ""))
     return " ".join(rows), ok, "nonfinite 0; peak <= the device's designed gain + 0.1 dB (Amendment 10) and last-second RMS <= first-second RMS, synth/max self-oscillation within 0.5 dB (Amendment 11); CPU < 1.2x"
 
 

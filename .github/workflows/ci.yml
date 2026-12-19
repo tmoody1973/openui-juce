@@ -67,6 +67,8 @@ jobs:
       # Every group the dev preset runs (snapshots are excluded there). dsp_measure_A5 and RUN_BLOCKED need the EBU
       # loudness set, which is never provided, so they report Skipped.
       - name: Test
+        env:
+          OPENUI_SKIP_CPU_RATIO: "1"   # dsp_measure_X3's CPU bound runs locally only (shared runner timing); sound checks stay on
         run: ctest --preset dev --timeout 900 2>&1 | tee ctest.log
 
       - name: Summary

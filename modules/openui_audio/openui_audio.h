@@ -34,3 +34,5 @@
 #include "components/Device.h"
 #include "components/Keyboard.h"
 #include "components/Scope.h"
+#include "components/Meter.h"
+#include "components/Spectrum.h"

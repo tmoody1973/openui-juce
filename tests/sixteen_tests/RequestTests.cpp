@@ -303,6 +303,8 @@ namespace
             audio::registerDevice (r, devices);
             audio::registerKeyboard (r, keyboards);
             audio::registerScope (r, scopes);
+            audio::registerMeter (r);
+            audio::registerSpectrum (r);
             return r;
         }
     };
@@ -632,7 +634,7 @@ private:
         {
             std::vector<std::pair<int, int>> posted;
             sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
-            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample,list_modules,list_parameters,list_devices,add_device"));
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample,list_modules,list_parameters,list_devices,add_device,set_effect"));
 
             const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
             expect (hit.ok, hit.message);
@@ -1699,6 +1701,73 @@ private:
             expect (! pads.ok && pads.data["replaceable"].getArray() != nullptr && pads.data["replaceable"].getArray()->size() == 1, "the pads are on and cannot be added twice");
         }
 
+        beginTest ("set_effect writes the type's defaults");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            const auto raw = [&p] (const juce::String& id) { return (double) *p.parameters().getRawParameterValue (id); };
+            p.parameters().getParameter ("fx2_p1")->setValueNotifyingHost (0.9f);   // a person's value, before the type changes
+            expect (! p.getEngine().isActive (dspcore::fxId (1)), "fx2 starts off");
+
+            const auto comp = callTool (t, "set_effect", R"({"slot": 2, "type": "Compressor"})");
+            expect (comp.ok, comp.message);
+            expectEquals (juce::JSON::toString (comp.data), juce::JSON::toString (juce::JSON::parse (R"({"slot":2,"type":"Compressor"})")), "answers { slot, type }");
+            expectEquals ((int) raw ("fx2_type"), 1, "Compressor is kind 1");
+            expect (p.getEngine().isActive (dspcore::fxId (1)), "set_effect switches the slot on");
+
+            const auto compressor = dspcore::fxDefaultsFor (1);
+
+            for (int i = 0; i < 6; ++i)
+                expectWithinAbsoluteError (raw ("fx2_p" + juce::String (i + 1)), (double) compressor->p[(size_t) i], 1.0e-6, "compressor p" + juce::String (i + 1));
+
+            expectWithinAbsoluteError (raw ("fx2_mix"), (double) compressor->mix, 1.0e-3, "compressor mix");
+
+            const auto eq = callTool (t, "set_effect", R"({"slot": 2, "type": "EQ"})");
+            expect (eq.ok, eq.message);
+            expectEquals ((int) raw ("fx2_type"), 0, "EQ is kind 0");
+            const auto eqDefaults = dspcore::fxDefaultsFor (0);
+
+            for (int i = 0; i < 6; ++i)
+                expectWithinAbsoluteError (raw ("fx2_p" + juce::String (i + 1)), (double) eqDefaults->p[(size_t) i], 1.0e-6, "EQ p" + juce::String (i + 1));
+
+            expectEquals ((int) raw ("fx1_type"), 0, "other slots untouched");
+            expect (! p.getEngine().isActive (dspcore::fxId (0)), "fx1 still off");
+        }
+
+        beginTest ("set_effect refuses bad input with a plain tool-error");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            expect (p.setDeviceEffectType (2, "Delay"));
+            p.parameters().getParameter ("fx2_p1")->setValueNotifyingHost (0.9f);
+
+            const auto check = [&] (const char* args, const juce::String& says)
+            {
+                const auto r = callTool (t, "set_effect", args);
+                expect (! r.ok && r.code == "tool-error", juce::String ("tool-error for ") + args);
+                expect (r.message.contains (says), juce::String (args) + " says \"" + says + "\": " + r.message);
+                expect (! r.message.contains ("/") && ! r.message.contains ("\\"), "no path in " + r.message);
+            };
+
+            check (R"({"slot": 0, "type": "EQ"})", "1 to 8");
+            check (R"({"slot": 9, "type": "EQ"})", "1 to 8");
+            check (R"({"slot": 2.5, "type": "EQ"})", "1 to 8");
+            check (R"({"slot": "2", "type": "EQ"})", "1 to 8");
+            check (R"({"type": "EQ"})", "1 to 8");
+            check (R"({"slot": 2})", "EQ, Compressor");
+            check (R"({"slot": 2, "type": 3})", "EQ, Compressor");
+            check (R"({"slot": 2, "type": "Nonsense"})", "EQ, Compressor");
+            check (R"({"slot": 2, "type": "EQ", "mix": 50})", "no argument named mix");
+
+            expectEquals ((int) *p.parameters().getRawParameterValue ("fx2_type"), 2, "still a delay");
+            expectWithinAbsoluteError ((double) *p.parameters().getRawParameterValue ("fx2_p1"), 0.9, 1.0e-6, "its p1 untouched");
+            expect (! p.getEngine().isActive (dspcore::fxId (1)), "and still off");
+
+            sixteen::SixteenTools noRack ([] (int, int) { return true; }, kitManifest());
+            const auto none = callTool (noRack, "set_effect", R"({"slot": 1, "type": "EQ"})");
+            expect (! none.ok && none.code == "tool-error" && none.message == "This host has no rack.", none.message);
+        }
+
         beginTest ("list_parameters answers the active devices' ranges and units");
         {
             SixteenProcessor p;
@@ -1776,6 +1845,97 @@ private:
             r.panel.flushForTesting();
             formtest::fmPump();
             expect (! r.processor.getEngine().isActive (dspcore::synthId (1)), "removing the statement switched it off");
+        }
+
+        beginTest ("request 6: EQ and Compressor Devices and an output Meter parse, mount and bind");
+        {
+            Rig r;
+            r.bridge.addReadOnly (sixteen::analysisNames());
+            dspcore::AnalysisReadout silence;   // the editor's timer publishes the analysis long before a reply lands
+            silence.peakDb = silence.rmsDb = { -200.0, -200.0 };
+            silence.spectrum.fill (-200.0f);
+            sixteen::publishAnalysis (r.bridge, silence);
+            r.panel.push ("root = Stack([eq, comp, output])\n" + sixteenEffectsProgram());
+            r.panel.end();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            r.panel.flushForTesting();
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expect (sixteenSystemPrompt (r.registry, kitManifest()).contains (sixteenEffectsProgram()), "the prompt teaches exactly this text");
+
+            const auto& engine = r.processor.getEngine();
+            expect (engine.isActive (dspcore::fxId (0)) && engine.isActive (dspcore::fxId (1)), "fx1 and fx2 switched on by their Devices");
+            expectEquals ((int) r.hostValue ("fx1_type"), 0, "fx1 is the EQ");
+            expectEquals ((int) r.hostValue ("fx2_type"), 1, "fx2 is the Compressor");
+            expect (r.processor.devicePosition ("effect", 1) > r.processor.devicePosition ("pads", 1), "the effects come after the pads");
+
+            // Every knob of both devices is bound: the host moves it, the store and the knob's dial follow.
+            const auto dialOf = [&r] (const juce::String& statement) -> juce::Slider*
+            {
+                auto* c = r.panel.reconciler().find (statement);
+
+                if (c == nullptr)
+                    return nullptr;
+
+                if (auto* s = dynamic_cast<juce::Slider*> (c))
+                    return s;
+
+                for (auto* child : c->getChildren())
+                    if (auto* s = dynamic_cast<juce::Slider*> (child))
+                        return s;
+
+                return nullptr;
+            };
+
+            for (const auto& [statement, id] : std::vector<std::pair<juce::String, juce::String>> {
+                     { "eqLowGain", "fx1_p1" }, { "eqLowFreq", "fx1_p2" }, { "eqMidGain", "fx1_p3" }, { "eqMidFreq", "fx1_p4" },
+                     { "eqHighGain", "fx1_p5" }, { "eqHighFreq", "fx1_p6" }, { "eqMix", "fx1_mix" },
+                     { "compThreshold", "fx2_p1" }, { "compRatio", "fx2_p2" }, { "compAttack", "fx2_p3" }, { "compRelease", "fx2_p4" },
+                     { "compMakeup", "fx2_p5" }, { "compMix", "fx2_mix" } })
+            {
+                const auto target = id.endsWith ("_mix") ? 40.0f : 0.25f;
+                const auto held = r.setHost (id, target);
+                expectWithinAbsoluteError ((double) r.panel.runtime().store().get ("$" + id), (double) held, 1.0e-3, statement + " store follows " + id);
+                r.panel.flushForTesting();
+                formtest::fmPump();
+                auto* dial = dialOf (statement);
+                expect (dial != nullptr, statement + " is a Knob with a dial");
+
+                if (dial != nullptr)
+                    expectWithinAbsoluteError (dial->getValue(), (double) held, 1.0e-3, statement + " dial shows " + id);
+            }
+
+            for (const auto& [statement, id] : std::vector<std::pair<juce::String, juce::String>> { { "eqBypass", "fx1_bypass" }, { "compBypass", "fx2_bypass" } })
+            {
+                std::vector<juce::Button*> buttons;
+                buttonsUnder (r.panel.reconciler().find (statement), buttons);
+                expect (buttons.size() == 1, statement + " holds one switch");
+
+                if (buttons.size() == 1)
+                {
+                    buttons[0]->triggerClick();
+                    formtest::fmWaitFor ([&] { return r.hostValue (id) > 0.5f; }, 3000);
+                    expect (r.hostValue (id) > 0.5f, statement + " turns " + id + " on");
+                }
+            }
+
+            dspcore::AnalysisReadout readout;
+            readout.peakDb = { -12.0, -24.0 };
+            readout.rmsDb = { -18.0, -30.0 };
+            readout.spectrum.fill (-40.0f);
+            sixteen::publishAnalysis (r.bridge, readout);
+            r.panel.flushForTesting();
+            formtest::fmPump();
+
+            auto* meter = dynamic_cast<audio::Meter*> (r.panel.reconciler().find ("meter"));
+            auto* spectrum = dynamic_cast<audio::Spectrum*> (r.panel.reconciler().find ("spectrum"));
+            expect (meter != nullptr && spectrum != nullptr, "a Meter and a Spectrum");
+
+            if (meter != nullptr)
+                expect (juce::exactlyEqual (meter->levelDb (0), -12.0) && juce::exactlyEqual (meter->levelDb (1), -24.0), "the meter shows the master peak: " + juce::String (meter->levelDb (0)) + ", " + juce::String (meter->levelDb (1)));
+
+            if (spectrum != nullptr)
+                expect (spectrum->bands().size() == 64 && juce::exactlyEqual (spectrum->bands()[10], -40.0), "the spectrum shows $spectrum");
         }
 
         beginTest ("set_pattern reaches the engine: pad n is index n - 1, steps fill 1 to 16, the rest are off");

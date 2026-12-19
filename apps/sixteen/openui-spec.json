@@ -366,6 +366,14 @@
     "Scope": {
       "signature": "Scope()",
       "description": "The recent output of the instrument as a trace on a dark display. It takes no arguments, shows the whole output and only shows."
+    },
+    "Meter": {
+      "signature": "Meter(left: number, right: number, label?: string)",
+      "description": "A stereo level meter: two bars, left above right, in a dark display, with an optional label above it. left and right are levels in dBFS, shown from -60 to 0: the master output's $meter_peak_l and $meter_peak_r (peak), or $meter_rms_l and $meter_rms_r (average). Those are read-only values the host keeps; never declare or write them. It only shows."
+    },
+    "Spectrum": {
+      "signature": "Spectrum(value: number[])",
+      "description": "The output's frequency spectrum as bars, low to high, in a dark display. value is $spectrum, the master output's 64 band levels in dB (20 Hz to 20 kHz), a read-only value the host keeps; never declare or write it. It takes no size: it fills its row. It only shows."
     }
   },
   "componentGroups": [
@@ -845,6 +853,12 @@
       },
       "Scope": {
         "$ref": "#/$defs/Scope"
+      },
+      "Meter": {
+        "$ref": "#/$defs/Meter"
+      },
+      "Spectrum": {
+        "$ref": "#/$defs/Spectrum"
       }
     },
     "required": [
@@ -938,7 +952,9 @@
       "Waveform",
       "Device",
       "Keyboard",
-      "Scope"
+      "Scope",
+      "Meter",
+      "Spectrum"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4545,6 +4561,40 @@
         "type": "object",
         "properties": {
         },
+        "additionalProperties": false
+      },
+      "Meter": {
+        "type": "object",
+        "properties": {
+          "left": {
+            "type": "number"
+          },
+          "right": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "left",
+          "right"
+        ],
+        "additionalProperties": false
+      },
+      "Spectrum": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "value"
+        ],
         "additionalProperties": false
       },
       "ActionExpression": {

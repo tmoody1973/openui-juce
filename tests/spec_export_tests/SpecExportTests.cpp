@@ -32,6 +32,8 @@ public:
         openui::audio::registerKeyboard (sixteen, keyboards);
         openui::audio::ScopeServices scopes;   // no Scope is ever created here
         openui::audio::registerScope (sixteen, scopes);
+        openui::audio::registerMeter (sixteen);
+        openui::audio::registerSpectrum (sixteen);
 
         const auto manifest = kitManifest();
 

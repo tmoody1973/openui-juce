@@ -133,6 +133,41 @@ namespace
         "keysTitle = CardTitle(\"Keys\")\n"
         "keys = Keyboard(\"synth2\")\n";
 
+    // Request 6: one effect Device per effect, the lowest free effect slots. Each Device is a row of two Cards: the type's own Knobs, bound to
+    // fx{n}_p1 ... and labelled by the type's meanings (dsp-spec 3.3.1, 3.3.2), then an Out Card with the Mix Knob and a Bypass switch. The
+    // master meter is not a device: an Output Card beside the Devices holds a Meter of the peak read-only variables and a Spectrum.
+    const char* const effectsStatements =
+        "eq = Device(\"effect\", 1, [eqBody], \"EQ\")\n"
+        "eqBody = Stack([eqBands, eqOut], \"row\", \"m\")\n"
+        "eqBands = Card([CardTitle(\"Bands\"), eqKnobs])\n"
+        "eqKnobs = Stack([eqLowGain, eqLowFreq, eqMidGain, eqMidFreq, eqHighGain, eqHighFreq], \"row\", \"m\", \"start\")\n"
+        "eqLowGain = Knob($fx1_p1, \"Low gain\")\n"
+        "eqLowFreq = Knob($fx1_p2, \"Low freq\")\n"
+        "eqMidGain = Knob($fx1_p3, \"Mid gain\")\n"
+        "eqMidFreq = Knob($fx1_p4, \"Mid freq\")\n"
+        "eqHighGain = Knob($fx1_p5, \"High gain\")\n"
+        "eqHighFreq = Knob($fx1_p6, \"High freq\")\n"
+        "eqOut = Card([CardTitle(\"Out\"), eqMix, eqBypass])\n"
+        "eqMix = Knob($fx1_mix, \"Mix\")\n"
+        "$eqSwitch = {}\n"
+        "eqBypass = SwitchGroup(\"eqSwitch\", [SwitchItem(\"Bypass\", \"\", \"fx1_bypass\")], \"clear\", $eqSwitch)\n"
+        "comp = Device(\"effect\", 2, [compBody], \"Compressor\")\n"
+        "compBody = Stack([compKnobsCard, compOut], \"row\", \"m\")\n"
+        "compKnobsCard = Card([CardTitle(\"Dynamics\"), compKnobs])\n"
+        "compKnobs = Stack([compThreshold, compRatio, compAttack, compRelease, compMakeup], \"row\", \"m\", \"start\")\n"
+        "compThreshold = Knob($fx2_p1, \"Threshold\")\n"
+        "compRatio = Knob($fx2_p2, \"Ratio\")\n"
+        "compAttack = Knob($fx2_p3, \"Attack\")\n"
+        "compRelease = Knob($fx2_p4, \"Release\")\n"
+        "compMakeup = Knob($fx2_p5, \"Make-up\")\n"
+        "compOut = Card([CardTitle(\"Out\"), compMix, compBypass])\n"
+        "compMix = Knob($fx2_mix, \"Mix\")\n"
+        "$compSwitch = {}\n"
+        "compBypass = SwitchGroup(\"compSwitch\", [SwitchItem(\"Bypass\", \"\", \"fx2_bypass\")], \"clear\", $compSwitch)\n"
+        "output = Card([CardTitle(\"Output\"), meter, spectrum])\n"
+        "meter = Meter($meter_peak_l, $meter_peak_r, \"Peak\")\n"
+        "spectrum = Spectrum($spectrum)\n";
+
     juce::String sixteenPreamble (const juce::var& kitManifest)
     {
         return "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\n"
@@ -182,6 +217,19 @@ namespace
                "then Envelope (attack, decay, sustain, release) beside an Output Card holding a Scope() of the recent output, then a Keys title above a Keyboard(\"synth{n}\") that plays only that synth. "
                "Scope and Keyboard take no sizes: they fill their row. Add the Device to root's Stack beside what is already there. A bass synth, two detuned oscillators, slow attack:\n"
              + sixteenSynthProgram()
+             + "\nAn effect's controls are its slot's six generic parameters, fx{n}_p1 to fx{n}_p6, whose meaning depends on the type; label each Knob with that meaning and leave out an unused one. "
+               "EQ: p1 low gain, p2 low freq, p3 mid gain, p4 mid freq, p5 high gain, p6 high freq. Compressor: p1 threshold, p2 ratio, p3 attack, p4 release, p5 make-up. "
+               "Delay: p1 time, p2 feedback, p3 damping, p4 sync, p5 ping-pong. Reverb: p1 room size, p2 damping, p3 width, p4 freeze. "
+               "Chorus: p1 rate, p2 depth, p3 centre delay, p4 feedback. Phaser: p1 rate, p2 depth, p3 centre frequency, p4 feedback. "
+               "Drive: p1 drive, p2 tone, p3 output trim. Limiter: p1 threshold, p2 release. "
+               "Every effect also has fx{n}_mix (a Mix Knob) and fx{n}_bypass (a Bypass switch: a SwitchGroup holding a SwitchItem named fx{n}_bypass, with its own `$name = {}`). "
+               "The effect Device sets its type, and with it that type's starting values; to change an effect's type from a button, run the set_effect Mutation from the Button's @Run. "
+               "An effect's panel is a row inside its Device: a Card of the type's Knobs, then an Out Card with Mix and Bypass. "
+               "An output meter is not a device: an Output Card holding Meter($meter_peak_l, $meter_peak_r, \"Peak\") shows the master output's level (Meter($meter_rms_l, $meter_rms_r, \"Average\") its average), "
+               "and a Spectrum($spectrum) under it shows its frequencies when the person asks for a spectrum or an analyser, or wants to see the EQ work. "
+               "These are read-only values the host keeps: never declare or write them. Add the Devices and the Output Card to root's Stack after what is already there. "
+               "Three-band EQ, a compressor and an output meter:\n"
+             + sixteenEffectsProgram()
              + "\nSay \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";
     }
 }
@@ -199,6 +247,11 @@ juce::String sixteenSamplesProgram()
 juce::String sixteenSynthProgram()
 {
     return synthStatements;
+}
+
+juce::String sixteenEffectsProgram()
+{
+    return effectsStatements;
 }
 
 juce::String sixteenLofiProgram()
@@ -303,7 +356,17 @@ juce::var sixteenToolDescriptors()
                                        { "required", juce::Array<juce::var> { "kind" } },
                                        { "additionalProperties", false } }) } });
 
-    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample, listModules, listParameters, listDevices, addDevice };
+    const auto setEffect = jsonObject ({
+        { "name", "set_effect" },
+        { "description", "For a button: set effect slot 1 to 8's type, crossfaded, with that type's starting values, and switch the slot on if it is off. It answers { slot, type }. "
+                         "A request for an effect is a Device in the panel, not this tool." },
+        { "inputSchema", jsonObject ({ { "type", "object" },
+                                       { "properties", jsonObject ({ { "slot", integer (1, 8) },
+                                                                      { "type", jsonObject ({ { "type", "string" }, { "enum", effectTypes } }) } }) },
+                                       { "required", juce::Array<juce::var> { "slot", "type" } },
+                                       { "additionalProperties", false } }) } });
+
+    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample, listModules, listParameters, listDevices, addDevice, setEffect };
 }
 
 juce::var sixteenPromptOptions (const juce::var& kitManifest)

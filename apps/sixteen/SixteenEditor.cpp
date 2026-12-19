@@ -154,6 +154,8 @@ const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::ren
     openui::audio::registerDevice (r, d);
     openui::audio::registerKeyboard (r, k);
     openui::audio::registerScope (r, sc);
+    openui::audio::registerMeter (r);
+    openui::audio::registerSpectrum (r);
     return r;
 }
 

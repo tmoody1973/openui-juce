@@ -24,7 +24,9 @@ namespace sixteen
         `list_parameters { device? }` answers `[{ id, name, min, max, unit, default }]` for one active device ("pads", "synth2", "fx5", "seq",
         "master"), or for every active device, the sequencer and the master; `add_device { kind, position?, effect_type? }` switches the lowest
         free slot of `kind` ("pads", "synth", "effect") on and answers `{ device, kind, slot, position }`; with no free slot it is a tool-error
-        whose data carries `replaceable`, the devices of that kind that could be removed. Bad input answers `{ ok = false, code "tool-error", message }`. Runs on the Runtime's thread (the
+        whose data carries `replaceable`, the devices of that kind that could be removed; `set_effect { slot: 1-8, type }` sets effect slot `slot`'s type
+        by name through RackHost::activate (Engine::setEffectType: the type's defaults, crossfaded; an inactive slot is switched on) and answers
+        `{ slot, type }`. Bad input answers `{ ok = false, code "tool-error", message }`. Runs on the Runtime's thread (the
         message thread); `post` is the engine's lock-free note inbox (Engine::postNote) and returns false when it refused. */
     class SixteenTools final : public openui::lang::ToolProvider
     {
@@ -46,6 +48,7 @@ namespace sixteen
         openui::lang::ToolResult listDevices (const juce::var& args) const;
         openui::lang::ToolResult listParameters (const juce::var& args) const;
         openui::lang::ToolResult addDevice (const juce::var& args) const;
+        openui::lang::ToolResult setEffect (const juce::var& args) const;
         void auditionTool (const juce::var& args, std::function<void (openui::lang::ToolResult)> done);
 
         std::function<bool (int, int)> post;

@@ -10,3 +10,5 @@
 #include "components/Device.cpp"
 #include "components/Keyboard.cpp"
 #include "components/Scope.cpp"
+#include "components/Meter.cpp"
+#include "components/Spectrum.cpp"

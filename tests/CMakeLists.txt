@@ -166,7 +166,9 @@ target_sources(openui_audio_tests PRIVATE
     openui_audio_tests/WaveformTests.cpp
     openui_audio_tests/DeviceTests.cpp
     openui_audio_tests/KeyboardTests.cpp
-    openui_audio_tests/ScopeTests.cpp)
+    openui_audio_tests/ScopeTests.cpp
+    openui_audio_tests/MeterTests.cpp
+    openui_audio_tests/SpectrumTests.cpp)
 target_include_directories(openui_audio_tests PRIVATE render_tests)
 target_link_libraries(openui_audio_tests PRIVATE openui_audio juce::juce_audio_processors)
 target_compile_definitions(openui_audio_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1

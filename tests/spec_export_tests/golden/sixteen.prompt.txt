@@ -83,6 +83,38 @@ scope = Scope()
 keysTitle = CardTitle("Keys")
 keys = Keyboard("synth2")
 
+An effect's controls are its slot's six generic parameters, fx{n}_p1 to fx{n}_p6, whose meaning depends on the type; label each Knob with that meaning and leave out an unused one. EQ: p1 low gain, p2 low freq, p3 mid gain, p4 mid freq, p5 high gain, p6 high freq. Compressor: p1 threshold, p2 ratio, p3 attack, p4 release, p5 make-up. Delay: p1 time, p2 feedback, p3 damping, p4 sync, p5 ping-pong. Reverb: p1 room size, p2 damping, p3 width, p4 freeze. Chorus: p1 rate, p2 depth, p3 centre delay, p4 feedback. Phaser: p1 rate, p2 depth, p3 centre frequency, p4 feedback. Drive: p1 drive, p2 tone, p3 output trim. Limiter: p1 threshold, p2 release. Every effect also has fx{n}_mix (a Mix Knob) and fx{n}_bypass (a Bypass switch: a SwitchGroup holding a SwitchItem named fx{n}_bypass, with its own `$name = {}`). The effect Device sets its type, and with it that type's starting values; to change an effect's type from a button, run the set_effect Mutation from the Button's @Run. An effect's panel is a row inside its Device: a Card of the type's Knobs, then an Out Card with Mix and Bypass. An output meter is not a device: an Output Card holding Meter($meter_peak_l, $meter_peak_r, "Peak") shows the master output's level (Meter($meter_rms_l, $meter_rms_r, "Average") its average), and a Spectrum($spectrum) under it shows its frequencies when the person asks for a spectrum or an analyser, or wants to see the EQ work. These are read-only values the host keeps: never declare or write them. Add the Devices and the Output Card to root's Stack after what is already there. Three-band EQ, a compressor and an output meter:
+eq = Device("effect", 1, [eqBody], "EQ")
+eqBody = Stack([eqBands, eqOut], "row", "m")
+eqBands = Card([CardTitle("Bands"), eqKnobs])
+eqKnobs = Stack([eqLowGain, eqLowFreq, eqMidGain, eqMidFreq, eqHighGain, eqHighFreq], "row", "m", "start")
+eqLowGain = Knob($fx1_p1, "Low gain")
+eqLowFreq = Knob($fx1_p2, "Low freq")
+eqMidGain = Knob($fx1_p3, "Mid gain")
+eqMidFreq = Knob($fx1_p4, "Mid freq")
+eqHighGain = Knob($fx1_p5, "High gain")
+eqHighFreq = Knob($fx1_p6, "High freq")
+eqOut = Card([CardTitle("Out"), eqMix, eqBypass])
+eqMix = Knob($fx1_mix, "Mix")
+$eqSwitch = {}
+eqBypass = SwitchGroup("eqSwitch", [SwitchItem("Bypass", "", "fx1_bypass")], "clear", $eqSwitch)
+comp = Device("effect", 2, [compBody], "Compressor")
+compBody = Stack([compKnobsCard, compOut], "row", "m")
+compKnobsCard = Card([CardTitle("Dynamics"), compKnobs])
+compKnobs = Stack([compThreshold, compRatio, compAttack, compRelease, compMakeup], "row", "m", "start")
+compThreshold = Knob($fx2_p1, "Threshold")
+compRatio = Knob($fx2_p2, "Ratio")
+compAttack = Knob($fx2_p3, "Attack")
+compRelease = Knob($fx2_p4, "Release")
+compMakeup = Knob($fx2_p5, "Make-up")
+compOut = Card([CardTitle("Out"), compMix, compBypass])
+compMix = Knob($fx2_mix, "Mix")
+$compSwitch = {}
+compBypass = SwitchGroup("compSwitch", [SwitchItem("Bypass", "", "fx2_bypass")], "clear", $compSwitch)
+output = Card([CardTitle("Output"), meter, spectrum])
+meter = Meter($meter_peak_l, $meter_peak_r, "Peak")
+spectrum = Spectrum($spectrum)
+
 Say "1988 mode" or "lo-fi" in the panel's words, never a product's name.
 
 ## Syntax Rules
@@ -272,6 +304,8 @@ Waveform(name: string) — The outline of one library sample, drawn under its na
 Device(kind: "pads" | "synth" | "effect", slot: number, children: any[], type?: "EQ" | "Compressor" | "Delay" | "Reverb" | "Chorus" | "Phaser" | "Drive" | "Limiter", name?: string, settings?: Record<string, any>) — One device of the rack: its slot is switched on while it is on the panel and off when it is removed. kind "pads" (slot 1), "synth" (slot 1 to 3) or "effect" (slot 1 to 8, with type the effect: EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter). Two Devices never share a slot. It draws the device's header (its place in the chain, name and kind) over its children, one Stack of the device's controls. name defaults to the kind and slot, or the effect's type.
 Keyboard(device: string) — An on-screen keyboard of two octaves for one synth, across the width of its row. device is "synth1", "synth2" or "synth3": the Device it plays. A click plays a note, low on a key louder; it plays only that synth.
 Scope() — The recent output of the instrument as a trace on a dark display. It takes no arguments, shows the whole output and only shows.
+Meter(left: number, right: number, label?: string) — A stereo level meter: two bars, left above right, in a dark display, with an optional label above it. left and right are levels in dBFS, shown from -60 to 0: the master output's $meter_peak_l and $meter_peak_r (peak), or $meter_rms_l and $meter_rms_r (average). Those are read-only values the host keeps; never declare or write them. It only shows.
+Spectrum(value: number[]) — The output's frequency spectrum as bars, low to high, in a dark display. value is $spectrum, the master output's 64 band levels in dB (20 Hz to 20 kHz), a read-only value the host keeps; never declare or write it. It takes no size: it fills its row. It only shows.
 
 ## Built-in Functions
 
@@ -456,6 +490,8 @@ Use these with Query() for read operations or Mutation() for write operations. T
   List the rack: { device, kind, active, position, bypass, input } for pads, synth1 to synth3 and fx1 to fx8. position is the place in the chain, from 1.
 - add_device(kind: "pads" | "synth" | "effect", position?: number, effect_type?: "EQ" | "Compressor" | "Delay" | "Reverb" | "Chorus" | "Phaser" | "Drive" | "Limiter")
   For a button: switch on the lowest free slot of a kind. It answers { device, kind, slot, position }. With no free slot it fails and names the devices of that kind that could be removed. A request for a device is a Device in the panel, not this tool.
+- set_effect(slot: number, type: "EQ" | "Compressor" | "Delay" | "Reverb" | "Chorus" | "Phaser" | "Drive" | "Limiter")
+  For a button: set effect slot 1 to 8's type, crossfaded, with that type's starting values, and switch the slot on if it is off. It answers { slot, type }. A request for an effect is a Device in the panel, not this tool.
 
 CRITICAL: Use ONLY the tools listed above in Query() and Mutation() calls. Do NOT invent or guess tool names. If the user asks for functionality that doesn't match any available tool, use realistic mock data instead of fabricating a tool call.
 

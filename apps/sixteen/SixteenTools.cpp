@@ -81,7 +81,7 @@ namespace sixteen
         : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)), sampleHost (std::move (h)), rackHost (std::move (r)) {}
 
     juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample", "audition_sample",
-                                                                         "list_modules", "list_parameters", "list_devices", "add_device" }; }
+                                                                         "list_modules", "list_parameters", "list_devices", "add_device", "set_effect" }; }
 
     void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
     {
@@ -103,6 +103,8 @@ namespace sixteen
             done (listParameters (args));
         else if (tool == "add_device")
             done (addDevice (args));
+        else if (tool == "set_effect")
+            done (setEffect (args));
         else
             done (toolError ("Sixteen has no tool named " + tool + "."));
     }
@@ -440,5 +442,31 @@ namespace sixteen
                 return answered (object ({ { "device", d.device }, { "kind", d.kind }, { "slot", d.slot }, { "position", d.position } }));
 
         return toolError ("The rack lost " + free->device + ".");
+    }
+
+    openui::lang::ToolResult SixteenTools::setEffect (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("set_effect", args, { "slot", "type" }); why.isNotEmpty())
+            return toolError (why);
+
+        if (! rackHost.activate)
+            return toolError ("This host has no rack.");
+
+        const auto slot = wholeIn (args["slot"], 1, 8);
+
+        if (! slot.has_value())
+            return toolError ("set_effect needs slot, a whole number from 1 to 8.");
+
+        const auto type = args["type"];
+        const auto types = "use EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter.";
+
+        if (! type.isString())
+            return toolError (juce::String ("set_effect needs type; ") + types);
+
+        // The same call a Device's type makes: Engine::setEffectType writes the type's defaults, crossfaded; an inactive slot is switched on.
+        if (! rackHost.activate ("effect", *slot, 0, type.toString()))
+            return toolError (type.toString() + " is not an effect Sixteen has; " + types);
+
+        return answered (object ({ { "slot", *slot }, { "type", type } }));
     }
 }

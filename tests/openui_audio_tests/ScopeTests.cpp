@@ -84,7 +84,7 @@ struct ScopeTests : juce::UnitTest
             expectEquals ((int) s->drawn().size(), (int) Scope::numSamples);
 
             for (int i = 0; i < Scope::numSamples; ++i)
-                if (s->drawn()[(size_t) i] != r.published[(size_t) i])
+                if (! juce::exactlyEqual (s->drawn()[(size_t) i], r.published[(size_t) i]))
                 {
                     expect (false, "drawn sample " + juce::String (i) + " is the published one");
                     break;

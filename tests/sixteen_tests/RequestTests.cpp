@@ -2692,7 +2692,7 @@ private:
         }
 
         // Through RequestController and a replay, as a person asking twice would: each request is a new reply that re-sends the Device.
-        const auto spokenRig = [delayWith] (const juce::String& request, const juce::String& settings)
+        const auto spokenRig = [] (const juce::String& request, const juce::String& settings)
         {
             const auto patchText = "dly = Device(\"effect\", 1, [], \"Delay\", null, " + settings + ")\n";
             return std::make_unique<Rig> ([request, patchText] (const juce::String& asked)

@@ -69,5 +69,6 @@ namespace dspcore
         int currentLatency = 0, oldLatency = 0;   // dry delay now, and during a type fade the outgoing kind's
         int capacity = 0, typeSamples = 0, bypassSamples = 0, activeType = 0;
         bool lastBypass = false;
+        bool fadeOutput = false;   // the current kind is level-dependent: a type fade fades its output (spec 4)
     };
 }

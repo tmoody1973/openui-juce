@@ -108,6 +108,7 @@ public:
         testCounts (params);
         testIds (params);
         testRangesAndDefaults (params);
+        testDefaultsSurviveTheRoundTrip (params);
         testSkew (params);
         testFxType (params);
         testFxInput (params);
@@ -182,6 +183,35 @@ private:
             expect (std::abs (def - e.def) <= (isFxP ? 1e-6 : tol),
                     e.id + " default " + juce::String (def) + " expected " + juce::String (e.def));
         }
+    }
+
+    // A host or a saved state restores a value through the parameter's convertTo0to1 / convertFrom0to1 (APVTS does;
+    // they snap to legal values, juce_RangedAudioParameter.cpp:48-58), so a default
+    // that is not a fixed point of that trip comes back a few ULP off (synth attack 5 -> 4.99999809) and a restored
+    // engine drifts from the one that was saved (R2).
+    void testDefaultsSurviveTheRoundTrip (const Params& params)
+    {
+        beginTest ("defaultsSurviveTheRoundTrip");
+        int checked = 0, off = 0;
+
+        for (auto& p : params)
+            if (auto* f = dynamic_cast<juce::AudioParameterFloat*> (p.get()))
+            {
+                const float v = f->get();
+                const float back = f->convertFrom0to1 (f->convertTo0to1 (v));
+                ++checked;
+
+                if (! juce::exactlyEqual (back, v))
+                {
+                    ++off;
+                    expect (false, f->getParameterID() + " default " + juce::String (v, 9) + " comes back " + juce::String (back, 9));
+                }
+            }
+
+        logMessage ("float parameters checked " + juce::String (checked) + ", off after the round trip " + juce::String (off));
+
+        auto* volume = dynamic_cast<juce::AudioParameterFloat*> (find (params, "master_volume"));
+        expect (volume != nullptr && juce::exactlyEqual (volume->get(), 0.0f), "a 0 dB default stays exactly 0 dB (unity)");
     }
 
     void testSkew (const Params& params)

@@ -21,11 +21,11 @@ namespace
     struct RouteRig
     {
         /** Pads (a kick on pad 1) and the devices in `on`, nothing else; prepare() is the caller's. */
-        explicit RouteRig (std::initializer_list<DeviceId> on)
+        explicit RouteRig (std::initializer_list<DeviceId> on, bool effect = false)
         {
             juce::MessageManager::getInstance();   // this thread is the message thread
             refs = dspcore::addParameters (all);
-            engine = std::make_unique<Engine> (refs, false);
+            engine = std::make_unique<Engine> (refs, effect);
             engine->loadFile (0, routeKit ("kick_punch.wav"));   // 0.38 s: over before the synth note
             engine->setActive (DeviceId::synth1, false);
 
@@ -46,20 +46,24 @@ namespace
             p[5]->setValueNotifyingHost (0.0f);   // at 2 kHz
         }
 
-        /** `total` samples in 64-sample blocks; note-ons at absolute samples; rebuildConnections() after each block;
-            `between` (block index) runs before a block. Left channel. */
+        /** `total` samples in `block`-sample blocks; note-ons at absolute samples; rebuildConnections() after each block;
+            `between` (block index) runs before a block; `input` (if any) is the host input on both channels. Left channel. */
         std::vector<float> run (int total, const juce::MidiBuffer& midi, const std::function<void (int)>& between = {})
         {
             std::vector<float> out;
 
-            for (int pos = 0, b = 0; pos < total; pos += routeBlock, ++b)
+            for (int pos = 0, b = 0; pos < total; pos += block, ++b)
             {
                 if (between)
                     between (b);
 
-                const auto n = juce::jmin (routeBlock, total - pos);
+                const auto n = juce::jmin (block, total - pos);
                 juce::AudioBuffer<float> audio (2, n);
                 audio.clear();
+
+                for (int ch = 0; ch < 2 && ! input.empty(); ++ch)
+                    audio.copyFrom (ch, 0, input.data() + pos, n);
+
                 juce::MidiBuffer chunk;
                 chunk.addEvents (midi, pos, n, -pos);
                 engine->process (audio, chunk, nullptr);
@@ -73,7 +77,23 @@ namespace
         std::vector<std::unique_ptr<juce::RangedAudioParameter>> all;
         dspcore::ParamRefs refs;
         std::unique_ptr<Engine> engine;
+        std::vector<float> input;
+        int block = routeBlock;
     };
+
+    /** The gains a raised-cosine fade of `n` samples from `from` to `to` gives (FadeShape.h, Amendment 11). */
+    std::vector<float> routeFadeGains (float from, float to, int n)
+    {
+        dspcore::Fade f;
+        f.snap (from);
+        f.retarget (to, n);
+        std::vector<float> g ((size_t) n);
+
+        for (auto& v : g)
+            v = f.next();
+
+        return g;
+    }
 
     /** A pad hit at 0, then a synth 1 note (channel 2, so only synth 1) at 0.5 s, 1 s long in all. */
     juce::MidiBuffer padThenSynth()
@@ -133,6 +153,10 @@ public:
         testDeactivateFades();
         testMoveDipsTheMaster();
         testLatencyFollowsTheRouting();
+        testSourceBypass();
+        testRemovedDeviceIsReset();
+        testInputHeadsTheRack();
+        testNotInTheRack();
     }
 
 private:
@@ -309,28 +333,39 @@ private:
         logMessage ("largest step during the fade " + juce::String (during) + ", steady " + juce::String (steady));
         expectLessOrEqual (during, steady * 1.01f, "no step larger than the steady signal's own");
 
-        RouteRig fx ({ DeviceId::synth1, DeviceId::fx1 });   // a device in a chain: Fx 1 takes synth 1
+        RouteRig fx ({ DeviceId::synth1, DeviceId::fx1 });   // a device in a chain: Fx 1 (EQ at -18 dB) takes synth 1
+        fx.attenuate (0);
         fx.engine->prepare (routeFs, 512);
+        const auto through = fx.run (9600, m);
         fx.engine->setActive (DeviceId::fx1, false);
-        fx.run (fade + 4 * routeBlock + 2 * 48 * 10, m);      // fade out, then the master dip for synth 1 -> master
-        expect (! fx.engine->isActive (DeviceId::fx1));
+        fx.run ((int) fade + 4 * routeBlock + 2 * 48 * 10, juce::MidiBuffer {});   // fade out, then the master dip for synth 1 -> master
         const auto after = fx.run (4800, juce::MidiBuffer {});
-        expectGreaterThan (routePeak (after, 0, after.size()), 0.01f, "synth 1 reaches the master again once Fx 1 is gone");
+        const auto ratio = routePeak (after, 0, after.size()) / routePeak (through, 9600 - 4800, 9600);
+        logMessage ("synth 1 after Fx 1 is removed: " + juce::String (juce::Decibels::gainToDecibels (ratio), 1) + " dB against through Fx 1");
+        expectGreaterThan (ratio, 2.0f, "the removed Fx 1 (-18 dB) is out of the path: synth 1 reaches the master directly");
     }
 
     void testMoveDipsTheMaster()
     {
-        beginTest ("a move dips the master (spec 4): 10 ms out, rewired while silent, 10 ms in; gap <= 50 ms; no step");
-        constexpr int moveBlock = 150, total = 19200;
-        const auto moveAt = (size_t) (moveBlock * routeBlock), dip = (size_t) std::lround (0.010 * routeFs);
+        for (const int block : { 64, 512, 1024 })
+            testMoveDipsTheMaster (block);
+    }
+
+    void testMoveDipsTheMaster (int block)
+    {
+        beginTest ("a move dips the master (spec 4): 10 ms out, rewired while silent, 10 ms in; gap <= 50 ms; no step; "
+                   + juce::String (block) + "-sample blocks");
+        const int moveBlock = (9600 + block - 1) / block, total = moveBlock * block + 9600;
+        const auto moveAt = (size_t) (moveBlock * block), dip = (size_t) std::lround (0.010 * routeFs);
         juce::MidiBuffer m;
         m.addEvent (juce::MidiMessage::noteOn (2, 57, (juce::uint8) 110), 0);
 
         RouteRig rig ({ DeviceId::synth1, DeviceId::fx1 });   // Fx 1 at 5 takes synth 1; moved to 1, it hears nothing
+        rig.block = block;
         rig.engine->setActive (DeviceId::pads, false);
         rig.attenuate (0);
-        rig.engine->prepare (routeFs, 512);
-        const auto y = rig.run (total, m, [&rig] (int b) { if (b == moveBlock) rig.set (rig.refs.rack.fxPosition[0], 1); });
+        rig.engine->prepare (routeFs, juce::jmax (512, block));
+        const auto y = rig.run (total, m, [&rig, moveBlock] (int b) { if (b == moveBlock) rig.set (rig.refs.rack.fxPosition[0], 1); });
 
         size_t firstZero = 0, lastZero = 0;
 
@@ -341,7 +376,9 @@ private:
                 lastZero = i;
             }
 
-        const auto gap = lastZero + dip - moveAt;   // from the dip's start to the end of its fade-in
+        // From the start of the fade-out (its last sample is the first exact zero) to the end of the fade-in (its first
+        // sample follows the last zero), in output time: the rig's own wait for its next rebuild call is not the dip's.
+        const auto gap = (lastZero + dip) - (firstZero + 1 - dip);
         logMessage ("dip: silent " + juce::String ((int) firstZero - (int) moveAt) + " .. " + juce::String ((int) lastZero - (int) moveAt)
                     + " samples after the move; gap " + juce::String ((double) gap / 48.0, 2) + " ms; diagnostics: "
                     + rig.engine->routingDiagnostics().joinIntoString (" | "));
@@ -352,6 +389,8 @@ private:
         // The signal's own largest step, attenuated before and full after: the dip must not add a larger one.
         const auto steady = juce::jmax (routeMaxStep (y, moveAt - 4800, moveAt), routeMaxStep (y, lastZero + 2 * dip, (size_t) total));
         expectLessOrEqual (routeMaxStep (y, moveAt, lastZero + dip + 1), steady * 1.01f, "no step larger than the signal's own");
+        expectLessOrEqual ((int) (firstZero + 1 - dip - moveAt), block + rig.engine->latencySamples() + 1,
+                           "the dip starts in the block after the move (the rig rewires after each block), L_lim later at the output");
         expectGreaterThan (routePeak (y, (size_t) total - 2400, (size_t) total) / routePeak (y, moveAt - 2400, moveAt), 2.0f,
                            "synth 1 no longer goes through the -18 dB EQ");
     }
@@ -375,6 +414,119 @@ private:
         rig.engine->setActive (DeviceId::fx1, false);
         rig.run (9600, juce::MidiBuffer {});
         expectEquals (rig.engine->latencySamples(), lLim, "L_lim again once it is gone");
+    }
+
+    /** Spec 4: a source's bypass is a 10 ms raised cosine to exactly 0 on every output it has (the filtered path and
+        the pre-filter tap), once (Amendment 11, not its square); the voices keep running, so un-bypass resumes the note. */
+    void testSourceBypass()
+    {
+        beginTest ("synth bypass: 10 ms raised cosine to exactly 0, the pre-filter tap too; un-bypass resumes the held note");
+        constexpr int offBlock = 150, onBlock = 300, total = 28800;
+        const auto n = (int) std::lround (0.010 * routeFs);
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::noteOn (2, 57, (juce::uint8) 110), 0);   // held throughout
+
+        const auto bypassAt = [] (RouteRig& rig)
+        {
+            return [&rig] (int b)
+            {
+                if (b == offBlock) rig.set (rig.refs.rack.synthBypass[0], 1.0f);
+                if (b == onBlock)  rig.set (rig.refs.rack.synthBypass[0], 0.0f);
+            };
+        };
+
+        RouteRig plain ({ DeviceId::synth1 }), bypassed ({ DeviceId::synth1 });
+        plain.engine->prepare (routeFs, 512);
+        bypassed.engine->prepare (routeFs, 512);
+        const auto ref = plain.run (total, m);
+        const auto y = bypassed.run (total, m, bypassAt (bypassed));
+        const auto lat = (size_t) bypassed.engine->latencySamples();
+        const auto off = (size_t) (offBlock * routeBlock) + lat, on = (size_t) (onBlock * routeBlock) + lat;
+
+        expectLessOrEqual (routeMaxDiff (y, ref, 0, off), 0.0f, "unchanged before the bypass");
+        const auto down = routeFadeGains (1.0f, 0.0f, n), up = routeFadeGains (0.0f, 1.0f, n);
+        float worstDown = 0.0f, worstUp = 0.0f;
+
+        for (int i = 0; i < n; ++i)
+        {
+            worstDown = std::max (worstDown, std::abs (y[off + (size_t) i] - ref[off + (size_t) i] * down[(size_t) i]));
+            worstUp = std::max (worstUp, std::abs (y[on + (size_t) i] - ref[on + (size_t) i] * up[(size_t) i]));
+        }
+
+        logMessage ("bypass fade against the raised cosine: out " + juce::String (worstDown) + ", in " + juce::String (worstUp)
+                    + "; signal peak " + juce::String (routePeak (ref, off, off + (size_t) n)));
+        expectLessOrEqual (worstDown, 1.0e-6f, "fade-out = the held note x one raised cosine of 10 ms");
+        expectEquals (routePeak (y, off + (size_t) n, on), 0.0f, "exactly 0 while bypassed");
+        expectLessOrEqual (worstUp, 1.0e-6f, "fade-in = the note x one raised cosine");
+        expectLessOrEqual (routeMaxDiff (y, ref, on + (size_t) n, (size_t) total), 1.0e-6f,
+                           "after un-bypass the note is where it would have been: the voices kept running");
+
+        RouteRig tap ({ DeviceId::synth1, DeviceId::fx1 });   // Fx 1 takes synth 1's pre-filter tap
+        tap.set (tap.refs.fx[0].input, (float) inputSynth1PreFilter);
+        tap.set (tap.refs.fx[0].mix, 0.0f);   // Fx 1 passes the tap itself (no EQ state of its own to ring on)
+        tap.set (tap.refs.synth[0].cutoff, 300.0f);
+        tap.engine->prepare (routeFs, 512);
+        const auto t = tap.run (total, m, bypassAt (tap));
+        RouteRig dull ({ DeviceId::synth1 });   // the filtered path alone
+        dull.set (dull.refs.synth[0].cutoff, 300.0f);
+        dull.engine->prepare (routeFs, 512);
+        const auto d = dull.run (total, m);
+        expectGreaterThan (routeMaxDiff (t, d, off - 4800, off), 0.05f, "the tap is heard before the bypass");
+        expectEquals (routePeak (t, off + (size_t) n, on), 0.0f, "bypassed, the filtered path and the pre-filter tap are both silent");
+        expectGreaterThan (routeMaxDiff (t, d, (size_t) total - 4800, (size_t) total), 0.05f, "the tap is back after un-bypass");
+    }
+
+    /** Spec 4: a removed device is disconnected after its fade, then reset, so adding it again starts clean. */
+    void testRemovedDeviceIsReset()
+    {
+        beginTest ("a removed synth is reset after it is disconnected: added again, its old held note does not come back");
+        juce::MidiBuffer m;
+        m.addEvent (juce::MidiMessage::noteOn (2, 57, (juce::uint8) 110), 0);   // held, never released
+        RouteRig rig ({ DeviceId::synth1 });
+        rig.engine->setActive (DeviceId::pads, false);
+        rig.engine->prepare (routeFs, 512);
+        const auto playing = rig.run (9600, m);
+        expectGreaterThan (routePeak (playing, 4800, 9600), 0.05f, "the note sounds");
+
+        rig.engine->setActive (DeviceId::synth1, false);
+        rig.run (9600, juce::MidiBuffer {});   // fade out, disconnect, reset
+        rig.engine->setActive (DeviceId::synth1, true);
+        const auto back = rig.run (9600, juce::MidiBuffer {});
+        expectEquals (routePeak (back, 0, back.size()), 0.0f, "added again with no new note: silence");
+    }
+
+    /** Spec 2.4: the effect target's input heads the rack (position 0), so Auto on the topmost effect takes it. */
+    void testInputHeadsTheRack()
+    {
+        beginTest ("the host input heads the rack: Fx 1 at position 1 on Auto takes it, even with the pads also at 1");
+        RouteRig rig ({ DeviceId::fx1 }, true);
+        rig.set (rig.refs.rack.padsPosition, 1);
+        rig.set (rig.refs.rack.fxPosition[0], 1);   // a tie with the pads goes by device index (pads first) above 0
+        rig.engine->setActive (DeviceId::pads, false);
+        rig.attenuate (0);
+        rig.input.resize (9600);
+
+        for (size_t i = 0; i < rig.input.size(); ++i)
+            rig.input[i] = 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 440.0 * (double) i / routeFs);
+
+        rig.engine->prepare (routeFs, 512);
+        const auto y = rig.run (9600, juce::MidiBuffer {});
+        const auto ratio = routePeak (y, 4800, 9600) / 0.5f;
+        logMessage ("input through Fx 1: " + juce::String (juce::Decibels::gainToDecibels (ratio), 1) + " dB");
+        expectLessThan (ratio, 0.35f, "the input goes through Fx 1 (EQ at -18 dB)");
+        expectGreaterThan (ratio, 0.01f, "and is heard");
+        expect (rig.engine->routingDiagnostics().isEmpty(), rig.engine->routingDiagnostics().joinIntoString (" | "));
+    }
+
+    void testNotInTheRack()
+    {
+        beginTest ("an input naming a device that is not in the rack: silence and a plain diagnostic");
+        RouteRig rig ({ DeviceId::synth1, DeviceId::fx1 });
+        rig.set (rig.refs.fx[0].input, 4.0f);   // Synth 3, which is off
+        rig.engine->prepare (routeFs, 512);
+        rig.run (4 * routeBlock, juce::MidiBuffer {});
+        expectEquals (rig.engine->routingDiagnostics().joinIntoString (" | "),
+                      juce::String ("Fx 1 takes Synth 3, which is not in the rack; Fx 1 gets silence."));
     }
 };
 

@@ -29,6 +29,17 @@ namespace
     juce::AudioParameterFloat* paramFloat (ParamVector& out, const juce::String& id, const juce::String& name,
                                            juce::NormalisableRange<float> range, float def, const juce::String& unit)
     {
+        // A restore goes through the parameter's convertTo0to1 / convertFrom0to1, which snap to legal values (APVTS,
+        // hosts; juce_RangedAudioParameter.cpp:48-58), so the default must be a fixed point of that trip or a
+        // restored engine starts a few ULP away from the saved one (synth attack 5 -> 4.99999809).
+        const auto trip = [&range] (float v)
+        {
+            return range.snapToLegalValue (range.convertFrom0to1 (range.convertTo0to1 (range.snapToLegalValue (v))));
+        };
+
+        for (int i = 0; i < 4 && ! juce::exactlyEqual (trip (def), def); ++i)
+            def = trip (def);
+
         return paramAdd<juce::AudioParameterFloat> (out, juce::ParameterID (id, paramVersion), name, range, def,
                                                     juce::AudioParameterFloatAttributes().withLabel (unit));
     }
@@ -56,10 +67,22 @@ namespace
         return paramAdd<juce::AudioParameterChoice> (out, juce::ParameterID (id, paramVersion), name, choices, def);
     }
 
-    // dB parameters are linear in dB (no skew).
+    // dB parameters are linear in dB (no skew), mapped as NormalisableRange (lo, hi) maps them. Their 0 dB default is
+    // not a fixed point of the restore trip (-60..6 gives back +1.8e-6 dB, a gain of 1.0000002), so the range's legal
+    // values hold the default itself: a value within a millionth of the span of it is the default, and a restored
+    // 0 dB stays unity.
+    juce::NormalisableRange<float> dbRange (float lo, float hi, float def)
+    {
+        const auto near = (hi - lo) * 1.0e-6f;
+        return { lo, hi,
+                 [] (float s, float e, float n) { return s + (e - s) * n; },
+                 [] (float s, float e, float v) { return (v - s) / (e - s); },
+                 [def, near] (float s, float e, float v) { return std::abs (v - def) <= near ? def : juce::jlimit (s, e, v); } };
+    }
+
     juce::AudioParameterFloat* paramDb (ParamVector& out, const juce::String& id, const juce::String& name, float lo, float hi, float def)
     {
-        return paramFloat (out, id, name, paramRange (lo, hi), def, "dB");
+        return paramFloat (out, id, name, dbRange (lo, hi, def), def, "dB");
     }
 
     PadRefs paramsPad (ParamVector& out, int n)

@@ -41,6 +41,7 @@ SixteenProcessor::SixteenProcessor (dspcore::Engine::FactoryLookup lookup)
 {
     padsCapRaw = apvts.getRawParameterValue ("pads_cap");
     jassert (padsCapRaw != nullptr);
+    engine.onRebuilt = [this] { reportLatency(); };   // spec 2.4: the host hears the new latency with each rebuild
     loadKitReferences();
     loadPadsInBackground();
     startTimerHz (30);
@@ -80,14 +81,13 @@ void SixteenProcessor::loadPadsInBackground()
 
 /** Message thread, every tick: frees retired sample buffers, drains the analysis tap (so meters and loudness
     advance with no editor open), forwards the 26 s limit switch to the sample store, and lets the rack follow its
-    parameters (positions, inputs, a slot's latency; spec 2.4), re-reporting the latency after a rebuild. */
+    parameters (positions, inputs, a slot's latency; spec 2.4). A rebuild reports the latency itself (onRebuilt). */
 void SixteenProcessor::timerCallback()
 {
     engine.samples().collectGarbage();
     drainAnalysis();
     applyPadsCap();
     engine.rebuildConnections();   // nothing happens when nothing moved
-    reportLatency();
 }
 
 void SixteenProcessor::reportLatency()

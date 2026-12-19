@@ -109,6 +109,8 @@ namespace dspcore
         previous = current;
         current = next;
         current->reset();
+        const auto* row = findKindIn (table, type);
+        fadeOutput = row != nullptr && row->levelDependent;
 
         for (size_t i = 0; i < smoothed.size(); ++i)   // the new engine starts at the parameters, not mid-glide
             smoothed[i].setCurrentAndTargetValue (refs.p[i]->get());
@@ -163,8 +165,8 @@ namespace dspcore
         current->setParams (params, tempo);
     }
 
-    /** wet holds the current engine's output from an input that faded in with the same gains, so a freshly
-        reset engine never sees a step (a delay or reverb would keep it). Here the old engine fades out. */
+    /** wet holds the current engine's faded contribution (input faded for a kind with memory, output faded for a
+        level-dependent kind). Here the old engine fades out. */
     void FxSlot::applyType (juce::dsp::AudioBlock<float> wet, juce::dsp::AudioBlock<float> input, int count, bool fading) noexcept DSPCORE_NONBLOCKING
     {
         if (! fading)
@@ -250,10 +252,16 @@ namespace dspcore
         auto wet = juce::dsp::AudioBlock<float> (wetBuffer).getSubsetChannelBlock (0, channels).getSubBlock (0, (size_t) count);
         wet.copyFrom (in);
 
-        for (size_t ch = 0; fading && ch < channels; ++ch)
+        // A kind with memory (delay, reverb, chorus, phaser) hears its input fade in, so it never keeps a step; a
+        // level-dependent kind hears the full input and its output fades (its fresh detector would not hold back
+        // the make-up gain, so an input fade would come out as a few-ms onset).
+        for (size_t ch = 0; fading && ! fadeOutput && ch < channels; ++ch)
             juce::FloatVectorOperations::multiply (wet.getChannelPointer (ch), typeGains.data(), count);
 
         current->process (wet);
+
+        for (size_t ch = 0; fading && fadeOutput && ch < channels; ++ch)
+            juce::FloatVectorOperations::multiply (wet.getChannelPointer (ch), typeGains.data(), count);
         applyType (wet, in, count, fading);
         mixer->mixWetSamples (wet);
         applyBypass (wet, dry, count);

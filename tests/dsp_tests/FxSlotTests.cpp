@@ -134,13 +134,28 @@ namespace
     std::unique_ptr<FxEngine> fxTestMakeSwitcher() { return std::make_unique<FxTestSwitcher>(); }
     std::unique_ptr<FxEngine> fxTestMakeRecorder() { return std::make_unique<FxTestRecorder>(); }
 
-    const std::array<FxKindRow, 7> fxTestTable {{
+    /** Test engine for a level-dependent kind: out = 0.5 whatever the input (a compressor's make-up on an empty
+        detector), so fading its input cannot fade its output. */
+    class FxTestConstant final : public FxEngine
+    {
+    public:
+        void prepare (const juce::dsp::ProcessSpec&) override {}
+        void reset() noexcept override {}
+        void setParams (const std::array<float, numFxParams>&, double) noexcept DSPCORE_NONBLOCKING override {}
+        int latencySamples() const noexcept override { return 0; }
+        void process (juce::dsp::AudioBlock<float> block) noexcept DSPCORE_NONBLOCKING override { block.fill (0.5f); }
+    };
+
+    std::unique_ptr<FxEngine> fxTestMakeConstant() { return std::make_unique<FxTestConstant>(); }
+
+    const std::array<FxKindRow, 8> fxTestTable {{
         { 0, "Unity",     fxTestMakeUnity,       100.0f },
         { 1, "Zero",      fxTestMakeZero,        100.0f },
         { 2, "HalfDelay", fxTestMakeHalfDelay7,  100.0f },
         { 3, "NoEngine",  nullptr,               100.0f },
         { 4, "Probe",     fxTestMakeProbe,       100.0f },
         { 5, "Switcher",  fxTestMakeSwitcher,    100.0f },
+        { 6, "Constant",  fxTestMakeConstant,    100.0f, true },
         { 7, "Recorder",  fxTestMakeRecorder,    100.0f }
     }};
 
@@ -215,6 +230,7 @@ struct FxSlotTests final : public juce::UnitTest
         testBlockSizeInvariance();
         testSmoothedParams();
         testNewEngineInputFadesIn();
+        testLevelDependentKindFadesItsOutput();
         testParamsEverySampleWhileMoving();
     }
 
@@ -245,7 +261,7 @@ struct FxSlotTests final : public juce::UnitTest
         for (int v = 8; v < dspcore::numFxTypes; ++v)
             expect (dspcore::findKind (v) == nullptr, "no row for " + juce::String (v));
 
-        expect (dspcore::findKindIn (fxTestTable, 4) != nullptr && dspcore::findKindIn (fxTestTable, 6) == nullptr, "findKindIn uses the given table");
+        expect (dspcore::findKindIn (fxTestTable, 4) != nullptr && dspcore::findKindIn (fxTestTable, 8) == nullptr, "findKindIn uses the given table");
     }
 
     void testLinearKindsBuilt()
@@ -673,6 +689,35 @@ struct FxSlotTests final : public juce::UnitTest
             out = juce::jmax (out, std::abs ((double) y[(size_t) i] - 1.0));
 
         expect (out < 1e-5, "unity to unity stays at 1: " + juce::String (out));
+    }
+
+    /** Spec 4: "crossfade from the old engine to the freshly reset new engine". A level-dependent kind (compressor,
+        drive, limiter) gets the full input and its output follows the 20 ms raised cosine; its first samples
+        would otherwise be make-up gain on an empty detector, a ~3 ms onset (C1 EQ>Compressor read -59.4). */
+    void testLevelDependentKindFadesItsOutput()
+    {
+        beginTest ("aLevelDependentKindGetsTheFullInputAndItsOutputFades");
+        const auto fs = 48000.0;
+        FxRig rig;
+        rig.make (fs, 512);
+        const auto n = fxTestSamples (0.020, fs);
+        std::vector<float> x ((size_t) (4000 + 3 * n), 1.0f), y (x.size());
+        *rig.fx().type = 1;   // Zero: only the new engine is heard after the switch
+        rig.run (x, y, 0, 4000, 100);
+        *rig.fx().type = 6;   // Constant, flagged level-dependent
+        rig.run (x, y, 4000, (int) x.size(), 100);
+
+        double worst = 0.0;
+
+        for (int i = 0; i < 3 * n; ++i)
+            worst = juce::jmax (worst, std::abs ((double) y[(size_t) (4000 + i)] - 0.5 * fxTestShape (i, n)));
+
+        expect (worst < 1e-5, "output = 0.5 x the raised cosine: worst " + juce::String (worst) + ", first sample " + juce::String (y[4000]));
+
+        const bool expected[] = { false, true, false, false, false, false, true, true };   // Compressor, Drive, Limiter
+
+        for (int v = 0; v < 8; ++v)
+            expect (dspcore::findKind (v)->levelDependent == expected[v], juce::String (dspcore::findKind (v)->name) + " levelDependent");
     }
 
     void testParamsEverySampleWhileMoving()

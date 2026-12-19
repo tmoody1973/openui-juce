@@ -121,6 +121,10 @@ namespace dspcore
             Any thread but the audio thread. */
         juce::StringArray routingDiagnostics() const;
 
+        /** Message thread, at the end of each rebuild of the graph's connections (its latency is current then).
+            The processor points it at its latency report. Set it before the engine is shared. */
+        std::function<void()> onRebuilt;
+
         /** Serialises every non-audio writer and saveState() (see the class comment). Recursive; never taken on
             the audio thread. The processor holds it across its own parameter restore so a whole setStateInformation
             is one step. */
@@ -131,7 +135,8 @@ namespace dspcore
 
         void buildGraph();
 
-        using Edges = std::vector<std::pair<juce::uint32, juce::uint32>>;   // node uid pairs, both channels each
+        // Node uid pairs and the source's first channel (a synth's pre-filter tap is its voice node's 2-3); two channels each.
+        using Edges = std::vector<std::tuple<juce::uint32, juce::uint32, int>>;
         struct Plan { Edges edges; juce::StringArray diagnostics; };
         using DeviceSet = std::array<bool, numDeviceIds>;
 

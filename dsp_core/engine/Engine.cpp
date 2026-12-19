@@ -112,11 +112,13 @@ namespace dspcore
 
         for (size_t s = 0; s < numSynths; ++s)
         {
-            // Bypass and the add/remove fade on both stages: the pre-filter tap goes silent too, and a ringing
-            // filter (decision 8's self-oscillation) still fades before it is disconnected.
+            // Bypass and the add/remove fade once on each path: the filter node fades the main path after the filter
+            // (a ringing filter, decision 8's self-oscillation, still fades before it is disconnected), and the voice
+            // node fades only its tap outputs 2-3, so the pre-filter tap goes silent too.
             n.voices[s] = std::make_unique<SynthDevice> (refs.synth[s]);
             n.filters[s] = std::make_unique<SynthFilter> (refs.synth[s]);
-            n.voiceIds[s] = add (*n.voices[s], 0, 2, &notes[s].output(), "Synth " + juce::String (s + 1), refs.rack.synthBypass[s]);
+            n.voiceIds[s] = add (*n.voices[s], 0, 4, &notes[s].output(), "Synth " + juce::String (s + 1), refs.rack.synthBypass[s],
+                                 DeviceNode::FadeAt::tap);
             n.voiceNodes[s] = added;
             n.filterIds[s] = add (*n.filters[s], 2, 2, nullptr, "Synth " + juce::String (s + 1) + " filter", refs.rack.synthBypass[s]);
             n.filterNodes[s] = added;
@@ -209,6 +211,11 @@ namespace dspcore
         {
             applied.diagnostics = plan.diagnostics;
         }
+
+        for (int i = 0; i < numDeviceIds; ++i)   // spec 4: disconnected now, so reset (re-added, it starts clean)
+            if (present[(size_t) i] && ! next[(size_t) i])
+                for (auto* node : nodesOf ((DeviceId) i))
+                    node->requestReset();
 
         present = next;
 
@@ -332,7 +339,7 @@ namespace dspcore
             }
         }
 
-        const auto edge = [&plan] (EngineNodeId from, EngineNodeId to) { plan.edges.push_back ({ from.uid, to.uid }); };
+        const auto edge = [&plan] (EngineNodeId from, EngineNodeId to, int channel = 0) { plan.edges.push_back ({ from.uid, to.uid, channel }); };
         const auto out = [&n] (int token)
         {
             if (token == tokenPads)      return n.padsId;
@@ -353,7 +360,7 @@ namespace dspcore
                 edge (n.voiceIds[(size_t) s], n.filterIds[(size_t) s]);
 
                 if (takenBy[(size_t) (tokenPreFilter + s)] >= 0)   // the tap feeds its effect; the filter still feeds on
-                    edge (n.voiceIds[(size_t) s], into (tokenPreFilter + s));
+                    edge (n.voiceIds[(size_t) s], into (tokenPreFilter + s), 2);
             }
         }
 
@@ -369,9 +376,9 @@ namespace dspcore
         for (const auto& c : graph.getConnections())
             graph.removeConnection (c, EngineUpdate::none);
 
-        for (const auto& [from, to] : plan.edges)
+        for (const auto& [from, to, first] : plan.edges)
             for (int ch = 0; ch < 2; ++ch)
-                graph.addConnection ({ { EngineNodeId { from }, ch }, { EngineNodeId { to }, ch } }, EngineUpdate::none);
+                graph.addConnection ({ { EngineNodeId { from }, first + ch }, { EngineNodeId { to }, ch } }, EngineUpdate::none);
 
         for (int i = 0; i < numDeviceIds; ++i)
             for (auto* node : nodesOf ((DeviceId) i))
@@ -379,6 +386,9 @@ namespace dspcore
 
         graph.rebuild();   // immediate on the message thread (juce_AudioProcessorGraph.cpp:1958-1976); sums the latencies
         applied = plan;
+
+        if (onRebuilt != nullptr)
+            onRebuilt();
     }
 
     /** A change is safe without the master dip only when every connection it adds or removes touches a device whose
@@ -398,7 +408,7 @@ namespace dspcore
             return false;   // the master, the input, the preview, the output and the tap are never quiet
         };
 
-        return std::any_of (changed.begin(), changed.end(), [&] (const auto& e) { return ! quietNode (e.first) && ! quietNode (e.second); });
+        return std::any_of (changed.begin(), changed.end(), [&] (const auto& e) { return ! quietNode (std::get<0> (e)) && ! quietNode (std::get<1> (e)); });
     }
 
     std::vector<DeviceNode*> Engine::nodesOf (DeviceId id) const

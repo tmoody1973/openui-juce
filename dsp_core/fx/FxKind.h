@@ -14,6 +14,7 @@ namespace dspcore
         const char* name;
         std::unique_ptr<FxEngine> (*make)();
         float defaultMix;
+        bool levelDependent = false;   // compressor, drive, limiter: a type fade fades its output, not its input (spec 4)
     };
 
     /** The factory a row points at. */
@@ -25,13 +26,13 @@ namespace dspcore
         Values 8-63 have no row. */
     inline constexpr std::array<FxKindRow, 8> fxKindTable {{
         { 0, "EQ",         makeFxEngine<EqEngine>,         100.0f },
-        { 1, "Compressor", makeFxEngine<CompressorEngine>, 100.0f },
+        { 1, "Compressor", makeFxEngine<CompressorEngine>, 100.0f, true },
         { 2, "Delay",      makeFxEngine<DelayEngine>,       30.0f },
         { 3, "Reverb",     makeFxEngine<ReverbEngine>,      25.0f },
         { 4, "Chorus",     makeFxEngine<ChorusEngine>,      50.0f },
         { 5, "Phaser",     makeFxEngine<PhaserEngine>,      50.0f },
-        { 6, "Drive",      makeFxEngine<DriveEngine>,      100.0f },
-        { 7, "Limiter",    makeFxEngine<LimiterEngine>,    100.0f }
+        { 6, "Drive",      makeFxEngine<DriveEngine>,      100.0f, true },
+        { 7, "Limiter",    makeFxEngine<LimiterEngine>,    100.0f, true }
     }};
 
     /** The row for `value` in `table`, or nullptr. */

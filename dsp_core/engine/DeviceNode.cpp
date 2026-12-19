@@ -59,18 +59,36 @@ namespace dspcore
 
     void DeviceNode::processBlock (juce::AudioBuffer<float>& audio, juce::MidiBuffer&) noexcept DSPCORE_NONBLOCKING
     {
+        if (resetWanted.exchange (false))
+            device.reset();
+
         follow();
         const auto settled = ! gain.active() && juce::exactlyEqual (gain.value, 0.0f);
+        const auto& events = midi != nullptr ? *midi : none;
+        int silentAtEnd = 0;
 
         if (fadeAt == FadeAt::input)
-            applyGain (audio);
+        {
+            silentAtEnd = applyGain (audio, 0);
+            device.process (audio, events);
+        }
+        else if (fadeAt == FadeAt::output)
+        {
+            device.process (audio, events);
+            silentAtEnd = applyGain (audio, 0);
+        }
+        else
+        {
+            juce::AudioBuffer<float> main (audio.getArrayOfWritePointers(), 2, audio.getNumSamples());   // refers, no allocation
+            device.process (main, events);
 
-        device.process (audio, midi != nullptr ? *midi : none);
+            for (int ch = 0; ch < 2; ++ch)
+                audio.copyFrom (ch + 2, 0, audio, ch, 0, audio.getNumSamples());
 
-        if (fadeAt == FadeAt::output)
-            applyGain (audio);
+            silentAtEnd = applyGain (audio, 2);
+        }
 
-        publishQuiet (settled, audio.getNumSamples());
+        publishQuiet (settled, silentAtEnd);
     }
 
     /** Picks up a new fadeTo() request and the bypass switch at the top of the block. */
@@ -89,35 +107,49 @@ namespace dspcore
                 bypassGain.retarget (target, bypassSamples);
     }
 
-    void DeviceNode::applyGain (juce::AudioBuffer<float>& audio) noexcept DSPCORE_NONBLOCKING
+    /** Channels from `firstChannel` on. Returns how many samples at the end of the block had the switching gain
+        settled at exactly 0 (the bypass gain is not counted: a bypassed device is still wired). */
+    int DeviceNode::applyGain (juce::AudioBuffer<float>& audio, int firstChannel) noexcept DSPCORE_NONBLOCKING
     {
         const auto n = audio.getNumSamples(), channels = audio.getNumChannels();
+        const auto settledAtZero = [this] { return ! gain.active() && juce::exactlyEqual (gain.value, 0.0f); };
 
         if (! gain.active() && ! bypassGain.active())
         {
             const auto g = gain.value * bypassGain.value;
 
-            if (juce::exactlyEqual (g, 0.0f))
-                audio.clear();
-            else if (! juce::exactlyEqual (g, 1.0f))
-                audio.applyGain (g);
+            for (int ch = firstChannel; ch < channels; ++ch)
+            {
+                if (juce::exactlyEqual (g, 0.0f))
+                    audio.clear (ch, 0, n);
+                else if (! juce::exactlyEqual (g, 1.0f))
+                    audio.applyGain (ch, 0, n, g);
+            }
 
-            return;
+            return settledAtZero() ? n : 0;
         }
+
+        int zeroFrom = settledAtZero() ? 0 : n;
 
         for (int i = 0; i < n; ++i)
         {
             const auto g = gain.next() * bypassGain.next();
 
-            for (int ch = 0; ch < channels; ++ch)
+            if (zeroFrom == n && settledAtZero())
+                zeroFrom = i;   // this sample's gain is the fade's last, exactly 0
+
+            for (int ch = firstChannel; ch < channels; ++ch)
                 audio.getWritePointer (ch)[i] *= g;
         }
+
+        return n - zeroFrom;
     }
 
-    /** Counts whole blocks that began settled at 0, so an input fade also waits out the device's latency. */
-    void DeviceNode::publishQuiet (bool settledAtStart, int samples) noexcept DSPCORE_NONBLOCKING
+    /** Counts the samples since the switching gain settled at 0, from inside the block where its fade ended, so a
+        dip costs no extra block; an input fade also waits out the device's latency (the master's L_lim). */
+    void DeviceNode::publishQuiet (bool settledAtStart, int silentAtEnd) noexcept DSPCORE_NONBLOCKING
     {
-        silentRun = settledAtStart ? juce::jmin (deviceNodeRunCap, silentRun + samples) : 0;
+        silentRun = silentAtEnd == 0 ? 0 : juce::jmin (deviceNodeRunCap, (settledAtStart ? silentRun : 0) + silentAtEnd);
         quiet.store (silentRun > 0 && silentRun >= inputLatency && ! juce::exactlyEqual (gain.to, 1.0f));
     }
 }

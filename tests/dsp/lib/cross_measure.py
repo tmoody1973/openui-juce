@@ -2,8 +2,7 @@
 G10 allocation row (spec 6). The engine runs with every device active: the factory kit on all 16 pads, synths 1-3,
 the master, the input, and the eight effect slots, one of each kind, routed by rack level 2 (spec 2.4: default
 positions and Auto inputs chain synth 3 -> Fx 1 ... Fx 8 -> master), so G10's channel-4 chords flow through all eight
-kinds (entry criterion 3). R2 keeps its own parameters: the same chain after synth 2 (synth 3 and Fx 5 are off), EQ
-in every slot but Fx 2's reverb."""
+kinds (entry criterion 3). X2 and R2 carry the same eight kinds (R2 with synth 3 and Fx 5 off)."""
 import random
 from pathlib import Path
 
@@ -71,14 +70,13 @@ def _x2_engine(ctx):
         if i:
             switches.append({"sample": start, "sampleRate": fs})
         start += n
-    # Every slot keeps its default kind (EQ, no latency of its own): the row's mark is latency = L_lim at the new rate,
-    # so a Drive in the chain (L_os) is left out here; X1, R2 and G10 carry the eight kinds.
-    scenario = _engine_scenario(CHAIN[0], start, midi, [512], {"rateSwitches": switches,
-                                                              "params": {"seq_play": 1, "seq_swing": 58}})
+    scenario = _engine_scenario(CHAIN[0], start, midi, [512], {"rateSwitches": switches})
     y, report = ctx.render("X2_engine", scenario, np.concatenate(parts))
     bad = int(np.count_nonzero(~np.isfinite(y)))
     lat = report["latencyAfterSwitch"]
-    want = [l_lim(fs) for fs in CHAIN[1:]]
+    # Spec 2.4 / 3.3.7: L = L_lim + L_os for the one Drive slot on the path (Fx 7), L_os read from the oversampler
+    # at that rate (a Drive slot rendered alone reports it).
+    want = [l_lim(fs) + _l_os(ctx, fs) for fs in CHAIN[1:]]
     ok = bad == 0 and lat == want
     return f"engine: nonfinite={bad} latency_after_switch={lat}(want {want})", ok
 
@@ -97,6 +95,14 @@ def _switch_render(ctx, name, base, fs, stage_audio, second_audio, extra):
     audio = np.concatenate(parts + [second_audio]).astype(np.float32)
     y, report = ctx.render(name, scenario, audio)
     return y[last:].astype(np.float64), report
+
+
+def _l_os(ctx, fs):
+    """The Drive slot's reported latency at `fs` (spec 3.3.7: getLatencyInSamples() read at prepare)."""
+    scenario = {"sampleRate": fs, "blockSizes": [512], "lengthSamples": 512, "device": "fx", "deviceIndex": 1,
+                "params": {"fx1_type": 6}}
+    _, rep = ctx.render(f"X2_Los_{fs}", scenario, np.zeros((512, 2), np.float32))
+    return rep["latencySamples"]
 
 
 def _g10_second(rate):
@@ -152,7 +158,7 @@ def x2(ctx: Context):
             r, good = part(ctx, fs)
             rows += r
             ok &= good
-    return " ".join(rows), ok, "engine finite, latency = L_lim(new rate); P8 at fc -3.01 +- 0.1 dB; E4 375 ms +- 1; M3 = L_lim"
+    return " ".join(rows), ok, "engine finite, latency = L_lim + L_os(new rate); P8 at fc -3.01 +- 0.1 dB; E4 375 ms +- 1; M3 = L_lim"
 
 
 # ---------------------------------------------------------------- X3
@@ -264,7 +270,7 @@ def x3(ctx: Context):
 R2_PARAMS = {"seq_play": 1, "seq_swing": 62, "seq_tempo": 120, "pad1_cutoff": 900, "pad3_pitch": -5,
              "pad7_pan": -0.6, "synth1_osc2_level": -12, "synth1_osc2_detune": 9, "synth1_cutoff": 1800,
              "synth2_osc1_wave": 1, "synth2_attack": 60, "synth3_resonance": 0.5, "master_volume": -3,
-             "fx2_type": 3, "fx2_mix": 40}
+             "fx2_mix": 40}
 
 
 def r2(ctx: Context):
@@ -272,7 +278,7 @@ def r2(ctx: Context):
     G10 again through B. B gets nothing from the scenario but the input and the MIDI."""
     audio, midi, n = _g10(48000)
     active = [d for d in ALL_DEVICES if d not in ("synth3", "fx5")]
-    extra = {"active": active, "params": R2_PARAMS, "patterns": {"7": [100, 0] * 8, "2": [0, 90, 0, 0] * 4},
+    extra = {"active": active, "params": {**ROUTED_KINDS, **R2_PARAMS}, "patterns": {"7": [100, 0] * 8, "2": [0, 90, 0, 0] * 4},
              "roundTripOutput": str(ctx.workdir / "R2.b.wav")}
     a, _ = ctx.render("R2", _engine_scenario(48000, n, midi, [512], extra), audio)
     from lib.wavio import read_wav

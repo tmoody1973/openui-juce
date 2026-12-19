@@ -110,13 +110,20 @@ private:
         p.setDeviceActive ("effect", 1, true);   // after the last active device; Auto takes synth 1
         juce::AudioBuffer<float> audio (2, fxTestBlock);
 
-        for (int b = 0; b < 100 && p.getLatencySamples() == lLim; ++b)   // the audio runs; the timers rewire and report
+        // No message loop, so the processor's 30 Hz timer never runs: each rebuild is driven here, and the reported
+        // latency must already be the engine's when the call returns (spec 2.4: re-reported after each rebuild).
+        int lagging = 0;
+
+        for (int b = 0; b < 100; ++b)
         {
             audio.clear();
             juce::MidiBuffer none;
             p.processBlock (audio, none);
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
+            p.getEngine().rebuildConnections();
+            lagging += p.getLatencySamples() != p.getEngine().latencySamples() ? 1 : 0;
         }
+
+        expectEquals (lagging, 0, "rebuild calls after which the reported latency was not yet the engine's");
 
         logMessage ("L_lim " + juce::String (lLim) + ", L_os " + juce::String (drive.latencySamples()) + ", reported " + juce::String (p.getLatencySamples()));
         expectGreaterThan (drive.latencySamples(), 0);

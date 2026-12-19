@@ -25,7 +25,9 @@ namespace dspcore
                 return 0.0f;
 
             const auto pos = (x + halfWidth) * oversample;
-            const auto i = (int) pos;
+            // x just below halfWidth can round pos up to exactly size - 1; interpolate the last interval with
+            // frac = 1 there (the same value) so step[i + 1] never reads past the table.
+            const auto i = juce::jmin ((int) pos, size - 2);
             const auto frac = (float) (pos - (double) i);
             const auto v = step[(size_t) i] + frac * (step[(size_t) i + 1] - step[(size_t) i]);
             return x >= 0.0 ? v - 1.0f : v;

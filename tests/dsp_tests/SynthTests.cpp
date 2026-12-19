@@ -109,6 +109,19 @@ struct SynthTests final : public juce::UnitTest
             expect (peak <= 1.2f);
             expect (peak > 0.9f);
         }
+
+        // The largest double below 8: (x + 8) * 256 rounds to exactly 4096, the table's last entry, so a lookup
+        // that also reads the entry after it runs off the 4097-entry table (CI run 1, libstdc++ assertions).
+        beginTest ("BLEP residual at the window edges stays inside the table: 0 just inside either edge");
+        {
+            const auto& table = dspcore::BlepTable::get();
+            const auto halfWidth = (double) dspcore::BlepTable::halfWidth;
+            const auto right = table.residual (std::nextafter (halfWidth, 0.0));
+            const auto left = table.residual (std::nextafter (-halfWidth, 0.0));
+            expect (std::isfinite (right) && std::isfinite (left));
+            expectWithinAbsoluteError (right, 0.0f, 1.0e-6f);
+            expectWithinAbsoluteError (left, 0.0f, 1.0e-6f);
+        }
     }
 
     void runawayTest()

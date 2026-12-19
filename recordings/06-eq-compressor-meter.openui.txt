@@ -1,0 +1,34 @@
+]]>openui:content?library=sixteen%400.8.0
+root = Stack([panel, sortBy, table, wave, bass, eq, comp, meterCard], "column")
+eq = Device("effect", 1, [eqBody], "EQ", "Three-band EQ")
+eqBody = Stack([eqBands, eqOut], "row", "m")
+eqBands = Card([CardTitle("Bands"), eqKnobs])
+eqKnobs = Stack([eqLowGain, eqLowFreq, eqMidGain, eqMidFreq, eqHighGain, eqHighFreq], "row", "m", "start")
+eqLowGain = Knob($fx1_p1, "Low gain")
+eqLowFreq = Knob($fx1_p2, "Low freq")
+eqMidGain = Knob($fx1_p3, "Mid gain")
+eqMidFreq = Knob($fx1_p4, "Mid freq")
+eqHighGain = Knob($fx1_p5, "High gain")
+eqHighFreq = Knob($fx1_p6, "High freq")
+eqOut = Card([CardTitle("Out"), eqMix, eqBypass])
+eqMix = Knob($fx1_mix, "Mix")
+$eqSwitch = {}
+eqBypass = SwitchGroup("eqSwitch", [SwitchItem("Bypass", "", "fx1_bypass")], "clear", $eqSwitch)
+comp = Device("effect", 2, [compBody], "Compressor", "Compressor")
+compBody = Stack([compCard, compOut], "row", "m")
+compCard = Card([CardTitle("Dynamics"), compKnobs])
+compKnobs = Stack([compThreshold, compRatio, compAttack, compRelease, compMakeup], "row", "m", "start")
+compThreshold = Knob($fx2_p1, "Threshold")
+compRatio = Knob($fx2_p2, "Ratio")
+compAttack = Knob($fx2_p3, "Attack")
+compRelease = Knob($fx2_p4, "Release")
+compMakeup = Knob($fx2_p5, "Make-up")
+compOut = Card([CardTitle("Out"), compMix, compBypass])
+compMix = Knob($fx2_mix, "Mix")
+$compSwitch = {}
+compBypass = SwitchGroup("compSwitch", [SwitchItem("Bypass", "", "fx2_bypass")], "clear", $compSwitch)
+meterCard = Card([CardTitle("Output"), meter])
+meter = Meter($meter_peak_l, $meter_peak_r, "Peak")
+]]>openui:context
+{"request": "Three-band EQ, a compressor and an output meter", "model": "claude-sonnet-5-5", "firstTextMs": 7366, "totalMs": 11397}
+]]>openui:end

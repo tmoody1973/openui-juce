@@ -11,6 +11,7 @@ The build embeds every `*.openui.txt` file in this folder into Sixteen.
 - `03-1988-mode.openui.txt`: request "Turn on 1988 mode", model claude-sonnet-5-5, recorded 2026-12-18. It is a real, unedited response, captured live. It edits the panel from 02 by statement name, so replay it after 01 and 02.
 - `04-sample-table.openui.txt`: request "Show me every sample with its tempo and key", model claude-sonnet-5-5, recorded 2026-12-18. It is a real, unedited response, captured live. It edits the panel from 03 by statement name, so replay it after 01 to 03.
 - `05-bass-synth.openui.txt`: request "A bass synth, two detuned oscillators, slow attack." (typed with a full stop), model claude-sonnet-5-5, recorded 2026-12-18. It is a real, unedited response, captured live. It edits the panel from 04 by statement name, so replay it after 01 to 04.
+- `06-eq-compressor-meter.openui.txt`: request "Three-band EQ, a compressor and an output meter", model claude-sonnet-5-5, recorded 2026-12-19. It is a real, unedited response, captured live. It edits the panel from 05 by statement name, so replay it after 01 to 05. The EQ and compressor follow the bass synth (each effect takes the device above it).
 
 ## What is in a file
 

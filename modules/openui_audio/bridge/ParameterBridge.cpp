@@ -389,8 +389,10 @@ namespace openui::audio
         }
         else
         {
-            // ponytail: start, end, interval and skew are copied; a range made with custom mapping functions would lose
-            // them (none here: dsp_core and AudioParameterFloat use skew). Wrap convertFrom0to1 if one ever appears.
+            // ponytail: start, end, interval and skew are copied, not a range's custom functions. dsp_core's dB ranges
+            // have them, but their mapping is the plain linear one copied here; only their snap window (a restore of
+            // the default comes back exactly) is not, which a bound control does not need. Wrap convertFrom0to1 if a
+            // non-linear custom mapping ever appears.
             const auto& r = b->param.getNormalisableRange();
             v.kind = render::BoundValue::Kind::number;
             v.range = { r.start, r.end, b->kind == Kind::integer ? 1.0 : (double) r.interval, r.skew, r.symmetricSkew };

@@ -2,7 +2,8 @@
 G10 allocation row (spec 6). The engine runs with every device active: the factory kit on all 16 pads, synths 1-3,
 the master, the input, and the eight effect slots, one of each kind, routed by rack level 2 (spec 2.4: default
 positions and Auto inputs chain synth 3 -> Fx 1 ... Fx 8 -> master), so G10's channel-4 chords flow through all eight
-kinds (entry criterion 3). X2 and R2 carry the same eight kinds (R2 with synth 3 and Fx 5 off)."""
+kinds (entry criterion 3). X2 and R2 carry the same eight kinds (R2 with synth 3 off, so the restored active set
+is not everything)."""
 import random
 from pathlib import Path
 
@@ -277,7 +278,7 @@ def r2(ctx: Context):
     """G10 through engine A; A's state (parameters, active set, pad samples, patterns) into a fresh engine B;
     G10 again through B. B gets nothing from the scenario but the input and the MIDI."""
     audio, midi, n = _g10(48000)
-    active = [d for d in ALL_DEVICES if d not in ("synth3", "fx5")]
+    active = [d for d in ALL_DEVICES if d != "synth3"]
     extra = {"active": active, "params": {**ROUTED_KINDS, **R2_PARAMS}, "patterns": {"7": [100, 0] * 8, "2": [0, 90, 0, 0] * 4},
              "roundTripOutput": str(ctx.workdir / "R2.b.wav")}
     a, _ = ctx.render("R2", _engine_scenario(48000, n, midi, [512], extra), audio)

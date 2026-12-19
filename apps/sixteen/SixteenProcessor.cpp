@@ -513,7 +513,7 @@ sixteen::RackHost SixteenProcessor::toolRackHost()
                 {
                     const auto range = ranged->getNormalisableRange();
                     out.push_back ({ id, ranged->getName (64), ranged->getLabel(), (double) range.start, (double) range.end,
-                                     (double) range.convertFrom0to1 (ranged->getDefaultValue()) });
+                                     (double) ranged->convertFrom0to1 (ranged->getDefaultValue()) });   // snapped: the bridge's default
                 }
             }
 

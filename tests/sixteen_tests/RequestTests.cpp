@@ -1709,11 +1709,33 @@ private:
             const auto answer = callTool (t, "list_parameters", R"({"device": "synth2"})");
             expect (answer.ok, answer.message);
             const juce::var* cutoff = nullptr;
+            const juce::var* level = nullptr;
 
             if (const auto* list = answer.data.getArray())
                 for (const auto& row : *list)
+                {
                     if (row["id"].toString() == "synth2_cutoff")
                         cutoff = &row;
+
+                    if (row["id"].toString() == "synth2_level")
+                        level = &row;
+                }
+
+            // One default everywhere: the tool's 0 dB is the bridge's (the parameter's own, snapped, conversion), exactly.
+            juce::RangedAudioParameter* levelParam = nullptr;
+
+            for (auto* param : p.getParameters())
+                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (param); ranged != nullptr && ranged->getParameterID() == "synth2_level")
+                    levelParam = ranged;
+
+            expect (level != nullptr && levelParam != nullptr, "synth2_level is listed");
+
+            if (level != nullptr && levelParam != nullptr)
+            {
+                expectEquals ((double) (*level)["default"], (double) levelParam->convertFrom0to1 (levelParam->getDefaultValue()),
+                              "list_parameters' default is the bound control's");
+                expectEquals ((double) (*level)["default"], 0.0, "0 dB exactly");
+            }
 
             expect (cutoff != nullptr, "synth2_cutoff is listed");
 

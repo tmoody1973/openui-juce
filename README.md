@@ -52,7 +52,7 @@ shows the latest result.
 | Stable identity | a table page, a cell being typed in and a background tab survive 1,000 re-parses | `render_tests`, "Container stillness" |
 | ctest tests | 80 tests, none failed; 2 of them skipped (they need the EBU loudness reference set, which is not in the repository) | `ctest --preset dev -E "render_tests\|snapshots"`, December 19, 2026 |
 | Plugin validity | pluginval 1.0.4 at strictness 10 passed on Sixteen and Sixteen FX, as VST3 and as AU (25 test groups each); `auval` passed on both AUs | run by hand on macOS, December 19, 2026 |
-| Platforms | macOS: signed, notarised download. Linux and Windows: CI builds and runs the renderer and DSP test programs; no download | `.github/workflows/ci.yml` |
+| Platforms | macOS: signed, notarised download. Linux and Windows: CI builds every test program and runs the portable ones (language, fixtures, DSP, audio binding, transport, spec export); no download. `render_tests` run on macOS only: their layout checks are calibrated on macOS system fonts | `.github/workflows/ci.yml` |
 
 `render_tests` and the snapshots open real windows, so the 80 above leave them out; CI runs `render_tests` on macOS.
 

@@ -1,0 +1,5 @@
+]]>openui:content?library=sixteen%400.8.0
+delay = Device("effect", 3, [dlyBody], "Delay", null, {bypass: true})
+]]>openui:context
+{"request": "Bypass the delay", "model": "claude-sonnet-5-5", "firstTextMs": 3492, "totalMs": 3760}
+]]>openui:end

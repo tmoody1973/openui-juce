@@ -1,0 +1,15 @@
+]]>openui:content?library=sixteen%400.8.0
+root = Stack([panel, sortBy, table, wave, bass, eq, comp, meterCard, broadcast, bass2, delay, reverb], "column")
+reverb = Device("effect", 4, [rvBody], "Reverb", null, {input: "Pads"})
+rvBody = Stack([rvCard, rvOut], "row", "m")
+rvCard = Card([CardTitle("Room"), rvKnobs])
+rvKnobs = Stack([rvRoom, rvDamping, rvWidth, rvFreeze], "row", "m", "start")
+rvRoom = Knob($fx4_p1, "Room size")
+rvDamping = Knob($fx4_p2, "Damping")
+rvWidth = Knob($fx4_p3, "Width")
+rvFreeze = Knob($fx4_p4, "Freeze")
+rvOut = Card([CardTitle("Out"), rvMix])
+rvMix = Knob($fx4_mix, "Mix")
+]]>openui:context
+{"request": "Add reverb to the drums", "model": "claude-sonnet-5-5", "firstTextMs": 5859, "totalMs": 7712}
+]]>openui:end

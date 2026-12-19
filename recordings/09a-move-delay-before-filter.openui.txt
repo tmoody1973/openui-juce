@@ -1,0 +1,8 @@
+]]>openui:content?library=sixteen%400.8.0
+delay = Device("effect", 3, [dlyBody], "Delay", null, {input: "Synth 2 pre-filter"})
+```
+
+I took "the synth" to mean Bass 2 (synth 2), the one the delay already sits under. The delay now hears synth 2 before its filter. If you meant Bass (synth 1), tell me and I'll point it at "Synth 1 pre-filter" instead.
+]]>openui:context
+{"request": "Move the delay before the synth's filter", "model": "claude-sonnet-5-5", "firstTextMs": 4458, "totalMs": 5437}
+]]>openui:end

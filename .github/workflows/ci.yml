@@ -1,0 +1,146 @@
+# Builds and tests the renderer, the audio binding and the engine on macOS, Linux and Windows.
+# macOS builds every target (Sixteen's Standalone, VST3 and AU, and the gallery) and runs every test group;
+# Linux and Windows build and run the renderer and DSP test programs. No secrets: no test needs a key or the network
+# (the live-mode tests talk to a loopback server on 127.0.0.1).
+
+name: CI
+
+on:
+  push:
+    branches: [main, install-quality]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail on every runner (Git Bash on Windows), so a piped test run still fails the step
+
+env:
+  # The test programs Linux and Windows build, and the ctest names they register (fixture_runner registers two).
+  PORTABLE_TARGETS: lang_tests fixture_runner render_tests openui_audio_tests dsp_tests transport_tests spec_export_tests
+  PORTABLE_TESTS: ^(lang_tests|fixtures|prefix_stream|render_tests|openui_audio_tests|dsp_tests|transport_tests|spec_export_tests)$
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon), everything
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # JUCE is fetched into .cache/deps (CMakeLists.txt); the build patches a copy, so the key also covers patches/.
+      - name: JUCE version
+        id: juce
+        run: echo "tag=$(sed -n 's/^[[:space:]]*GIT_TAG[[:space:]]*//p' CMakeLists.txt | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: .cache/deps
+          key: juce-${{ runner.os }}-${{ steps.juce.outputs.tag }}-${{ hashFiles('patches/**') }}
+
+      - name: Install Ninja
+        run: command -v ninja || brew install ninja
+
+      # The DSP measurements (tests/dsp) run under Python with NumPy; without this venv they report Skipped.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
+
+      - name: Measurement venv
+        run: |
+          python -m venv build/dev/dsp-venv
+          build/dev/dsp-venv/bin/pip install -r tests/dsp/requirements.txt
+
+      - name: Configure
+        run: cmake --preset dev
+
+      - name: Build
+        run: cmake --build --preset dev
+
+      # Every group the dev preset runs (snapshots are excluded there). dsp_measure_A5 and RUN_BLOCKED need the EBU
+      # loudness set, which is never provided, so they report Skipped.
+      - name: Test
+        run: ctest --preset dev --timeout 900 2>&1 | tee ctest.log
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### macOS"
+            echo '```'
+            build/dev/tests/fixture_runner_artefacts/Debug/fixture_runner --require 59 | grep -E ' of [0-9]+' || echo "fixture_runner did not finish"
+            sed -n '/tests passed/,$p' ctest.log | grep . || echo "ctest did not finish"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  portable:
+    name: ${{ matrix.name }}, renderer and DSP tests
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            configure: cmake --preset dev
+            exe: ''
+            run-tests: xvfb-run -a   # GUI tests need a display
+          - name: Windows
+            os: windows-latest
+            # The Visual Studio generator (MSVC): the dev preset's Ninja would need the MSVC environment set up first.
+            configure: cmake -S . -B build/dev
+            exe: .exe
+            run-tests: ''
+    steps:
+      # Fixtures, goldens and patches are compared byte for byte: keep LF line endings on Windows.
+      - name: Keep LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: JUCE version
+        id: juce
+        run: echo "tag=$(sed -n 's/^[[:space:]]*GIT_TAG[[:space:]]*//p' CMakeLists.txt | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: .cache/deps
+          key: juce-${{ runner.os }}-${{ steps.juce.outputs.tag }}-${{ hashFiles('patches/**') }}
+
+      # JUCE's docs/Linux Dependencies.md, less webkit (JUCE_WEB_BROWSER=0), curl (JUCE_USE_CURL=0) and LADSPA (off).
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config xvfb \
+            libasound2-dev libjack-jackd2-dev \
+            libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev \
+            libegl-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Configure
+        run: ${{ matrix.configure }}
+
+      - name: Build
+        run: cmake --build build/dev --config Debug --parallel --target $PORTABLE_TARGETS
+
+      - name: Test
+        run: ${{ matrix.run-tests }} ctest --test-dir build/dev -C Debug --output-on-failure --timeout 900 -R "$PORTABLE_TESTS" 2>&1 | tee ctest.log
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### ${{ matrix.name }}"
+            echo '```'
+            build/dev/tests/fixture_runner_artefacts/Debug/fixture_runner${{ matrix.exe }} --require 59 | grep -E ' of [0-9]+' || echo "fixture_runner did not finish"
+            sed -n '/tests passed/,$p' ctest.log | grep . || echo "ctest did not finish"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

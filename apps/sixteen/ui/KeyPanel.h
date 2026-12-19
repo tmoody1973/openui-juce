@@ -13,7 +13,7 @@ namespace sixteen::ui
     class KeyPanel final : public juce::Component
     {
     public:
-        static constexpr int width = 380, height = 150;
+        static constexpr int width = 380, height = 150;   // height is the least: show() grows it so every line is whole
 
         struct State
         {
@@ -36,12 +36,17 @@ namespace sixteen::ui
         juce::String introText() const  { return intro.getText(); }
         juce::String stateText() const  { return state.getText(); }
         juce::String whereText() const  { return where.getText(); }
+        const juce::Label& introLabel() const  { return intro; }
+        const juce::Label& stateLabel() const  { return state; }
+        const juce::Label& whereLabel() const  { return where; }
 
         void paint (juce::Graphics&) override;
         void resized() override;
         void lookAndFeelChanged() override;
 
     private:
+        int contentHeight() const;
+
         juce::Label intro, state, where;
         RequestField keyField;
         Key save { "Save", font (12.0f, 600), juce::Justification::centred, 12, Key::Style::primary },

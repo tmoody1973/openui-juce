@@ -266,11 +266,16 @@ void SixteenEditor::prefill (const juce::String& text)
         field.grabKeyboardFocus();
 }
 
-// Live needs a key; without one the mode stays Replay and the strip says why, in the controller's words.
+// Live needs a key; without one the mode stays Replay and the strip says why, in the controller's words. The key is read
+// again first: another window (the Standalone, another plugin) may have saved or removed it since (review I4).
 void SixteenEditor::chooseLive()
 {
+    controller.setTransportConfig (liveConfigNow());
+
     if (! controller.liveAvailable())
     {
+        controller.setMode (Mode::replay);
+        strip.setLive (false);
         strip.setStatus (strip.isStreaming(), controller.liveUnavailableReason());
         return;
     }
@@ -282,6 +287,7 @@ void SixteenEditor::chooseLive()
 // The key call-out sits inside the window (a child of the editor, not a desktop window), which a plugin host needs.
 void SixteenEditor::showKeyPanel()
 {
+    keyChanged (false);   // pick up a key another window saved or removed (review I4); never turns Live on by itself
     auto content = makeKeyPanel();
     juce::CallOutBox::launchAsynchronously (std::move (content), getLocalArea (&strip, strip.apiKeyButton().getBounds()), this);
 }

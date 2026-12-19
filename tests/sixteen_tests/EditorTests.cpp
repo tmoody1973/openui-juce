@@ -142,6 +142,18 @@ namespace
         return false;
     }
 
+    /** A Label draws with drawFittedText over as many lines as its height holds (LookAndFeel_V2::drawLabel). True when its
+        text, laid out at the label's width in the label's font, needs no more lines and no more height than that. */
+    bool labelShowsWhole (const juce::Label& l)
+    {
+        juce::AttributedString s;
+        s.append (l.getText(), l.getFont());
+        juce::TextLayout layout;
+        layout.createLayout (s, (float) l.getWidth());
+        const auto linesShown = juce::jmax (1, (int) ((float) l.getHeight() / l.getFont().getHeight()));
+        return l.getWidth() > 0 && layout.getNumLines() <= linesShown && layout.getHeight() <= (float) l.getHeight();
+    }
+
     struct TempKeyFolder
     {
         TempKeyFolder() : folder (juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("sixteen-editor-keys", {}, false)) {}
@@ -181,6 +193,8 @@ public:
         liveWithoutAKey();
         keyFieldSavesAndRemoves();
         environmentKeyWins();
+        keyPanelTextIsWhole();
+        secondWindowSeesTheKey();
         liveFailureKeepsTheEmptyState();
         padsFollowTheMockup();
         buildKeyFitsItsText();
@@ -799,6 +813,61 @@ private:
         expect (editor.requestController().liveAvailable() && editor.requestController().mode() == RequestController::Mode::live,
                 "Remove leaves the environment's key in use");
         expect (! anyTextHolds (editor, "test-env-key-2222wxyz") && ! anyTextHolds (*panel, "test-env-key-2222wxyz"), "no text holds the environment's key");
+    }
+
+    void keyPanelTextIsWhole()
+    {
+        beginTest ("the Key call-out shows every line whole, wrapping and growing to fit (I1)");
+        TempKeyFolder temp;
+        SixteenProcessor processor;
+        Posts posts;
+
+        for (const auto& env : { juce::String(), juce::String ("test-env-key-3333wxyz") })
+        {
+            SixteenEditor editor (processor, keySeams (posts, temp.folder, env));
+            auto panel = editor.makeKeyPanel();
+            const auto which = env.isEmpty() ? juce::String ("no environment key") : juce::String ("environment key");
+
+            for (const auto* l : { &panel->introLabel(), &panel->stateLabel(), &panel->whereLabel() })
+            {
+                expect (labelShowsWhole (*l), which + ": whole in " + l->getBounds().toString() + ": " + l->getText());
+                expect (panel->getLocalBounds().contains (l->getBounds()), which + ": inside the call-out: " + l->getBounds().toString());
+            }
+
+            expect (panel->getWidth() == sixteen::ui::KeyPanel::width, which + ": width unchanged");
+        }
+    }
+
+    void secondWindowSeesTheKey()
+    {
+        beginTest ("a key saved in one window is Live in another at once; removed in one, gone from the other (I4)");
+        const juce::String fakeKey { "test-key-0000abcd" };
+        TempKeyFolder temp;
+        SixteenProcessor processorA, processorB;   // the Standalone and a plugin, sharing one key file
+        Posts postsA, postsB;
+        SixteenEditor a (processorA, keySeams (postsA, temp.folder));
+        SixteenEditor b (processorB, keySeams (postsB, temp.folder));
+        expect (! b.requestController().liveAvailable(), "no key at open");
+
+        auto panel = a.makeKeyPanel();
+        panel->field().setText (fakeKey, juce::dontSendNotification);
+        panel->saveKey().triggerClick();
+        formtest::fmPump();
+
+        b.statusStrip().liveKey().triggerClick();
+        formtest::fmPump();
+        expect (b.requestController().liveAvailable() && b.requestController().mode() == RequestController::Mode::live
+                    && b.statusStrip().liveKey().getToggleState(), "the other window chose Live with the saved key");
+        expect (b.statusStrip().statusText() != noKey, "no no-key message: " + b.statusStrip().statusText());
+
+        panel->removeKey().triggerClick();
+        formtest::fmPump();
+
+        b.statusStrip().liveKey().triggerClick();
+        formtest::fmPump();
+        expect (! b.requestController().liveAvailable(), "the removed key is gone from the other window");
+        expect (b.requestController().mode() == RequestController::Mode::replay && b.statusStrip().replayKey().getToggleState(), "back to Replay");
+        expectEquals (b.statusStrip().statusText(), noKey);
     }
 
     void liveFailureKeepsTheEmptyState()

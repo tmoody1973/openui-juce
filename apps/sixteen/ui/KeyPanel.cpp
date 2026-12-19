@@ -15,6 +15,18 @@ namespace sixteen::ui
             l.setBorderSize ({});
             l.setMinimumHorizontalScale (1.0f);
         }
+
+        // The label's text laid out at `w` px in its font, wrapping at word breaks; at least one line. Tall enough that
+        // drawLabel's line count (height / font height) holds every line, so nothing ends in an ellipsis (review I1).
+        int heightFor (const juce::Label& l, int w)
+        {
+            juce::AttributedString s;
+            s.append (l.getText(), l.getFont());
+            juce::TextLayout layout;
+            layout.createLayout (s, (float) w);
+            const auto lines = (float) juce::jmax (1, layout.getNumLines());
+            return juce::jmax (lineHeight, (int) std::ceil (juce::jmax (layout.getHeight(), lines * l.getFont().getHeight())));
+        }
     }
 
     KeyPanel::KeyPanel()
@@ -58,6 +70,15 @@ namespace sixteen::ui
                        juce::dontSendNotification);
         state.setText (s.saved, juce::dontSendNotification);
         where.setText ("Kept in " + s.where + ", readable only by your account.", juce::dontSendNotification);
+
+        setSize (width, juce::jmax (height, contentHeight()));   // an open juce::CallOutBox follows (childBoundsChanged)
+        resized();   // the lines may need new heights at the same size
+    }
+
+    int KeyPanel::contentHeight() const
+    {
+        const auto w = width - 2 * pad;
+        return pad + heightFor (intro, w) + rowGap + fieldHeight + rowGap + heightFor (state, w) + rowGap / 2 + heightFor (where, w) + pad;
     }
 
     void KeyPanel::lookAndFeelChanged()
@@ -77,7 +98,8 @@ namespace sixteen::ui
     void KeyPanel::resized()
     {
         auto area = getLocalBounds().reduced (pad);
-        intro.setBounds (area.removeFromTop (lineHeight));
+        const auto w = area.getWidth();
+        intro.setBounds (area.removeFromTop (heightFor (intro, w)));
         area.removeFromTop (rowGap);
 
         auto row = area.removeFromTop (fieldHeight);
@@ -88,8 +110,8 @@ namespace sixteen::ui
         keyField.setBounds (row);
 
         area.removeFromTop (rowGap);
-        state.setBounds (area.removeFromTop (lineHeight));
+        state.setBounds (area.removeFromTop (heightFor (state, w)));
         area.removeFromTop (rowGap / 2);
-        where.setBounds (area.removeFromTop (lineHeight));
+        where.setBounds (area.removeFromTop (heightFor (where, w)));
     }
 }

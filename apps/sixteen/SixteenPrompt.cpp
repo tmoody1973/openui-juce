@@ -135,7 +135,7 @@ namespace
 
     // Request 6: one effect Device per effect, the lowest free effect slots. Each Device is a row of two Cards: the type's own Knobs, bound to
     // fx{n}_p1 ... and labelled by the type's meanings (dsp-spec 3.3.1, 3.3.2), then an Out Card with the Mix Knob and a Bypass switch. The
-    // master meter is not a device: an Output Card beside the Devices holds a Meter of the peak read-only variables and a Spectrum.
+    // master meter is not a device: an Output Card (masterOut: the synth example already has an `output`) beside the Devices holds a Meter of the peak read-only variables and a Spectrum.
     const char* const effectsStatements =
         "eq = Device(\"effect\", 1, [eqBody], \"EQ\")\n"
         "eqBody = Stack([eqBands, eqOut], \"row\", \"m\")\n"
@@ -164,7 +164,7 @@ namespace
         "compMix = Knob($fx2_mix, \"Mix\")\n"
         "$compSwitch = {}\n"
         "compBypass = SwitchGroup(\"compSwitch\", [SwitchItem(\"Bypass\", \"\", \"fx2_bypass\")], \"clear\", $compSwitch)\n"
-        "output = Card([CardTitle(\"Output\"), meter, spectrum])\n"
+        "masterOut = Card([CardTitle(\"Output\"), meter, spectrum])\n"
         "meter = Meter($meter_peak_l, $meter_peak_r, \"Peak\")\n"
         "spectrum = Spectrum($spectrum)\n";
 
@@ -223,11 +223,13 @@ namespace
                "Chorus: p1 rate, p2 depth, p3 centre delay, p4 feedback. Phaser: p1 rate, p2 depth, p3 centre frequency, p4 feedback. "
                "Drive: p1 drive, p2 tone, p3 output trim. Limiter: p1 threshold, p2 release. "
                "Every effect also has fx{n}_mix (a Mix Knob) and fx{n}_bypass (a Bypass switch: a SwitchGroup holding a SwitchItem named fx{n}_bypass, with its own `$name = {}`). "
-               "The effect Device sets its type, and with it that type's starting values; to change an effect's type from a button, run the set_effect Mutation from the Button's @Run. "
+               "The effect Device sets its type, and with it that type's starting values. Leave settings off an effect unless the person asks for a particular value; for an effect, settings p1 to p6 are from 0 to 1, not in the type's units (mix is in %). "
+               "To change an effect's type from a button, run the set_effect Mutation from the Button's @Run; its header and Knob labels keep the type they were written for, "
+               "so put such a button only where those labels still fit, and otherwise write a new Device with the new type. "
                "An effect's panel is a row inside its Device: a Card of the type's Knobs, then an Out Card with Mix and Bypass. "
                "An output meter is not a device: an Output Card holding Meter($meter_peak_l, $meter_peak_r, \"Peak\") shows the master output's level (Meter($meter_rms_l, $meter_rms_r, \"Average\") its average), "
                "and a Spectrum($spectrum) under it shows its frequencies when the person asks for a spectrum or an analyser, or wants to see the EQ work. "
-               "These are read-only values the host keeps: never declare or write them. Add the Devices and the Output Card to root's Stack after what is already there. "
+               "These are read-only values the host keeps: never declare or write them. Add the Devices and masterOut to root's Stack after what is already there. "
                "Three-band EQ, a compressor and an output meter:\n"
              + sixteenEffectsProgram()
              + "\nSay \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";

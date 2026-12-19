@@ -80,7 +80,7 @@ struct SpectrumTests : juce::UnitTest
             expectEquals ((int) s->bands().size(), 64);
 
             if (s->bands().size() == 64)
-                expect (s->bands()[0] == 0.0 && s->bands()[63] == -200.0, "the bands as given");
+                expect (juce::exactlyEqual (s->bands()[0], 0.0) && juce::exactlyEqual (s->bands()[63], -200.0), "the bands as given");
 
             s->setSize (272, s->getPreferredHeight (272));
             const auto colour = theme::themeOf (*s).meter;
@@ -108,11 +108,18 @@ struct SpectrumTests : juce::UnitTest
             SpectrumRig r;
             r.load ("root = Spectrum(3)\n");
 
+            // Either the renderer drops the call with a diagnostic, or the Spectrum is kept with no bands and draws nothing.
             if (auto* s = r.spectrum())
             {
+                logMessage ("a number for value: kept");
                 expect (s->bands().empty(), "no bands");
                 s->setSize (200, 72);
                 expectEquals (litIn (s->createComponentSnapshot (s->getLocalBounds(), false, 1.0f), 0, 200, theme::themeOf (*s).meter).count, 0);
+            }
+            else
+            {
+                logMessage ("a number for value: dropped");
+                expect (! r.panel.diagnostics().empty(), "a dropped Spectrum says why");
             }
         }
     }

@@ -36,6 +36,6 @@ juce::String sixteenSamplesProgram();
 
 /** The request-6 example the preamble teaches, as statements: an `eq` Device (effect 1, EQ) and a `comp` Device (effect 2, Compressor),
     each a Card of Knobs bound to that slot's p-values (labelled by the type's meanings, dsp-spec 3.3.1 and 3.3.2) beside a Card with
-    its Mix Knob and a Bypass switch, then an `output` Card holding a `Meter` of the master peak and a `Spectrum`. A program adds
-    `eq`, `comp` and `output` to `root`'s Stack. The preamble is built from the same text. */
+    its Mix Knob and a Bypass switch, then a `masterOut` Card holding a `Meter` of the master peak and a `Spectrum`. A program adds
+    `eq`, `comp` and `masterOut` to `root`'s Stack. The preamble is built from the same text. */
 juce::String sixteenEffectsProgram();

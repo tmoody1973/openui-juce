@@ -140,9 +140,64 @@ public:
         buildKeyFitsItsText();
         secondsCountersFollowLoads();
         synthKeyboardAndScope();
+        effectsSurviveReopen();
     }
 
 private:
+    /** Request 6 across a window close and reopen: the effect Devices mount again and must not reset what the person set, and a
+        restored Meter has its analysis values from the first frame. */
+    void effectsSurviveReopen()
+    {
+        beginTest ("an effect Device mounted again after the window reopens keeps the person's settings");
+        {
+            SixteenProcessor processor;
+            Posts posts;
+            const auto program = "root = Stack([eq, comp, masterOut])\n" + sixteenEffectsProgram();
+            const auto show = [&] (SixteenEditor& editor)
+            {
+                editor.panel().push (program);
+                editor.panel().end();
+                editor.panel().flushForTesting();
+                formtest::fmPump();
+            };
+            auto* threshold = processor.parameters().getParameter ("fx2_p1");
+            auto* mix = processor.parameters().getParameter ("fx1_mix");
+
+            {
+                SixteenEditor editor (processor, testSeams (posts));
+                show (editor);
+                expectEquals ((int) *processor.parameters().getRawParameterValue ("fx2_type"), 1, "a compressor");
+                threshold->setValueNotifyingHost (0.3f);
+                mix->setValueNotifyingHost (mix->convertTo0to1 (55.0f));
+            }
+
+            SixteenEditor reopened (processor, testSeams (posts));
+            show (reopened);
+            expect (reopened.panel().diagnostics().empty(), "no diagnostics: " + juce::String ((int) reopened.panel().diagnostics().size()));
+            expectWithinAbsoluteError ((double) *processor.parameters().getRawParameterValue ("fx2_p1"), 0.3, 1.0e-6, "the threshold the person set");
+            expectWithinAbsoluteError ((double) *processor.parameters().getRawParameterValue ("fx1_mix"), 55.0, 1.0e-3, "the EQ mix the person set");
+        }
+
+        beginTest ("a restored panel with a Meter and a Spectrum has no diagnostic on mount");
+        {
+            SixteenProcessor processor;
+            processor.setPanelSource (transport::writeStoredMessage ("root = Stack([masterOut])\nmasterOut = Card([CardTitle(\"Output\"), meter, spectrum])\n"
+                                                                     "meter = Meter($meter_peak_l, $meter_peak_r, \"Peak\")\nspectrum = Spectrum($spectrum)\n",
+                                                                     {}, "sixteen@0.8.0"));
+            Posts posts;
+            SixteenEditor editor (processor, testSeams (posts));
+            editor.panel().flushForTesting();   // no message loop: the editor's timer has not published yet
+            juce::StringArray problems;
+
+            for (const auto& d : editor.panel().diagnostics())
+                problems.add (d.message);
+
+            expect (problems.isEmpty(), "no diagnostics on the first frame: " + problems.joinIntoString ("; "));
+            expect (dynamic_cast<audio::Meter*> (editor.panel().reconciler().find ("meter")) != nullptr, "the Meter is mounted");
+            expect (dynamic_cast<audio::Spectrum*> (editor.panel().reconciler().find ("spectrum")) != nullptr, "the Spectrum is mounted");
+        }
+    }
+
     void layout()
     {
         beginTest ("layout matches the mockup");

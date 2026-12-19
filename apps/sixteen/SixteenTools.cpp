@@ -457,16 +457,20 @@ namespace sixteen
         if (! slot.has_value())
             return toolError ("set_effect needs slot, a whole number from 1 to 8.");
 
-        const auto type = args["type"];
         const auto types = "use EQ, Compressor, Delay, Reverb, Chorus, Phaser, Drive or Limiter.";
+        const auto given = args["type"].isString() ? args["type"].toString().trim() : juce::String();
 
-        if (! type.isString())
+        if (given.isEmpty())
             return toolError (juce::String ("set_effect needs type; ") + types);
 
-        // The same call a Device's type makes: Engine::setEffectType writes the type's defaults, crossfaded; an inactive slot is switched on.
-        if (! rackHost.activate ("effect", *slot, 0, type.toString()))
-            return toolError (type.toString() + " is not an effect Sixteen has; " + types);
+        static const juce::StringArray effectTypes { "EQ", "Compressor", "Delay", "Reverb", "Chorus", "Phaser", "Drive", "Limiter" };
+        const auto index = effectTypes.indexOf (given, true);
 
-        return answered (object ({ { "slot", *slot }, { "type", type } }));
+        // The same call a Device's type makes: Engine::setEffectType writes a new type's defaults, crossfaded (the type it already has
+        // changes nothing); an inactive slot is switched on.
+        if (index < 0 || ! rackHost.activate ("effect", *slot, 0, effectTypes[index]))
+            return toolError (given + " is not an effect Sixteen has; " + types);
+
+        return answered (object ({ { "slot", *slot }, { "type", effectTypes[index] } }));
     }
 }

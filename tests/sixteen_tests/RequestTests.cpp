@@ -11,6 +11,8 @@
 #include <SixteenKitData.h>
 
 #include "FormTestHarness.h"
+#include <map>
+#include <tuple>
 #include "LoopbackServer.h"
 
 // Task 6: Sixteen's tools, the request controller (replay and live over a 127.0.0.1 loopback server) and the saved panel
@@ -1474,6 +1476,16 @@ private:
             near (r.hostValue ("synth2_attack"), 10000.0f, "attack tops out");
             near (r.hostValue ("synth2_osc2_detune"), -50.0f, "detune bottoms out");
         }
+
+        beginTest ("starting settings: an effect's settings land after its type's defaults");
+        {
+            Rig r;
+            load (r, "root = Stack([comp])\ncomp = Device(\"effect\", 2, [], \"Compressor\", null, {p1: 0.3})\n");
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            expectEquals ((int) r.hostValue ("fx2_type"), 1, "a compressor");
+            near (r.hostValue ("fx2_p1"), 0.3f, "p1 is the starting setting, not the compressor's default");
+            near (r.hostValue ("fx2_p2"), dspcore::fxDefaultsFor (1)->p[1], "p2 is the compressor's default");
+        }
     }
 
     void groove()
@@ -1734,6 +1746,28 @@ private:
             expect (! p.getEngine().isActive (dspcore::fxId (0)), "fx1 still off");
         }
 
+        beginTest ("set_effect to the type a slot already has keeps the person's settings; a new type brings its defaults");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            const auto raw = [&p] (const juce::String& id) { return (double) *p.parameters().getRawParameterValue (id); };
+            expect (callTool (t, "set_effect", R"({"slot": 2, "type": "Compressor"})").ok);
+            p.parameters().getParameter ("fx2_p1")->setValueNotifyingHost (0.3f);
+            p.parameters().getParameter ("fx2_mix")->setValueNotifyingHost (p.parameters().getParameter ("fx2_mix")->convertTo0to1 (40.0f));
+
+            const auto again = callTool (t, "set_effect", R"({"slot": 2, "type": "compressor"})");
+            expect (again.ok, again.message);
+            expectEquals (again.data["type"].toString(), juce::String ("Compressor"), "answers the canonical name");
+            expectWithinAbsoluteError (raw ("fx2_p1"), 0.3, 1.0e-6, "a second press keeps the person's threshold");
+            expectWithinAbsoluteError (raw ("fx2_mix"), 40.0, 1.0e-3, "and mix");
+
+            const auto delay = callTool (t, "set_effect", R"({"slot": 2, "type": "Delay"})");
+            expect (delay.ok, delay.message);
+            const auto d = dspcore::fxDefaultsFor (2);
+            expectWithinAbsoluteError (raw ("fx2_p1"), (double) d->p[0], 1.0e-6, "a real change writes the delay's p1");
+            expectWithinAbsoluteError (raw ("fx2_mix"), (double) d->mix, 1.0e-3, "and its mix");
+        }
+
         beginTest ("set_effect refuses bad input with a plain tool-error");
         {
             SixteenProcessor p;
@@ -1756,6 +1790,8 @@ private:
             check (R"({"type": "EQ"})", "1 to 8");
             check (R"({"slot": 2})", "EQ, Compressor");
             check (R"({"slot": 2, "type": 3})", "EQ, Compressor");
+            check (R"({"slot": 2, "type": ""})", "needs type");
+            check (R"({"slot": 2, "type": "   "})", "needs type");
             check (R"({"slot": 2, "type": "Nonsense"})", "EQ, Compressor");
             check (R"({"slot": 2, "type": "EQ", "mix": 50})", "no argument named mix");
 
@@ -1847,6 +1883,54 @@ private:
             expect (! r.processor.getEngine().isActive (dspcore::synthId (1)), "removing the statement switched it off");
         }
 
+        beginTest ("no two example programs in the prompt define the same statement name");
+        {
+            // Edit mode merges by statement name: a name two examples share lets a copied later example replace an earlier one's
+            // statement. root is the one name every request writes on purpose.
+            const auto namesOf = [] (const juce::String& program)
+            {
+                juce::StringArray names;
+
+                for (const auto& line : juce::StringArray::fromLines (program))
+                {
+                    const auto name = line.upToFirstOccurrenceOf ("=", false, false).trim();
+
+                    if (line.contains ("=") && name.isNotEmpty() && name.removeCharacters ("$_").containsOnly ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+                        && name != "root")
+                        names.add (name);
+                }
+
+                return names;
+            };
+
+            expect (sixteenSystemPrompt (Rig().registry, kitManifest()).contains ("grid = PadGrid([p1, p2,"), "the pads example writes grid and p1 to p16");
+            juce::StringArray pads { "grid" };
+
+            for (int pad = 1; pad <= 16; ++pad)
+                pads.add ("p" + juce::String (pad));
+
+            const std::vector<std::pair<juce::String, juce::StringArray>> examples {
+                { "pads", pads }, { "groove", namesOf (sixteenGrooveProgram()) }, { "1988", namesOf (sixteenLofiProgram()) },
+                { "samples", namesOf (sixteenSamplesProgram()) }, { "synth", namesOf (sixteenSynthProgram()) }, { "effects", namesOf (sixteenEffectsProgram()) } };
+            std::map<juce::String, juce::String> owner;
+            juce::StringArray clashes;
+
+            for (const auto& [example, names] : examples)
+            {
+                expect (! names.isEmpty(), example + " defines statements");
+
+                for (const auto& name : names)
+                {
+                    if (const auto found = owner.find (name); found != owner.end() && found->second != example)
+                        clashes.add (name + " (" + found->second + " and " + example + ")");
+
+                    owner.emplace (name, example);
+                }
+            }
+
+            expect (clashes.isEmpty(), "shared names: " + clashes.joinIntoString (", "));
+        }
+
         beginTest ("request 6: EQ and Compressor Devices and an output Meter parse, mount and bind");
         {
             Rig r;
@@ -1855,7 +1939,7 @@ private:
             silence.peakDb = silence.rmsDb = { -200.0, -200.0 };
             silence.spectrum.fill (-200.0f);
             sixteen::publishAnalysis (r.bridge, silence);
-            r.panel.push ("root = Stack([eq, comp, output])\n" + sixteenEffectsProgram());
+            r.panel.push ("root = Stack([eq, comp, masterOut])\n" + sixteenEffectsProgram());
             r.panel.end();
             r.panel.flushForTesting();
             formtest::fmPump();
@@ -1903,6 +1987,20 @@ private:
 
                 if (dial != nullptr)
                     expectWithinAbsoluteError (dial->getValue(), (double) held, 1.0e-3, statement + " dial shows " + id);
+            }
+
+            // And the other way: a person turning one knob per device moves the host parameter.
+            for (const auto& [statement, id, value] : std::vector<std::tuple<juce::String, juce::String, double>> { { "eqMidGain", "fx1_p3", 0.7 }, { "compMix", "fx2_mix", 65.0 } })
+            {
+                auto* dial = dialOf (statement);
+                expect (dial != nullptr, statement + " has a dial");
+
+                if (dial != nullptr)
+                {
+                    dial->setValue (value, juce::sendNotificationSync);
+                    formtest::fmWaitFor ([&, param = id, want = value] { return std::abs ((double) r.hostValue (param) - want) < 1.0e-3; }, 3000);
+                    expectWithinAbsoluteError ((double) r.hostValue (id), value, 1.0e-3, statement + " dial moves " + id);
+                }
             }
 
             for (const auto& [statement, id] : std::vector<std::pair<juce::String, juce::String>> { { "eqBypass", "fx1_bypass" }, { "compBypass", "fx2_bypass" } })

@@ -106,14 +106,29 @@ namespace openui::audio
             }
         }
 
+        const auto applyType = [this]
+        {
+            if (kind == "effect" && typeName.isNotEmpty() && typeName != appliedType && services.setEffectType != nullptr)
+            {
+                appliedType = typeName;
+
+                if (! services.setEffectType (slot, typeName))
+                    problem = "Effect type " + typeName + " is not one Sixteen has; the effect keeps its type.";
+            }
+        };
+
         if (! held.has_value())
         {
             held = mine;
             owning = true;
+            appliedType = {};
+
+            // Decision 023: an effect's type first, since a new type writes its defaults; the starting values go over them.
+            applyType();
 
             if (services.removed == nullptr || ! services.removed (kind, slot))
             {
-                // Decision 023: the starting values go in before the slot is switched on, and only the host knows whether this is its first placement.
+                // The starting values go in before the slot is switched on, and only the host knows whether this is its first placement.
                 if (services.applyStartingSettings != nullptr && settings.getDynamicObject() != nullptr)
                     if (const auto refused = services.applyStartingSettings (kind, slot, settings); ! refused.isEmpty())
                         problem = "Device " + kind + " " + juce::String (slot) + " settings not used (unknown name or wrong kind of value): " + refused.joinIntoString (", ");
@@ -122,17 +137,10 @@ namespace openui::audio
                     services.setActive (kind, slot, true);
             }
 
-            appliedType = {};
             startTimerHz (positionRefreshHz);
         }
 
-        if (kind == "effect" && typeName.isNotEmpty() && typeName != appliedType && services.setEffectType != nullptr)
-        {
-            appliedType = typeName;
-
-            if (! services.setEffectType (slot, typeName))
-                problem = "Effect type " + typeName + " is not one Sixteen has; the effect keeps its type.";
-        }
+        applyType();
 
         timerCallback();
     }

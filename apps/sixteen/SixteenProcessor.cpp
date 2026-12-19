@@ -445,7 +445,14 @@ bool SixteenProcessor::setDeviceEffectType (int slot, const juce::String& type)
 
     for (const auto& row : dspcore::fxKindTable)
         if (type.equalsIgnoreCase (row.name))
+        {
+            // The slot already has this type: nothing to do. A second set_effect press and every Device remount (a window or project
+            // reopened) come here, and must keep the person's values. A fresh instance holds EQ, whose defaults are the parameter defaults.
+            if (juce::roundToInt (apvts.getRawParameterValue ("fx" + juce::String (slot) + "_type")->load()) == row.value)
+                return true;
+
             return engine.setEffectType (slot - 1, row.value);
+        }
 
     return false;
 }

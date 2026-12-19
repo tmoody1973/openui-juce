@@ -106,6 +106,7 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
 
     // The counters exist before a saved panel is drawn, so a Progress on $pads_seconds_left never starts with no value.
     sixteen::publishSampleSeconds (bridge, owner.sampleSecondsUsed());
+    sixteen::publishAnalysis (bridge, owner.latestReadout());   // and the meters and spectrum, so a restored Meter never starts with no value
 
     // A saved panel comes back with the project, with no model call (CLAUDE.md 4.2, saved state).
     seenHostRestores = owner.hostRestoreCount();

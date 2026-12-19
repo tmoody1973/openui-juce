@@ -8,7 +8,7 @@ Owner: Tarik Moody. Written December 10, 2026.
 This file is `CLAUDE.md` at the root of the `openui-juce` repository. Companion files:
 `docs/PRD.md` (the full product requirements; this file is the working summary and wins
 if the two disagree), `docs/mockups/` (four screens as PNG and HTML), `docs/dsp-spec.md`
-(template to complete before any DSP code), `KICKOFF.md` (the first prompt), `.mcp.json`
+(template to complete before any DSP code), `docs/KICKOFF.md` (the first prompt), `.mcp.json`
 (Context7).
 
 ---

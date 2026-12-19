@@ -38,7 +38,8 @@ target_include_directories(GalleryFixtures INTERFACE "${CMAKE_CURRENT_BINARY_DIR
 juce_add_gui_app(OpenUIGallery
     PRODUCT_NAME "OpenUI Gallery"
     COMPANY_NAME "openui-juce"
-    BUNDLE_ID "org.openui-juce.OpenUIGallery")
+    BUNDLE_ID "org.openui-juce.OpenUIGallery"
+    HARDENED_RUNTIME_ENABLED TRUE)   # required for notarisation
 
 target_sources(OpenUIGallery PRIVATE
     Main.cpp

@@ -75,7 +75,7 @@ void SixteenProcessor::loadPadsInBackground()
     loader.addJob ([this]
     {
         for (const auto& failure : engine.loadPadSampleRefs())
-            DBG ("Sixteen: " << failure);
+            { juce::ignoreUnused (failure); DBG ("Sixteen: " << failure); }   // DBG is empty in Release
     });
 }
 

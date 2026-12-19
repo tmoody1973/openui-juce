@@ -45,7 +45,13 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         PLUGIN_CODE ${plugin_code}
         FORMATS AU VST3 Standalone
         NEEDS_WEB_BROWSER FALSE
-        NEEDS_CURL FALSE)
+        NEEDS_CURL FALSE
+        # Notarisation needs the hardened runtime; the FX standalone reads the audio input, which macOS only
+        # allows with the audio-input entitlement and a usage line (without it the app is quit on first input).
+        HARDENED_RUNTIME_ENABLED TRUE
+        HARDENED_RUNTIME_OPTIONS com.apple.security.device.audio-input
+        MICROPHONE_PERMISSION_ENABLED TRUE
+        MICROPHONE_PERMISSION_TEXT "Sixteen processes the audio from your input device.")
 
     target_sources(${target} PRIVATE
         AnalysisFeed.cpp

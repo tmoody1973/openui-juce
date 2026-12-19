@@ -51,7 +51,11 @@ namespace openui::render
         prompt is built from (R11, R12). Everything it holds is pure data and pure factories: a
         registry has no state besides its definitions, so one may be shared and read from any thread
         once built. Host functions given to components (getValue, showError) are the same: pure,
-        message thread only. */
+        message thread only.
+
+        Build it before the first Panel that uses it, and keep it alive longer than every such Panel: a Panel reads
+        `librarySpec()` once, when it is constructed, so a component added later is not seen by it. A guide with a
+        worked example: docs/custom-components.md. */
     class ComponentRegistry
     {
     public:

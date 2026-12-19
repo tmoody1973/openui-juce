@@ -11,7 +11,11 @@ namespace openui::render
     class ReplayPlayer final : private juce::Timer
     {
     public:
+        /** `onText` gets each run of characters (hand it to Panel::push); `onDone` follows the last (Panel::end). Both run
+            on the message thread, from the player's timer, so whatever they touch must live as long as the player. */
         ReplayPlayer (std::function<void (const juce::String&)> onText, std::function<void()> onDone);
+
+        /** Stops: no callback runs once it returns. */
         ~ReplayPlayer() override { stopTimer(); }
 
         /** Starts over from the first character; a replay already running is dropped without `onDone`. */

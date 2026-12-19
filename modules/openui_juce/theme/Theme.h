@@ -18,6 +18,7 @@
     that caches anything built from tokens (a text layout, a path, a gradient, a font) drops it in `lookAndFeelChanged`. */
 namespace openui::theme
 {
+    /** The three looks a Panel can switch between at run time (Panel::setTheme). */
     enum class Theme { light, dark, highContrast };
 
     /** The folder a theme's snapshots and contact sheet live in: "light", "dark", "contrast". */
@@ -48,6 +49,8 @@ namespace openui::theme
         MarkerShape marker;
     };
 
+    /** One theme's design tokens: every colour, corner radius and type style the renderer paints with. A component of
+        your own reads them through `themeOf (*this)` in paint(), so it follows the Panel's theme. */
     struct Tokens
     {
         // Surfaces and inks (Global Constraints). `border` is a card or control outline; `secondaryInk` is text one step
@@ -79,6 +82,7 @@ namespace openui::theme
         struct Type { TypeRole body, label, tiny, tag, key, value, step, mark; } type;
     };
 
+    /** A theme's tokens. A static set: safe to keep the reference, from any thread. */
     const Tokens& tokensFor (Theme);
 
     /** The one look (design 6.2). It sets the LookAndFeel_V4 colour scheme and the colour IDs components read through

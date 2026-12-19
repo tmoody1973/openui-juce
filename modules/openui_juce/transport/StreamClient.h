@@ -12,6 +12,8 @@ namespace openui::transport
     class StreamClient
     {
     public:
+        /** What the client reports, all on the message thread: each run of new program text (hand it to Panel::push), the
+            end of a complete reply (Panel::end), or a failure with a message fit to show a person (the key is never in it). */
         struct Events
         {
             std::function<void (const juce::String&)> onText;
@@ -19,9 +21,13 @@ namespace openui::transport
             std::function<void (const juce::String& plain)> onError;
         };
 
+        /** The caller's way to run a function on the message thread later (see the class comment). */
         using Poster = std::function<void (std::function<void()>)>;
 
+        /** `TransportConfig` names the service, model and key (configFromEnvironment reads them). Sends nothing yet. */
         StreamClient (TransportConfig, Events, Poster post);
+
+        /** Cancels the request in flight and joins its thread: no event arrives once it returns. */
         ~StreamClient();
 
         /** Cancels any request in flight, then starts this one. */
@@ -30,6 +36,7 @@ namespace openui::transport
         /** Stops the request in flight; no event follows. */
         void cancel();
 
+        /** True while a request is in flight: from send() until its onDone or onError, or cancel(). */
         bool isBusy() const;
 
     private:

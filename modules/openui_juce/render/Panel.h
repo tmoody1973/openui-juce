@@ -9,25 +9,6 @@
 
 namespace openui::render
 {
-    /** The component a host puts on screen (design 6.6): it owns the Runtime and the Reconciler and
-        shows the root control in a Viewport.
-
-        Coalescing: a Runtime change only marks the panel dirty. While showing, one reconcile runs per
-        display frame (a VBlankAttachment); while not showing, one per message-loop turn (an
-        AsyncUpdater). Nothing reconciles inside `onChange`. A 50 ms timer ticks the Runtime's query
-        refresh intervals.
-
-        `onEvent` may delete the Panel: the Runtime allows it, and the Panel touches nothing of its
-        own after calling into the Runtime. Message thread only; every public method asserts it.
-
-        Look (design 6.2): the Panel owns one `theme::OpenUILookAndFeel` per theme for its whole life and sets the one for
-        `theme()` on itself, so every control under it reads that theme's tokens (`theme::themeOf`). Light is the default
-        (decision 008); `setTheme` switches at run time and allocates nothing. A host that wants a look of its own calls
-        `Panel::setLookAndFeel` itself, which replaces the theme's look for the whole subtree (`themeOf` then answers the light
-        tokens); it must parent ComboBox pop-ups as `OpenUILookAndFeel::getOptionsForComboBoxPopupMenu` does. A look set on an
-        ANCESTOR of the Panel does not reach the Panel's children, because the Panel's own look is nearer. The Panel paints its
-        look's `ResizableWindow::backgroundColourId` (the `panel` token under every theme), so a host look whose window colour
-        is transparent gives a transparent Panel. */
     /** The Panel's tooltip window (a child of the Panel, never a desktop window). It answers only for components
         inside `owner` (final review ledger 119): JUCE's TooltipWindow asks whatever component is under the mouse,
         so without this a host component next to the Panel would get its tip drawn inside the Panel. */
@@ -53,6 +34,25 @@ namespace openui::render
         juce::Component& owner;
     };
 
+    /** The component a host puts on screen (design 6.6): it owns the Runtime and the Reconciler and
+        shows the root control in a Viewport.
+
+        Coalescing: a Runtime change only marks the panel dirty. While showing, one reconcile runs per
+        display frame (a VBlankAttachment); while not showing, one per message-loop turn (an
+        AsyncUpdater). Nothing reconciles inside `onChange`. A 50 ms timer ticks the Runtime's query
+        refresh intervals.
+
+        `onEvent` may delete the Panel: the Runtime allows it, and the Panel touches nothing of its
+        own after calling into the Runtime. Message thread only; every public method asserts it.
+
+        Look (design 6.2): the Panel owns one `theme::OpenUILookAndFeel` per theme for its whole life and sets the one for
+        `theme()` on itself, so every control under it reads that theme's tokens (`theme::themeOf`). Light is the default
+        (decision 008); `setTheme` switches at run time and allocates nothing. A host that wants a look of its own calls
+        `Panel::setLookAndFeel` itself, which replaces the theme's look for the whole subtree (`themeOf` then answers the light
+        tokens); it must parent ComboBox pop-ups as `OpenUILookAndFeel::getOptionsForComboBoxPopupMenu` does. A look set on an
+        ANCESTOR of the Panel does not reach the Panel's children, because the Panel's own look is nearer. The Panel paints its
+        look's `ResizableWindow::backgroundColourId` (the `panel` token under every theme), so a host look whose window colour
+        is transparent gives a transparent Panel. */
     class Panel : public juce::Component,
                   private juce::Timer,
                   private juce::AsyncUpdater
@@ -72,17 +72,32 @@ namespace openui::render
 
         ~Panel() override;
 
-        /** The Runtime's stream calls. `streaming` (RenderContext::streaming) is true from the first
-            push or beginPatch until end or endPatch. */
+        /** Appends the next piece of a reply, of any length: a chunk may end mid-name or mid-string. Controls appear as their
+            statements arrive, at the next reconcile, never inside the call (see Coalescing above). After end(), a push starts
+            a new program in place of the old one. */
         void push (const juce::String& chunk);
+
+        /** The reply is complete: a statement still open is closed and the program is final. */
         void end();
+
+        /** A follow-up reply that edits the current program by statement name (R8) instead of replacing it. Stream it with
+            pushPatch and finish with endPatch; the store is never cleared and untouched controls keep their values. */
         void beginPatch();
         void pushPatch (const juce::String& chunk);
         void endPatch();
+
+        /** A whole edit at once: beginPatch(), pushPatch (text), endPatch(). */
         void applyPatch (const juce::String& text);
+
+        /** Writes a `$variable` as a control would. `name` keeps its `$` ("$volume"). Applied in the Runtime's queue, not at
+            once; bound controls update at the next reconcile. */
         void setState (const juce::String& name, const juce::var&);
+
+        /** Restores saved state over the program's declared defaults: `saved` is an object of `"$name": value` pairs, such
+            as a host kept from an earlier session. Never deletes a variable. */
         void applyPersisted (const juce::var& saved);
 
+        /** True from the first push or beginPatch until end or endPatch; controls see it as RenderContext::streaming. */
         bool isStreaming() const;
 
         /** Called for each host event an action sends. The callback may delete this panel. */
@@ -98,7 +113,12 @@ namespace openui::render
             reconcile could destroy the component whose callback is on the stack. It asserts that you did not. */
         void flushForTesting();
 
+        /** The parser, evaluator and state store behind the Panel. Owned by the Panel; use it for what the Panel does not
+            wrap (the store, the current program text), on the message thread. */
         lang::Runtime& runtime();
+
+        /** The live controls, one per statement name: `reconciler().find ("volume")` is the control for `volume = ...`.
+            Owned by the Panel; a control may be destroyed at the next reconcile, so do not keep its pointer. */
         Reconciler& reconciler();
 
         void resized() override;

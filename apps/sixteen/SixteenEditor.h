@@ -1,11 +1,13 @@
 #pragma once
 
+#include "KeyStore.h"
 #include "MasterCard.h"
 #include "PadKeys.h"
 #include "RequestController.h"
 #include "SignalPathPanel.h"
 #include "SixteenTools.h"
 #include "ui/EmptyPanel.h"
+#include "ui/KeyPanel.h"
 #include "ui/ReplyWords.h"
 #include "ui/RequestBar.h"
 #include "ui/StatusStrip.h"
@@ -40,10 +42,12 @@ public:
         sixteen::PadKeys::Post post;                       // production: Engine::postNote
         /** What an on-screen Keyboard plays: note, velocity and MIDI channel (a synth's is 2 to 4). Production: Engine::postNote with its channel. */
         std::function<void (int note, int velocity, int channel)> postOnChannel;
-        /** Live's config. Unset: the controller's own, from the environment. */
+        /** Live's config, read at open and whenever the saved key changes. Unset: built from the saved key and `environment`. */
         std::function<std::optional<openui::transport::TransportConfig>()> liveConfig;
         sixteen::RequestController::Recordings recordings; // production: sixteen::findRecording; unset: none
         juce::File recordingsFolder;                       // unset: the controller's default
+        openui::transport::Environment environment;        // production: the process environment; unset: an empty one
+        juce::File keyFolder;                              // where the Key call-out saves; production: KeyStore::defaultFolder(); unset: nowhere
     };
 
     static constexpr int initialWidth = 960, initialHeight = 640;   // also the minimum
@@ -78,6 +82,8 @@ public:
     sixteen::ui::MasterCard& masterCard()              { return master; }
     sixteen::ui::EmptySlot& emptySlot()                { return slotRow; }
     sixteen::ui::ReplyWords& replyWords()              { return words; }
+    /** What the strip's Key key shows in a CallOutBox, wired to save and remove the key (tests use it without the box). */
+    std::unique_ptr<sixteen::ui::KeyPanel> makeKeyPanel();
     openui::audio::PadActivity& padActivity()          { return activity; }
     /** Test seams for the 30 Hz tick: stop the timer, then drive one tick at a time (no sleeping, no race with the timer). */
     void stopTimerForTesting()                         { stopTimer(); }
@@ -97,6 +103,10 @@ private:
     void grabFocusIfShown();
     void build (const juce::String& request);
     void chooseLive();
+    void showKeyPanel();
+    sixteen::ui::KeyPanel::State keyState() const;
+    std::optional<openui::transport::TransportConfig> liveConfigNow() const;
+    void keyChanged (bool saved);
     void statusChanged (const sixteen::RequestController::Status&);
     void timerCallback() override;
     void flashPlayedPads();
@@ -107,6 +117,7 @@ private:
 
     SixteenProcessor& owner;
     Seams seams;
+    const sixteen::KeyStore keys;   // the saved key, in seams.keyFolder
     std::unique_ptr<sixteen::PadKeys> padKeys;   // null unless padKeysActive; its posts also light PadActivity
 
     // Declared in this order, destroyed in reverse: nothing outlives what it references.

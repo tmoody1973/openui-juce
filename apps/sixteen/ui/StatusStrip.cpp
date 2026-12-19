@@ -10,7 +10,7 @@ namespace sixteen::ui
         // gap 12), .meter (96 px, two 4 px bars 3 px apart), .k (28 px, 2 px between keys).
         constexpr int padX = 24, gap = 16, statusGap = 8, square = 8;
         constexpr int displayHeight = 32, displayPad = 10, displayGap = 12, meterWidth = 96, bar = 4, barGap = 3;
-        constexpr int keyHeight = 28, keyGap = 2, keyPad = 12;
+        constexpr int keyHeight = 28, keyGap = 2, keyPad = 12, apiKeyGap = 8;   // Key stands apart from the Live | Replay pair
         // NOTES.md (Sixteen logo, Dec 18): sixteen-lockup.svg (mark + wordmark) replaces the typed word. The SVG is 3000 x 1000
         // with a light ground; only its content box (x 250..2750, y 254..715) is drawn, and the 4 x 4 grid inside is 430 units
         // tall, shown 29 px tall (Tarik).
@@ -43,6 +43,9 @@ namespace sixteen::ui
         replay.setClickingTogglesState (false);
         live.onClick = [this] { if (onLive != nullptr) onLive(); };
         replay.onClick = [this] { if (onReplay != nullptr) onReplay(); };
+        apiKey.setClickingTogglesState (false);
+        apiKey.onClick = [this] { if (onKey != nullptr) onKey(); };
+        addAndMakeVisible (apiKey);
         addAndMakeVisible (live);
         addAndMakeVisible (replay);
         setLive (false);
@@ -101,7 +104,7 @@ namespace sixteen::ui
         const auto tempoWidth = widthOf (digitFont(), "888");
         const auto width = displayPad + tempoWidth + displayGap + widthOf (tinyFont(), "BPM") + displayGap + 1 + displayGap
                            + widthOf (tinyFont(), "OUT") + displayGap + meterWidth + displayPad;
-        const auto right = getWidth() - padX - keyWidth ("Live") - keyGap - keyWidth ("Replay") - gap;
+        const auto right = getWidth() - padX - keyWidth ("Key") - apiKeyGap - keyWidth ("Live") - keyGap - keyWidth ("Replay") - gap;
         return { right - width, (getHeight() - displayHeight) / 2, width, displayHeight };
     }
 
@@ -119,6 +122,8 @@ namespace sixteen::ui
         replay.setBounds (keys.removeFromRight (keyWidth ("Replay")));
         keys.removeFromRight (keyGap);
         live.setBounds (keys.removeFromRight (keyWidth ("Live")));
+        keys.removeFromRight (apiKeyGap);
+        apiKey.setBounds (keys.removeFromRight (keyWidth ("Key")));
 
         const auto statusX = ledX() + square + statusGap;
         status.setBounds (statusX, 0, juce::jmax (0, displayArea().getX() - gap - statusX), getHeight());

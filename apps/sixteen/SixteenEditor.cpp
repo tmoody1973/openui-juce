@@ -36,7 +36,7 @@ namespace
 SixteenEditor::SixteenEditor (SixteenProcessor& p) : SixteenEditor (p, productionSeams (p)) {}
 
 SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
-    : AudioProcessorEditor (p), owner (p), seams (std::move (s)),
+    : AudioProcessorEditor (p), owner (p), seams (std::move (s)), keys (seams.keyFolder),
       services (makeServices()),
       waveformServices (makeWaveformServices()),
       deviceServices (makeDeviceServices()),
@@ -53,8 +53,10 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
       master (p.parameters()),
       rack (p.toolRackHost())
 {
-    if (seams.liveConfig != nullptr)
-        controller.setTransportConfig (seams.liveConfig());
+    if (seams.environment == nullptr)
+        seams.environment = [] (const juce::String&) { return juce::String(); };
+
+    controller.setTransportConfig (liveConfigNow());
 
     if (seams.recordingsFolder != juce::File())
         controller.setRecordingsFolder (seams.recordingsFolder);
@@ -89,6 +91,7 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
     strip.setLive (controller.mode() == Mode::live);
     strip.onLive = [this] { chooseLive(); };
     strip.onReplay = [this] { controller.setMode (Mode::replay); strip.setLive (false); };
+    strip.onKey = [this] { showKeyPanel(); };
     bar.onBuild = [this] (const juce::String& request) { build (request); };
     bar.onCancel = [this] { controller.cancel(); };
     empty.onSuggestion = [this] (const juce::String& request)
@@ -147,9 +150,11 @@ SixteenEditor::Seams SixteenEditor::productionSeams (SixteenProcessor& p)
              [] { return dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr; },
              [&p] (int note, int velocity) { p.getEngine().postNote (note, velocity); },
              [&p] (int note, int velocity, int channel) { p.getEngine().postNote (note, velocity, channel); },
-             {},                       // the environment's config, read by the controller
+             {},                       // built from the saved key and the environment
              sixteen::findRecording,
-             {} };
+             {},
+             openui::transport::processEnvironment,
+             sixteen::KeyStore::defaultFolder() };
 }
 
 const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::render::ComponentRegistry& r, openui::audio::PadServices& s, openui::audio::WaveformServices& w,
@@ -272,6 +277,80 @@ void SixteenEditor::chooseLive()
 
     controller.setMode (Mode::live);
     strip.setLive (true);
+}
+
+// The key call-out sits inside the window (a child of the editor, not a desktop window), which a plugin host needs.
+void SixteenEditor::showKeyPanel()
+{
+    auto content = makeKeyPanel();
+    juce::CallOutBox::launchAsynchronously (std::move (content), getLocalArea (&strip, strip.apiKeyButton().getBounds()), this);
+}
+
+std::unique_ptr<sixteen::ui::KeyPanel> SixteenEditor::makeKeyPanel()
+{
+    auto panel = std::make_unique<sixteen::ui::KeyPanel>();
+    auto* shown = panel.get();   // the panel owns these callbacks: they never outlive it
+    const auto showAfter = [this, shown] (bool ok, const char* failure)
+    {
+        auto state = keyState();
+
+        if (! ok)
+            state.saved = failure;   // the file's folder is named on the line below
+
+        shown->show (state);
+    };
+    panel->onSave = [this, showAfter] (const juce::String& key)
+    {
+        const auto ok = keys.save (key);
+        keyChanged (ok);
+        showAfter (ok, "Couldn't save the key.");
+    };
+    panel->onRemove = [this, showAfter]
+    {
+        const auto ok = keys.remove();
+        keyChanged (false);
+        showAfter (ok, "Couldn't remove the saved key.");
+    };
+    panel->show (keyState());
+    return panel;
+}
+
+sixteen::ui::KeyPanel::State SixteenEditor::keyState() const
+{
+    const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getFullPathName();
+    return { seams.environment ("SIXTEEN_API_KEY").trim().isNotEmpty(),
+             sixteen::KeyStore::describe (keys.load()),
+             keys.file().getFullPathName().replace (home, "~") };
+}
+
+std::optional<openui::transport::TransportConfig> SixteenEditor::liveConfigNow() const
+{
+    if (seams.liveConfig != nullptr)
+        return seams.liveConfig();
+
+    juce::String whyNot;   // the controller keeps its own words for this
+    return openui::transport::configFrom (keys.load(), seams.environment, whyNot);
+}
+
+// A saved key turns Live on at once; a removed one turns it off unless the environment still has a key. A request running keeps
+// the config it started with.
+void SixteenEditor::keyChanged (bool saved)
+{
+    const auto oldReason = controller.liveUnavailableReason();
+    controller.setTransportConfig (liveConfigNow());
+
+    if (! controller.liveAvailable())
+    {
+        controller.setMode (Mode::replay);
+        strip.setLive (false);
+        return;
+    }
+
+    if (oldReason.isNotEmpty() && strip.statusText() == oldReason)
+        strip.setStatus (strip.isStreaming(), "Idle");   // the no-key message no longer holds
+
+    if (saved)
+        chooseLive();
 }
 
 // May run inside a reconcile pass (RequestController R12): labels and indicators only, never the controller or the Panel.

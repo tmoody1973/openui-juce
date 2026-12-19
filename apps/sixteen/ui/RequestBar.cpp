@@ -57,18 +57,20 @@ namespace sixteen::ui
     }
 
     // The field's text colours from the tokens. Its fill and border are RequestField's own, so the look and feel draws none.
-    void RequestBar::lookAndFeelChanged()
+    void RequestField::applyTheme (const juce::String& placeholder)
     {
         const auto& t = openui::theme::themeOf (*this);
-        request.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
-        request.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
-        request.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
-        request.setColour (juce::TextEditor::textColourId, t.ink);
-        request.setColour (juce::TextEditor::highlightColourId, t.selection);
-        request.setColour (juce::CaretComponent::caretColourId, t.ink);
-        request.applyColourToAllText (t.ink);
-        request.setTextToShowWhenEmpty (placeholder, t.hint);
+        setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+        setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+        setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
+        setColour (juce::TextEditor::textColourId, t.ink);
+        setColour (juce::TextEditor::highlightColourId, t.selection);
+        setColour (juce::CaretComponent::caretColourId, t.ink);
+        applyColourToAllText (t.ink);
+        setTextToShowWhenEmpty (placeholder, t.hint);
     }
+
+    void RequestBar::lookAndFeelChanged()  { request.applyTheme (placeholder); }
 
     void RequestBar::resized()
     {

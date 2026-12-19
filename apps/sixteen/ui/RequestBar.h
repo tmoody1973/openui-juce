@@ -10,7 +10,7 @@ namespace sixteen::ui
         the Build key. Enter or Build asks `onBuild` with the field's text; Escape in the field asks `onCancel`. Both arrive
         as posted messages (a TextEditor's return and escape, a button's click), never inside a reconcile pass. */
     /** The request field drawn as the mockup's `.ask input` (ruling R15): `field` fill, 3 px corners, a 1 px `hairline`
-        border, 1.5 px `accent` while focused. Only this field: every other TextEditor keeps the theme's own look. */
+        border, 1.5 px `accent` while focused. The request field and the Key call-out's field; every other TextEditor keeps the theme's own look. */
     class RequestField final : public juce::TextEditor
     {
     public:
@@ -18,6 +18,10 @@ namespace sixteen::ui
 
         /** The border as drawn, focused or not, from the theme tokens. */
         Outline outline (bool focused) const;
+
+        /** Text, caret and selection colours from the tokens, `placeholder` in `hint`; the look and feel's own fill and border
+            made transparent (paint draws them). Call from the owner's lookAndFeelChanged. */
+        void applyTheme (const juce::String& placeholder);
 
         void paint (juce::Graphics&) override;
         void paintOverChildren (juce::Graphics&) override;

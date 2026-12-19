@@ -145,7 +145,7 @@ public:
 
             juce::String why;
             expect (! configFromEnvironment (why).has_value());
-            expectEquals (why, juce::String ("No key set. Set SIXTEEN_API_KEY and restart Sixteen."));
+            expectEquals (why, juce::String ("No key set. Click Key to add one."));
 
             setEnv ("SIXTEEN_API_KEY", "test-key");
             auto c = configFromEnvironment (why);

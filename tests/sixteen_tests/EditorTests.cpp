@@ -114,7 +114,50 @@ namespace
         void labelTextChanged (juce::Label* l) override  { seen.add (l->getText()); }
     };
 
-    const juce::String noKey { "No key set. Set SIXTEEN_API_KEY and restart Sixteen." };
+    const juce::String noKey { "No key set. Click Key to add one." };
+
+    /** Every text a person or a screen reader can be shown in `c` and under it: labels, button text, tooltips, titles, fields. */
+    void collectTexts (juce::Component& c, juce::StringArray& out)
+    {
+        if (auto* l = dynamic_cast<juce::Label*> (&c))       out.add (l->getText());
+        if (auto* b = dynamic_cast<juce::Button*> (&c))      out.add (b->getButtonText());
+        if (auto* t = dynamic_cast<juce::TextEditor*> (&c))  out.add (t->getText());
+        if (auto* t = dynamic_cast<juce::SettableTooltipClient*> (&c))  out.add (t->getTooltip());
+        out.add (c.getTitle());
+        out.add (c.getDescription());
+
+        for (auto* child : c.getChildren())
+            collectTexts (*child, out);
+    }
+
+    bool anyTextHolds (juce::Component& c, const juce::String& secret)
+    {
+        juce::StringArray texts;
+        collectTexts (c, texts);
+
+        for (const auto& t : texts)
+            if (t.contains (secret))
+                return true;
+
+        return false;
+    }
+
+    struct TempKeyFolder
+    {
+        TempKeyFolder() : folder (juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("sixteen-editor-keys", {}, false)) {}
+        ~TempKeyFolder()  { folder.deleteRecursively(); }
+        juce::File folder;
+    };
+
+    /** The editor builds Live's config itself, from a saved key in `folder` and an environment holding only `envKey`. */
+    SixteenEditor::Seams keySeams (Posts& posts, const juce::File& folder, juce::String envKey = {})
+    {
+        auto s = testSeams (posts);
+        s.liveConfig = nullptr;
+        s.keyFolder = folder;
+        s.environment = [envKey] (const juce::String& name) { return name == "SIXTEEN_API_KEY" ? envKey : juce::String(); };
+        return s;
+    }
 }
 
 class EditorTests final : public juce::UnitTest
@@ -136,6 +179,8 @@ public:
         typingNeverPlaysAPad();
         sequencerHitFlashesThePad();
         liveWithoutAKey();
+        keyFieldSavesAndRemoves();
+        environmentKeyWins();
         liveFailureKeepsTheEmptyState();
         padsFollowTheMockup();
         buildKeyFitsItsText();
@@ -686,6 +731,76 @@ private:
             expect (editor.statusStrip().replayKey().getToggleState() && ! editor.statusStrip().liveKey().getToggleState(), "Replay lit");
         }
     }
+    void keyFieldSavesAndRemoves()
+    {
+        beginTest ("the Key call-out saves a key (Live at once) and removes it (Live gone at once); the key is never shown");
+        const juce::String fakeKey { "test-key-0000abcd" };
+        TempKeyFolder temp;
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, keySeams (posts, temp.folder));
+        auto& strip = editor.statusStrip();
+
+        expect (strip.apiKeyButton().getButtonText() == "Key" && strip.apiKeyButton().isVisible(), "a Key key in the strip");
+        expect (strip.apiKeyButton().getRight() < strip.liveKey().getX(), "left of Live: " + strip.apiKeyButton().getBounds().toString());
+        expect (! editor.requestController().liveAvailable(), "no key at open");
+
+        strip.liveKey().triggerClick();
+        formtest::fmPump();
+        expectEquals (strip.statusText(), noKey);
+
+        auto panel = editor.makeKeyPanel();
+        expect (panel->field().getPasswordCharacter() != 0, "the field never shows the key");
+        expectEquals (panel->stateText(), juce::String ("No key saved."));
+        expect (panel->whereText().contains ("api-key"), "says where it is kept: " + panel->whereText());
+
+        panel->field().setText (fakeKey, juce::dontSendNotification);
+        panel->saveKey().triggerClick();
+        formtest::fmPump();
+
+        expect (editor.requestController().liveAvailable(), "Live available at once, no restart");
+        expect (editor.requestController().mode() == RequestController::Mode::live && strip.liveKey().getToggleState(), "Live chosen");
+        expect (strip.statusText() != noKey, "the no-key message is gone: " + strip.statusText());
+        expect (sixteen::KeyStore (temp.folder).load() == fakeKey, "saved in the folder given");
+        expectEquals (panel->stateText(), juce::String ("Key saved (ends in abcd)"));
+        expect (panel->field().isEmpty(), "the field is cleared once saved");
+        expect (! anyTextHolds (editor, fakeKey) && ! anyTextHolds (*panel, fakeKey), "no text anywhere holds the key");
+
+        panel->removeKey().triggerClick();
+        formtest::fmPump();
+
+        expect (! editor.requestController().liveAvailable(), "Live unavailable at once");
+        expect (editor.requestController().mode() == RequestController::Mode::replay && strip.replayKey().getToggleState(), "back to Replay");
+        expect (! sixteen::KeyStore (temp.folder).file().exists(), "the file is gone");
+        expectEquals (panel->stateText(), juce::String ("No key saved."));
+    }
+
+    void environmentKeyWins()
+    {
+        beginTest ("with SIXTEEN_API_KEY set, the call-out says so and Save and Remove leave Live on");
+        const juce::String fakeKey { "test-key-0000abcd" };
+        TempKeyFolder temp;
+        SixteenProcessor processor;
+        Posts posts;
+        SixteenEditor editor (processor, keySeams (posts, temp.folder, "test-env-key-2222wxyz"));
+        expect (editor.requestController().mode() == RequestController::Mode::live, "Live at open, from the environment");
+
+        auto panel = editor.makeKeyPanel();
+        expect (panel->introText().contains ("SIXTEEN_API_KEY"), "says the key comes from the environment: " + panel->introText());
+
+        panel->field().setText (fakeKey, juce::dontSendNotification);
+        panel->saveKey().triggerClick();
+        formtest::fmPump();
+        expect (sixteen::KeyStore (temp.folder).load() == fakeKey, "Save still saves the key");
+        expect (editor.requestController().liveAvailable(), "Live still available");
+
+        panel->removeKey().triggerClick();
+        formtest::fmPump();
+        expect (editor.requestController().liveAvailable() && editor.requestController().mode() == RequestController::Mode::live,
+                "Remove leaves the environment's key in use");
+        expect (! anyTextHolds (editor, "test-env-key-2222wxyz") && ! anyTextHolds (*panel, "test-env-key-2222wxyz"), "no text holds the environment's key");
+    }
+
     void liveFailureKeepsTheEmptyState()
     {
         beginTest ("a first live request that fails before any text keeps the empty state");

@@ -30,14 +30,11 @@ microphone access. `Sixteen.app` (the instrument) does not need it.
 **Which host for which plugin.** `Sixteen` is an instrument and takes MIDI; `Sixteen FX` is an effect. Audacity (3.2 or
 later) loads VST3 effects only, so use `Sixteen FX` there.
 
-**Replay and Live.** Sixteen opens in Replay mode, which plays recorded requests with no key and no network. For Live
-mode, see "Live mode" in the README: Sixteen reads `SIXTEEN_API_KEY`, `SIXTEEN_ENDPOINT` and `SIXTEEN_MODEL` from its
-environment when it starts. Apps opened from the Finder do not see variables set in a shell, so start the app (or your
-host, for the plugins) from Terminal:
-
-```bash
-SIXTEEN_API_KEY=... "/Applications/Sixteen.app/Contents/MacOS/Sixteen"
-```
+**Replay and Live.** With no key, Sixteen opens in Replay mode, which plays recorded requests with no network. For Live
+mode, click **Key** in the status strip, paste your Anthropic API key and click Save: Live mode is available at once, in
+the app and the plugins. The key is kept in `~/Library/Sixteen/api-key`, a file only your account can read; Remove
+deletes it. Advanced: Sixteen also reads `SIXTEEN_API_KEY`, `SIXTEEN_ENDPOINT` and `SIXTEEN_MODEL` from its environment
+when it starts (a key there wins over the saved one); see "Live mode" in the README.
 
 ## 2. Build from source on macOS
 

@@ -1034,7 +1034,7 @@ private:
             r.controller->setMode (RequestController::Mode::live);
             r.controller->build ("pads");
             expect (r.statuses.size() == 1 && r.statuses[0].kind == Kind::error
-                        && r.statuses[0].message == "No key set. Set SIXTEEN_API_KEY and restart Sixteen.", "the plain reason");
+                        && r.statuses[0].message == "No key set. Click Key to add one.", "the plain reason");
         }
 
         beginTest ("live builds through the stream client");

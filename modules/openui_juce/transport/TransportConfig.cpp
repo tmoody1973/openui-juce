@@ -13,26 +13,36 @@ namespace openui::transport
         }
     }
 
-    std::optional<TransportConfig> configFromEnvironment (juce::String& whyNot)
+    std::optional<TransportConfig> configFrom (const juce::String& savedKey, const Environment& env, juce::String& whyNot)
     {
         TransportConfig c;
-        c.key = juce::SystemStats::getEnvironmentVariable ("SIXTEEN_API_KEY", {}).trim();
+        c.key = env ("SIXTEEN_API_KEY").trim();
+
+        if (c.key.isEmpty())
+            c.key = savedKey.trim();
 
         if (c.key.isEmpty())
         {
-            whyNot = "No key set. Set SIXTEEN_API_KEY and restart Sixteen.";
+            whyNot = "No key set. Click Key to add one.";
             return std::nullopt;
         }
 
-        c.model = juce::SystemStats::getEnvironmentVariable ("SIXTEEN_MODEL", {}).trim();
+        c.model = env ("SIXTEEN_MODEL").trim();
 
         if (c.model.isEmpty())
             c.model = "claude-sonnet-5-5";
 
-        const auto endpoint = juce::SystemStats::getEnvironmentVariable ("SIXTEEN_ENDPOINT", {}).trim();
+        const auto endpoint = env ("SIXTEEN_ENDPOINT").trim();
         c.format = endpoint.isEmpty() ? Format::claude : Format::openAi;
         c.endpoint = juce::URL (endpoint.isEmpty() ? juce::String (claudeUrl) : endpoint);
         return c;
+    }
+
+    juce::String processEnvironment (const juce::String& name)  { return juce::SystemStats::getEnvironmentVariable (name, {}); }
+
+    std::optional<TransportConfig> configFromEnvironment (juce::String& whyNot)
+    {
+        return configFrom ({}, processEnvironment, whyNot);
     }
 
     HttpRequest buildRequest (const TransportConfig& c, const juce::String& systemPrompt, const juce::String& userText)

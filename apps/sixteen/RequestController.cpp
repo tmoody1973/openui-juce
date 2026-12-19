@@ -34,7 +34,7 @@ namespace sixteen
         config = std::move (c);
 
         if (! config && liveWhyNot.isEmpty())
-            liveWhyNot = "No key set. Set SIXTEEN_API_KEY and restart Sixteen.";
+            liveWhyNot = "No key set. Click Key to add one.";
     }
 
     void RequestController::setRecordingsFolder (juce::File folder)  { recordingsFolder = std::move (folder); }

@@ -168,26 +168,29 @@ does). They build on each other, so play them in this order:
 Request 11 is kept because the model asks which synth to remove rather than guessing. What each recording does is in
 [recordings/README.md](recordings/README.md).
 
-**Live mode** sends your own request to a model. Sixteen reads these environment variables at start-up:
+**Live mode** sends your own request to a model. Click **Key** in the status strip and paste your Anthropic API key,
+then click Save. Live mode is available at once, in the app and in the plugins, with no restart. Sixteen shows only the
+key's last four characters. It keeps the key in one file, `~/Library/Sixteen/api-key` on macOS
+(`%APPDATA%\Sixteen\api-key` on Windows, `~/.config/Sixteen/api-key` on Linux). On macOS and Linux only your account
+can read that file. The app and the plugins share it. Remove deletes it.
+
+Advanced: Sixteen also reads these environment variables at start-up. A key set here wins over the saved one.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `SIXTEEN_API_KEY` | the key, sent only in the request header | none: without it, Live mode is unavailable |
+| `SIXTEEN_API_KEY` | the key, sent only in the request header | unset: the key saved with Key |
 | `SIXTEEN_ENDPOINT` | base URL of an OpenAI-compatible API; Sixteen posts to `<base>/chat/completions` | unset: Anthropic's Messages API |
 | `SIXTEEN_MODEL` | model name | `claude-sonnet-5-5` |
 
-Apps opened from the Finder do not see variables set in a shell, so start Sixteen from Terminal:
-
-```bash
-SIXTEEN_API_KEY=... "/Applications/Sixteen.app/Contents/MacOS/Sixteen"
-```
+Apps opened from the Finder, and plugins inside a host, do not see variables set in a shell, so the variables only reach
+Sixteen when you start it (or your host) from Terminal.
 
 ### Use your own AI
 
 Sixteen works with a local server that offers the OpenAI chat-completions API with streaming. Point
 `SIXTEEN_ENDPOINT` at its base URL (for example `http://localhost:8080/v1`) and set `SIXTEEN_MODEL` to a model it
-serves. A key is currently required even for a local server: set `SIXTEEN_API_KEY` to any non-empty text if your server
-ignores it. The OpenAI format is tested against a loopback server in `transport_tests`; no particular local server
+serves. A key is currently required even for a local server: save any non-empty text with Key, or set `SIXTEEN_API_KEY`
+to it, if your server ignores it. The OpenAI format is tested against a loopback server in `transport_tests`; no particular local server
 product has been tried. The recordings were made with Claude, and other models have not been measured against the
 nine requests.
 

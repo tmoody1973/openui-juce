@@ -55,6 +55,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
 
     target_sources(${target} PRIVATE
         AnalysisFeed.cpp
+        KeyStore.cpp
         MasterCard.cpp
         PadKeys.cpp
         Recordings.cpp
@@ -66,6 +67,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         SixteenTools.cpp
         SignalPathPanel.cpp
         ui/EmptyPanel.cpp
+        ui/KeyPanel.cpp
         ui/RequestBar.cpp
         ui/StatusStrip.cpp)
 

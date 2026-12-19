@@ -23,6 +23,8 @@
 
 #include <juce_dsp/juce_dsp.h>
 #include <span>
+#include <cstdint>
+#include <cstring>
 #include <optional>
 #include <atomic>
 #include <numeric>

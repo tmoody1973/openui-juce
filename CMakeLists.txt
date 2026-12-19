@@ -6,6 +6,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# The sources are UTF-8 (test strings such as "é"); MSVC otherwise reads them in the system code page.
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 # JUCE is fetched once into .cache/ and shared by every build preset.
 # Must be cached before include(FetchContent), which otherwise defines its own default.
 set(FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/.cache/deps" CACHE PATH "Shared download dir for dependencies")

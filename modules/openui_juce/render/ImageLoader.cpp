@@ -1,5 +1,7 @@
 #include "ImageLoader.h"
 
+#include <cstring>
+
 // The Panel's image loader (Milestone 4, task 10; design 6.4). JUCE APIs used, as read in .cache/deps/juce-src (9.0.7):
 //   ThreadPool (ThreadPoolOptions), addJob (lambda), removeAllJobs (true, -1 waits for every running job):
 //     juce_core/threads/juce_ThreadPool.h L106, L187, L224; juce_ThreadPool.cpp L207-262.

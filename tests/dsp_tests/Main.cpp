@@ -1,5 +1,6 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
+#include <cstdio>
 
 // Runs every registered juce::UnitTest, or only those named by `--test "<name>"`.
 // Exits non-zero if any expectation failed or if a named test does not exist.

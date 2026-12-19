@@ -1,6 +1,7 @@
 #include "Text.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <locale>
 #include <sstream>
 

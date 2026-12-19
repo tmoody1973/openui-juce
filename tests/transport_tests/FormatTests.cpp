@@ -1,6 +1,31 @@
 #include "StreamFixtures.h"
 
+#include <cstdlib>
+
 using namespace openui::transport;
+
+namespace
+{
+    // Process-wide environment, as JUCE's SystemStats reads it. Windows has no setenv: _putenv_s also updates the Win32
+    // environment JUCE reads there, and an empty value removes the name.
+    void setEnv (const char* name, const char* value)
+    {
+       #if JUCE_WINDOWS
+        ::_putenv_s (name, value);
+       #else
+        ::setenv (name, value, 1);
+       #endif
+    }
+
+    void unsetEnv (const char* name)
+    {
+       #if JUCE_WINDOWS
+        ::_putenv_s (name, "");
+       #else
+        ::unsetenv (name);
+       #endif
+    }
+}
 
 class FormatTests final : public juce::UnitTest
 {
@@ -114,15 +139,15 @@ public:
         {
             // Environment variables are process-wide: set, read, restore.
             const auto key = juce::SystemStats::getEnvironmentVariable ("SIXTEEN_API_KEY", {});
-            ::unsetenv ("SIXTEEN_API_KEY");
-            ::unsetenv ("SIXTEEN_ENDPOINT");
-            ::unsetenv ("SIXTEEN_MODEL");
+            unsetEnv ("SIXTEEN_API_KEY");
+            unsetEnv ("SIXTEEN_ENDPOINT");
+            unsetEnv ("SIXTEEN_MODEL");
 
             juce::String why;
             expect (! configFromEnvironment (why).has_value());
             expectEquals (why, juce::String ("No key set. Set SIXTEEN_API_KEY and restart Sixteen."));
 
-            ::setenv ("SIXTEEN_API_KEY", "test-key", 1);
+            setEnv ("SIXTEEN_API_KEY", "test-key");
             auto c = configFromEnvironment (why);
             expect (c.has_value());
 
@@ -132,18 +157,18 @@ public:
                 expectEquals (c->model, juce::String ("claude-sonnet-5-5"));
             }
 
-            ::setenv ("SIXTEEN_ENDPOINT", "http://127.0.0.1:1/v1", 1);
-            ::setenv ("SIXTEEN_MODEL", "other", 1);
+            setEnv ("SIXTEEN_ENDPOINT", "http://127.0.0.1:1/v1");
+            setEnv ("SIXTEEN_MODEL", "other");
             c = configFromEnvironment (why);
             expect (c.has_value() && c->format == Format::openAi && c->model == "other");
 
-            ::unsetenv ("SIXTEEN_ENDPOINT");
-            ::unsetenv ("SIXTEEN_MODEL");
+            unsetEnv ("SIXTEEN_ENDPOINT");
+            unsetEnv ("SIXTEEN_MODEL");
 
             if (key.isNotEmpty())
-                ::setenv ("SIXTEEN_API_KEY", key.toRawUTF8(), 1);
+                setEnv ("SIXTEEN_API_KEY", key.toRawUTF8());
             else
-                ::unsetenv ("SIXTEEN_API_KEY");
+                unsetEnv ("SIXTEEN_API_KEY");
         }
     }
 };

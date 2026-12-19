@@ -106,7 +106,40 @@ void SixteenProcessor::drainAnalysis()
     {
         latest = engine.analysis().read();
         engine.analysis().copyScope (scope.data(), scopeSamples);   // the same drain: the audio thread does nothing new for the scope
+        loudnessHistory.add ((juce::Time::getMillisecondCounterHiRes() - createdMs) / 1000.0, (float) latest.shortTerm);
     }
+}
+
+sixteen::LoudnessHost SixteenProcessor::toolLoudnessHost()
+{
+    sixteen::LoudnessHost host;
+
+    host.capture = [this]
+    {
+        sixteen::LoudnessCapture c;
+        c.integrated = latest.integrated;
+        c.truePeak = latest.truePeakDb;   // the latest block's, only while a re-prepare holds the lock below
+
+        // The capture reads the tap's loudness meter, which prepare() reallocates under writerLock(): try, never block (as the drain does).
+        if (const juce::ScopedTryLock tryLock (engine.writerLock()); tryLock.isLocked() && tapPrepared.load())
+        {
+            const auto report = engine.analysis().capture (dspcore::Standard::ebuR128);
+            c.integrated = report.integrated;
+            c.truePeak = report.maxTruePeakDb;
+        }
+
+        const auto point = [] (const dspcore::LoudnessHistory::Point& p) { return sixteen::LoudnessPoint { p.seconds, (double) p.lufs }; };
+
+        for (const auto& p : loudnessHistory.points())
+            c.history.push_back (point (p));
+
+        for (const auto& p : loudnessHistory.loudest (5))   // dsp-spec 3.6: the five highest, at least 3 s apart
+            c.loudest.push_back (point (p));
+
+        return c;
+    };
+
+    return host;
 }
 
 void SixteenProcessor::copyScope (float* dest, int n) const

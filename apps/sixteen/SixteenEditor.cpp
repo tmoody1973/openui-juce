@@ -43,7 +43,7 @@ SixteenEditor::SixteenEditor (SixteenProcessor& p, Seams s)
       scopeServices (makeScopeServices()),
       tools ([&p] (int note, int velocity) { return p.getEngine().postNote (note, velocity); }, kitManifest(),
              [&p] (int pad, const std::array<int, 16>& velocities) { return p.setToolPattern (pad, velocities); },
-             p.toolSampleHost(), p.toolRackHost()),
+             p.toolSampleHost(), p.toolRackHost(), p.toolLoudnessHost()),
       panelView (registerAll (registry, services, waveformServices, deviceServices, keyboardServices, scopeServices), {}, tools),
       bridge (p, panelView),
       controller (panelView, p, [this] { return sixteenSystemPrompt (registry, kitManifest()); },
@@ -157,6 +157,7 @@ const openui::render::ComponentRegistry& SixteenEditor::registerAll (openui::ren
     openui::audio::registerScope (r, sc);
     openui::audio::registerMeter (r);
     openui::audio::registerSpectrum (r);
+    openui::audio::registerLoudnessMeter (r);
     return r;
 }
 

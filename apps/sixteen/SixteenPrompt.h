@@ -7,7 +7,7 @@
 /** `registry`'s LibrarySpec with Sixteen's identity: `id "sixteen"`, `version "0.8.0"`, root `Stack`. */
 juce::var sixteenLibrarySpec (const openui::render::ComponentRegistry& registry);
 
-/** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, `trigger_pad`, `set_pattern`, then `load_sample`, `audition_sample`, `list_modules`, `list_parameters`, `list_devices`, `add_device` and `set_effect`. */
+/** The tools the prompt lists, `{ name, description, inputSchema }`: `list_samples`, `trigger_pad`, `set_pattern`, then `load_sample`, `audition_sample`, `list_modules`, `list_parameters`, `list_devices`, `add_device`, `set_effect` and `capture_loudness`. */
 juce::var sixteenToolDescriptors();
 
 /** `toolCalls` and `bindings` on, `editMode` off, the tools above and Sixteen's preamble, which names the loaded kit
@@ -39,3 +39,9 @@ juce::String sixteenSamplesProgram();
     its Mix Knob and a Bypass switch, then a `masterOut` Card holding a `Meter` of the master peak and a `Spectrum`. A program adds
     `eq`, `comp` and `masterOut` to `root`'s Stack. The preamble is built from the same text. */
 juce::String sixteenEffectsProgram();
+
+/** The request-7 example the preamble teaches, as statements: a `broadcast` Card titled with its EBU R128 target holding a `LoudnessMeter`
+    of the loudness read-only variables, a pass/fail `TextCallout` against -23 LUFS integrated and -1 dBTP true peak, a `LineChart` of the
+    short-term history and a `Table` of the loudest moments, all from `loud`, a Query of capture_loudness refreshed every 2 s. A program adds
+    `broadcast` to `root`'s Stack. The preamble is built from the same text. */
+juce::String sixteenBroadcastProgram();

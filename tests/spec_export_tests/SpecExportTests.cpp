@@ -34,6 +34,7 @@ public:
         openui::audio::registerScope (sixteen, scopes);
         openui::audio::registerMeter (sixteen);
         openui::audio::registerSpectrum (sixteen);
+        openui::audio::registerLoudnessMeter (sixteen);
 
         const auto manifest = kitManifest();
 

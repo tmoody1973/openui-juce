@@ -269,7 +269,7 @@ namespace
                                           patternCalls.push_back ({ pad, v });
                                           return processor.setToolPattern (pad, v);
                                       },
-                                      {}, processor.toolRackHost() };
+                                      {}, processor.toolRackHost(), processor.toolLoudnessHost() };
         render::Panel panel { registry, {}, tools };
         audio::ParameterBridge bridge { processor, panel };   // after the panel: destroyed before it
         std::vector<Status> statuses;
@@ -307,6 +307,7 @@ namespace
             audio::registerScope (r, scopes);
             audio::registerMeter (r);
             audio::registerSpectrum (r);
+            audio::registerLoudnessMeter (r);
             return r;
         }
     };
@@ -335,10 +336,105 @@ public:
         synthLayout();
         synthControls();
         startingSettings();
+        broadcast();
         savedState();
     }
 
 private:
+    /** S7: `capture_loudness` from the processor's loudness history and the analysis tap, and request 7's example panel. */
+    void broadcast()
+    {
+        const auto play = [] (SixteenProcessor& p, int blocks)
+        {
+            juce::AudioBuffer<float> buffer (p.getTotalNumOutputChannels(), 512);
+
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer midi;
+
+                if (b == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 110), 0);   // a held synth note: sound before the kit loads
+
+                if (b % 24 == 0)
+                    midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 120), 10);
+
+                buffer.clear();
+                p.processBlock (buffer, midi);
+            }
+        };
+
+        beginTest ("capture_loudness matches the analysis readout");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, {}, p.toolLoudnessHost());
+            p.prepareToPlay (48000.0, 512);
+
+            // Before any sound: silence is null, never -inf, and nothing is in the history.
+            p.drainAnalysisForTesting();
+            const auto quiet = callTool (t, "capture_loudness", "{}");
+            expect (quiet.ok, quiet.message);
+            expect (quiet.data["integrated"].isVoid() && quiet.data["truePeak"].isVoid(), "silence answers null: " + juce::JSON::toString (quiet.data, true));
+            expect (quiet.data["history"].isArray() && quiet.data["history"].getArray()->isEmpty(), "no history yet");
+            expect (juce::JSON::toString (quiet.data).containsIgnoreCase ("inf") == false, "no inf in the JSON");
+
+            // 3 s of sound, then one drain (as the 30 Hz timer would): the tool answers what that drain read.
+            play (p, 3 * 48000 / 512);
+            p.drainAnalysisForTesting();
+            const auto readout = p.latestReadout();
+            const auto report = p.getEngine().analysis().capture (dspcore::Standard::ebuR128);
+            expect (std::isfinite (readout.integrated) && std::isfinite (readout.shortTerm), "the engine made sound");
+
+            const auto r = callTool (t, "capture_loudness", "{}");
+            expect (r.ok, r.message);
+            const auto* keys = r.data.getDynamicObject();
+            expect (keys != nullptr && keys->getProperties().size() == 4, "integrated, truePeak, history, loudest only (no range: dsp-spec 3.6 does not measure LRA)");
+            expect (! r.data.hasProperty ("range"));
+            expectWithinAbsoluteError ((double) r.data["integrated"], readout.integrated, 0.05, "integrated is the readout's, to 0.1 LU");
+            expectWithinAbsoluteError ((double) r.data["truePeak"], report.maxTruePeakDb, 0.05, "true peak is the max since the capture began, to 0.1 dB");
+            expect ((double) r.data["truePeak"] >= readout.truePeakDb - 0.05, "no lower than the latest block's");
+
+            const auto* history = r.data["history"].getArray();
+            const auto* loudest = r.data["loudest"].getArray();
+            expect (history != nullptr && history->size() == 1, "one drain with sound: one point");
+            expect (loudest != nullptr && loudest->size() == 1, "and it is the loudest moment");
+
+            if (history != nullptr && history->size() == 1 && loudest != nullptr && loudest->size() == 1)
+            {
+                const auto& point = history->getReference (0);
+                expectWithinAbsoluteError ((double) point["lufs"], readout.shortTerm, 0.05, "the point is the drain's short-term loudness");
+                expect (point["t"].isDouble() || point["t"].isInt(), "t is a number of seconds");
+                expectEquals (juce::JSON::toString (loudest->getReference (0)), juce::JSON::toString (point));
+            }
+
+            const auto extra = callTool (t, "capture_loudness", R"({"standard": "atsc"})");
+            expect (! extra.ok && extra.code == "tool-error", "capture_loudness takes no arguments");
+
+            sixteen::SixteenTools none ([] (int, int) { return true; }, kitManifest());
+            const auto refused = callTool (none, "capture_loudness", "{}");
+            expect (! refused.ok && refused.code == "tool-error", "a host with no loudness is a tool error");
+        }
+
+        beginTest ("request 7: the broadcast example parses, mounts and shows capture_loudness");
+        {
+            Rig r;
+            r.bridge.addReadOnly (sixteen::analysisNames());
+            sixteen::publishAnalysis (r.bridge, r.processor.latestReadout());
+            r.panel.push ("root = Stack([broadcast])\n" + sixteenBroadcastProgram());
+            r.panel.end();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            r.panel.flushForTesting();
+            expect (r.panel.diagnostics().empty(), "no diagnostics: " + problems (r.panel.diagnostics()));
+            const auto prompt = sixteenSystemPrompt (r.registry, kitManifest());
+            expect (prompt.contains (sixteenBroadcastProgram()), "the prompt teaches exactly this text");
+            expect (prompt.contains ("-23 LUFS") && prompt.contains ("-1 dBTP"), "the default target is EBU R128: -23 LUFS integrated, -1 dBTP");
+            expect (dynamic_cast<audio::LoudnessMeter*> (r.panel.reconciler().find ("loudMeter")) != nullptr, "a LoudnessMeter bound to the loudness read-only names");
+
+            for (const auto* name : { "loudVerdict", "loudChart", "loudMoments" })
+                expect (r.panel.reconciler().find (name) != nullptr, juce::String (name) + " mounted");
+        }
+    }
+
     /** S4: `audition_sample` through the preview player, every name a person can click, and the stop rules. */
     void audition()
     {
@@ -636,7 +732,7 @@ private:
         {
             std::vector<std::pair<int, int>> posted;
             sixteen::SixteenTools t ([&] (int note, int velocity) { posted.push_back ({ note, velocity }); return true; }, kitManifest());
-            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample,list_modules,list_parameters,list_devices,add_device,set_effect"));
+            expectEquals (t.toolNames().joinIntoString (","), juce::String ("list_samples,trigger_pad,set_pattern,load_sample,audition_sample,list_modules,list_parameters,list_devices,add_device,set_effect,capture_loudness"));
 
             const auto hit = callTool (t, "trigger_pad", "{\"pad\": 3, \"velocity\": 90}");
             expect (hit.ok, hit.message);
@@ -1911,7 +2007,8 @@ private:
 
             const std::vector<std::pair<juce::String, juce::StringArray>> examples {
                 { "pads", pads }, { "groove", namesOf (sixteenGrooveProgram()) }, { "1988", namesOf (sixteenLofiProgram()) },
-                { "samples", namesOf (sixteenSamplesProgram()) }, { "synth", namesOf (sixteenSynthProgram()) }, { "effects", namesOf (sixteenEffectsProgram()) } };
+                { "samples", namesOf (sixteenSamplesProgram()) }, { "synth", namesOf (sixteenSynthProgram()) }, { "effects", namesOf (sixteenEffectsProgram()) },
+                { "broadcast", namesOf (sixteenBroadcastProgram()) } };
             std::map<juce::String, juce::String> owner;
             juce::StringArray clashes;
 

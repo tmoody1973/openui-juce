@@ -374,6 +374,10 @@
     "Spectrum": {
       "signature": "Spectrum(value: number[])",
       "description": "The output's frequency spectrum as bars, low to high, in a dark display. value is $spectrum, the master output's 64 band levels in dB (20 Hz to 20 kHz), a read-only value the host keeps; never declare or write it. It takes no size: it fills its row. It only shows."
+    },
+    "LoudnessMeter": {
+      "signature": "LoudnessMeter(momentary: number, shortTerm: number, integrated: number, truePeak: number, label?: string)",
+      "description": "A broadcast loudness meter: a bar of momentary loudness and the momentary, short-term and integrated loudness (LUFS) and true peak (dBTP) as text, in a dark display, with an optional label above it. Pass the master output's $loudness_momentary, $loudness_shortterm, $loudness_integrated and $true_peak. Those are read-only values the host keeps; never declare or write them. It only shows."
     }
   },
   "componentGroups": [
@@ -859,6 +863,9 @@
       },
       "Spectrum": {
         "$ref": "#/$defs/Spectrum"
+      },
+      "LoudnessMeter": {
+        "$ref": "#/$defs/LoudnessMeter"
       }
     },
     "required": [
@@ -954,7 +961,8 @@
       "Keyboard",
       "Scope",
       "Meter",
-      "Spectrum"
+      "Spectrum",
+      "LoudnessMeter"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -4594,6 +4602,33 @@
         },
         "required": [
           "value"
+        ],
+        "additionalProperties": false
+      },
+      "LoudnessMeter": {
+        "type": "object",
+        "properties": {
+          "momentary": {
+            "type": "number"
+          },
+          "shortTerm": {
+            "type": "number"
+          },
+          "integrated": {
+            "type": "number"
+          },
+          "truePeak": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "momentary",
+          "shortTerm",
+          "integrated",
+          "truePeak"
         ],
         "additionalProperties": false
       },

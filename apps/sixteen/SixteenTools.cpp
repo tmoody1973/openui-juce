@@ -77,11 +77,13 @@ namespace sixteen
         }
     }
 
-    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s, SampleHost h, RackHost r)
-        : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)), sampleHost (std::move (h)), rackHost (std::move (r)) {}
+    SixteenTools::SixteenTools (std::function<bool (int, int)> p, juce::var kitManifest, SetPattern s, SampleHost h, RackHost r, LoudnessHost l)
+        : post (std::move (p)), manifest (std::move (kitManifest)), setPattern (std::move (s)), sampleHost (std::move (h)), rackHost (std::move (r)),
+          loudnessHost (std::move (l)) {}
 
     juce::StringArray SixteenTools::toolNames() const  { return { "list_samples", "trigger_pad", "set_pattern", "load_sample", "audition_sample",
-                                                                         "list_modules", "list_parameters", "list_devices", "add_device", "set_effect" }; }
+                                                                         "list_modules", "list_parameters", "list_devices", "add_device", "set_effect",
+                                                                         "capture_loudness" }; }
 
     void SixteenTools::call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done)
     {
@@ -105,6 +107,8 @@ namespace sixteen
             done (addDevice (args));
         else if (tool == "set_effect")
             done (setEffect (args));
+        else if (tool == "capture_loudness")
+            done (captureLoudness (args));
         else
             done (toolError ("Sixteen has no tool named " + tool + "."));
     }
@@ -472,5 +476,30 @@ namespace sixteen
             return toolError (given + " is not an effect Sixteen has; " + types);
 
         return answered (object ({ { "slot", *slot }, { "type", effectTypes[index] } }));
+    }
+
+    openui::lang::ToolResult SixteenTools::captureLoudness (const juce::var& args) const
+    {
+        if (const auto why = unexpected ("capture_loudness", args, {}); why.isNotEmpty())
+            return toolError (why);
+
+        if (! loudnessHost.capture)
+            return toolError ("This host measures no loudness.");
+
+        // A tenth, as a broadcast meter shows it; silence (-inf) is null, which JSON can hold.
+        const auto tenth = [] (double v) { return std::isfinite (v) ? juce::var (std::round (v * 10.0) / 10.0) : juce::var(); };
+        const auto list = [&tenth] (const std::vector<LoudnessPoint>& points)
+        {
+            juce::Array<juce::var> out;
+
+            for (const auto& p : points)
+                out.add (object ({ { "t", tenth (p.t) }, { "lufs", tenth (p.lufs) } }));
+
+            return out;
+        };
+
+        const auto c = loudnessHost.capture();
+        return answered (object ({ { "integrated", tenth (c.integrated) }, { "truePeak", tenth (c.truePeak) },
+                                   { "history", list (c.history) }, { "loudest", list (c.loudest) } }));
     }
 }

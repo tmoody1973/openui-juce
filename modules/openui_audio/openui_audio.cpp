@@ -12,3 +12,4 @@
 #include "components/Scope.cpp"
 #include "components/Meter.cpp"
 #include "components/Spectrum.cpp"
+#include "components/LoudnessMeter.cpp"

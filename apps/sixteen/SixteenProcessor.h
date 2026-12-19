@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LoudnessHost.h"
 #include "RackHost.h"
 #include "SampleHost.h"
 
@@ -55,6 +56,10 @@ public:
 
     /** The rack tools' host (list_devices, list_parameters, add_device): reads the engine's active set and the parameters. */
     sixteen::RackHost toolRackHost();
+
+    /** The `capture_loudness` tool's host (message thread): integrated loudness and max true peak from the analysis tap's capture, and
+        the loudness history the analysis drain keeps (seconds since this processor was made; in memory for the session, not saved). */
+    sixteen::LoudnessHost toolLoudnessHost();
 
     /** Message thread. What a Device component does to the rack. `kind` is "pads", "synth" or "effect", `slot` counts from 1.
         Switching an inactive slot on places it after the last active device (`{device}_position`, with a gesture); switching it
@@ -132,6 +137,8 @@ private:
                                            r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
                                            return r; }();
     std::array<float, scopeSamples> scope {};   // the tap's scope as of the last drain (message thread only)
+    dspcore::LoudnessHistory loudnessHistory;   // short-term loudness after each drain (message thread only)
+    const double createdMs = juce::Time::getMillisecondCounterHiRes();
     std::atomic<int> auditionRequest { 0 };   // bumped on the message thread by every audition and stop; the loader job compares it
     juce::ThreadPool loader { juce::ThreadPoolOptions{}.withThreadName ("Sixteen loader").withNumberOfThreads (1) };   // after engine: destroyed first
 

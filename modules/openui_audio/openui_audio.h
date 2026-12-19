@@ -36,3 +36,4 @@
 #include "components/Scope.h"
 #include "components/Meter.h"
 #include "components/Spectrum.h"
+#include "components/LoudnessMeter.h"

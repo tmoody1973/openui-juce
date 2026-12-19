@@ -21,6 +21,7 @@
 #include "analysis/KWeighting.cpp"
 #include "analysis/TruePeak.cpp"
 #include "analysis/Loudness.cpp"
+#include "analysis/LoudnessHistory.cpp"
 #include "analysis/Spectrum.cpp"
 #include "analysis/AnalysisTap.cpp"
 #include "midi/MidiRouter.cpp"

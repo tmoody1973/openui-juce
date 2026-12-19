@@ -70,6 +70,7 @@
 #include "analysis/TruePeak.h"
 #include "analysis/SpscQueue.h"
 #include "analysis/Loudness.h"
+#include "analysis/LoudnessHistory.h"
 #include "analysis/Spectrum.h"
 #include "analysis/AnalysisTap.h"
 #include "engine/DeviceId.h"

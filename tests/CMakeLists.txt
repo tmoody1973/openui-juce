@@ -168,7 +168,8 @@ target_sources(openui_audio_tests PRIVATE
     openui_audio_tests/KeyboardTests.cpp
     openui_audio_tests/ScopeTests.cpp
     openui_audio_tests/MeterTests.cpp
-    openui_audio_tests/SpectrumTests.cpp)
+    openui_audio_tests/SpectrumTests.cpp
+    openui_audio_tests/LoudnessMeterTests.cpp)
 target_include_directories(openui_audio_tests PRIVATE render_tests)
 target_link_libraries(openui_audio_tests PRIVATE openui_audio juce::juce_audio_processors)
 target_compile_definitions(openui_audio_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1
@@ -196,6 +197,7 @@ target_sources(dsp_tests PRIVATE
     dsp_tests/SequencerTests.cpp
     dsp_tests/MasterTests.cpp
     dsp_tests/AnalysisTests.cpp
+    dsp_tests/LoudnessHistoryTests.cpp
     dsp_tests/FxTypeDefaultsTests.cpp
     dsp_tests/FxTempoTests.cpp
     dsp_tests/MidiRouterTests.cpp

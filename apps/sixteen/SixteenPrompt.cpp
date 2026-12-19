@@ -168,6 +168,18 @@ namespace
         "meter = Meter($meter_peak_l, $meter_peak_r, \"Peak\")\n"
         "spectrum = Spectrum($spectrum)\n";
 
+    // Request 7: one Card, against EBU R128 unless the person names another target. capture_loudness refreshes every 2 s, so the card,
+    // the chart and the table follow the session; the LoudnessMeter shows the live readings. A null (silence) compares as 0: not ready.
+    const char* const broadcastStatements =
+        "broadcast = Card([CardTitle(\"Broadcast check: EBU R128\"), loudMeter, loudVerdict, loudChart, loudMoments])\n"
+        "loud = Query(\"capture_loudness\", {}, {integrated: null, truePeak: null, history: [], loudest: []}, 2)\n"
+        "loudMeter = LoudnessMeter($loudness_momentary, $loudness_shortterm, $loudness_integrated, $true_peak, \"Now\")\n"
+        "loudReady = loud.integrated >= -23.5 && loud.integrated <= -22.5 && loud.truePeak <= -1\n"
+        "loudVerdict = TextCallout(loudReady ? \"success\" : \"danger\", loudReady ? \"Ready for broadcast\" : \"Not ready yet\", "
+        "\"Integrated \" + loud.integrated + \" LUFS, true peak \" + loud.truePeak + \" dBTP. Target: -23 LUFS integrated (within 0.5 LU), true peak -1 dBTP or lower.\")\n"
+        "loudChart = LineChart(loud.history.t, [Series(\"Short-term LUFS\", loud.history.lufs)], \"linear\", \"Seconds\", \"LUFS\")\n"
+        "loudMoments = Table([Col(\"Time (s)\", loud.loudest.t, \"number\"), Col(\"Short-term LUFS\", loud.loudest.lufs, \"number\")])\n";
+
     juce::String sixteenPreamble (const juce::var& kitManifest)
     {
         return "You build the panel of Sixteen, an instrument with sixteen drum pads. Pads are numbered 1 to 16; Pad(n) plays pad n's loaded sound.\n"
@@ -232,6 +244,13 @@ namespace
                "These are read-only values the host keeps: never declare or write them. Add the Devices and masterOut to root's Stack after what is already there. "
                "Three-band EQ, a compressor and an output meter:\n"
              + sixteenEffectsProgram()
+             + "\nFor \"is this ready for broadcast?\" or any loudness check, add a broadcast Card to root's Stack after what is already there: a Query of capture_loudness "
+               "(it answers { integrated, truePeak, history: [{ t, lufs }], loudest: [{ t, lufs }] }, integrated in LUFS and truePeak, the highest since the session began, in dBTP; null means silence so far), "
+               "refreshed every 2 seconds, a LoudnessMeter of $loudness_momentary, $loudness_shortterm, $loudness_integrated and $true_peak (read-only values the host keeps: never declare or write them), "
+               "a TextCallout that passes or fails against a stated target, a LineChart of the short-term history and a Table of the loudest moments. "
+               "The target is EBU R128 broadcast unless the person names another: -23 LUFS integrated within 0.5 LU and true peak -1 dBTP or lower; name the target on the card. "
+               "If the person names another target (for example ATSC A/85: -24 LKFS within 2 dB, true peak -2 dBTP), use its numbers in the test and the card's words. A loudness check:\n"
+             + sixteenBroadcastProgram()
              + "\nSay \"1988 mode\" or \"lo-fi\" in the panel's words, never a product's name.";
     }
 }
@@ -254,6 +273,11 @@ juce::String sixteenSynthProgram()
 juce::String sixteenEffectsProgram()
 {
     return effectsStatements;
+}
+
+juce::String sixteenBroadcastProgram()
+{
+    return broadcastStatements;
 }
 
 juce::String sixteenLofiProgram()
@@ -368,7 +392,15 @@ juce::var sixteenToolDescriptors()
                                        { "required", juce::Array<juce::var> { "slot", "type" } },
                                        { "additionalProperties", false } }) } });
 
-    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample, listModules, listParameters, listDevices, addDevice, setEffect };
+    const auto captureLoudness = jsonObject ({
+        { "name", "capture_loudness" },
+        { "description", "Measure the master output's loudness so far this session (BS.1770): { integrated, truePeak, history: [{ t, lufs }], loudest: [{ t, lufs }] }. "
+                         "integrated is in LUFS, truePeak the highest true peak in dBTP, both null while there has been only silence; history is the short-term loudness once a second "
+                         "(t in seconds, the last hour), loudest the five highest short-term moments at least 3 s apart, in time order. Numbers are to 0.1." },
+        { "inputSchema", noArguments } });
+
+    return juce::Array<juce::var> { listSamples, triggerPad, setPattern, loadSample, auditionSample, listModules, listParameters, listDevices, addDevice, setEffect,
+                                    captureLoudness };
 }
 
 juce::var sixteenPromptOptions (const juce::var& kitManifest)

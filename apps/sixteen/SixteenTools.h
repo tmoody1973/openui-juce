@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LoudnessHost.h"
 #include "RackHost.h"
 #include "SampleHost.h"
 
@@ -26,7 +27,8 @@ namespace sixteen
         free slot of `kind` ("pads", "synth", "effect") on and answers `{ device, kind, slot, position }`; with no free slot it is a tool-error
         whose data carries `replaceable`, the devices of that kind that could be removed; `set_effect { slot: 1-8, type }` sets effect slot `slot`'s type
         by name through RackHost::activate (Engine::setEffectType: a new type's defaults, crossfaded; the type the slot already has changes nothing; an inactive
-        slot is switched on) and answers `{ slot, type }` with the canonical type name. Bad input answers `{ ok = false, code "tool-error", message }`. Runs on the Runtime's thread (the
+        slot is switched on) and answers `{ slot, type }` with the canonical type name. `capture_loudness {}` answers `{ integrated, truePeak, history: [{ t, lufs }],
+        loudest: [{ t, lufs }] }` from the host's LoudnessHost, every number to 0.1 (silence is null, never -inf; no loudness range: dsp-spec 3.6 does not measure it). Bad input answers `{ ok = false, code "tool-error", message }`. Runs on the Runtime's thread (the
         message thread); `post` is the engine's lock-free note inbox (Engine::postNote) and returns false when it refused. */
     class SixteenTools final : public openui::lang::ToolProvider
     {
@@ -34,7 +36,7 @@ namespace sixteen
         /** `pad` is 1 to 16; `setPattern` returns false when it refused (a null one refuses every call). */
         using SetPattern = std::function<bool (int pad, const std::array<int, 16>& velocities)>;
 
-        SixteenTools (std::function<bool (int note, int velocity)> post, juce::var kitManifest, SetPattern setPattern = {}, SampleHost samples = {}, RackHost rack = {});
+        SixteenTools (std::function<bool (int note, int velocity)> post, juce::var kitManifest, SetPattern setPattern = {}, SampleHost samples = {}, RackHost rack = {}, LoudnessHost loudness = {});
 
         juce::StringArray toolNames() const override;
         void call (const juce::String& tool, const juce::var& args, std::function<void (openui::lang::ToolResult)> done) override;
@@ -49,6 +51,7 @@ namespace sixteen
         openui::lang::ToolResult listParameters (const juce::var& args) const;
         openui::lang::ToolResult addDevice (const juce::var& args) const;
         openui::lang::ToolResult setEffect (const juce::var& args) const;
+        openui::lang::ToolResult captureLoudness (const juce::var& args) const;
         void auditionTool (const juce::var& args, std::function<void (openui::lang::ToolResult)> done);
 
         std::function<bool (int, int)> post;
@@ -56,6 +59,7 @@ namespace sixteen
         SetPattern setPattern;
         SampleHost sampleHost;
         RackHost rackHost;
+        LoudnessHost loudnessHost;
 
         /** What is auditioning, kept on the message thread (the engine's flag lags one audio block). Shared with the host's
             answer so that an answer landing after these tools are gone touches nothing of theirs. */

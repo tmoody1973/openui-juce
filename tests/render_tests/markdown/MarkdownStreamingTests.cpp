@@ -139,7 +139,9 @@ namespace
     double loadAverage()
     {
         double load[3] = { 0, 0, 0 };
-        getloadavg (load, 3);
+       #if ! JUCE_WINDOWS
+        getloadavg (load, 3);   // POSIX only; on Windows the load is unknown and logged as 0 (not loaded)
+       #endif
         return load[0];
     }
 }

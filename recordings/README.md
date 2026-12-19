@@ -13,6 +13,7 @@ The build embeds every `*.openui.txt` file in this folder into Sixteen.
 - `05-bass-synth.openui.txt`: request "A bass synth, two detuned oscillators, slow attack." (typed with a full stop), model claude-sonnet-5-5, recorded 2026-12-18. It is a real, unedited response, captured live. It edits the panel from 04 by statement name, so replay it after 01 to 04.
 - `06-eq-compressor-meter.openui.txt`: request "Three-band EQ, a compressor and an output meter", model claude-sonnet-5-5, recorded 2026-12-19. It is a real, unedited response, captured live. It edits the panel from 05 by statement name, so replay it after 01 to 05. The EQ and compressor follow the bass synth (each effect takes the device above it).
 - `07-broadcast-check.openui.txt`: request "Is this ready for broadcast?", model claude-sonnet-5-5, recorded 2026-12-19. It is a real, unedited response, captured live. It adds a broadcast card to the panel from 06 by statement name, so replay it after 01 to 06. The verdict, chart and table come from the live `capture_loudness` query, so on replay they show whatever is playing at the time, not the original mix.
+- `08-bass-and-delay.openui.txt`: request "Add a bass synth and a delay after it," (typed with the trailing comma), model claude-sonnet-5-5, recorded 2026-12-19. It is a real, unedited response, captured live. It adds Bass 2 (synth slot 2) and a delay (effect slot 3) under the panel from 07 by statement name, so replay it after 01 to 07. The delay takes the device directly above it, so it echoes Bass 2.
 
 ## What is in a file
 

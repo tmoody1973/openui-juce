@@ -21,7 +21,7 @@ This reply, from [`examples/hello-openui`](examples/hello-openui/):
 
 ```
 root = Stack([card])
-card = Card([header, body])
+card = Card([header, body], "sunk")
 header = CardHeader("Hello, OpenUI", "A recorded reply, streamed into native JUCE controls")
 body = Stack([volume, readout, gauge, buttons], "column", "m")
 $volume = [40]
@@ -61,8 +61,8 @@ shows the latest result.
 ### Download (macOS)
 
 Get the `.dmg` from the [latest release](https://github.com/tmoody1973/openui-juce/releases/latest). It is signed with
-a Developer ID and notarised by Apple, so it opens without a Gatekeeper warning. The apps are built for Apple Silicon
-Macs running macOS 26 or later.
+a Developer ID and notarised by Apple, so it opens without a Gatekeeper warning. The apps and plugins are universal
+(Apple Silicon and Intel) and run on macOS 12 or later.
 
 Inside:
 

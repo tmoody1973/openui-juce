@@ -13,8 +13,8 @@ Windows. The [README](../README.md) has the short version.
    - `Sixteen.component` and `Sixteen FX.component` to `~/Library/Audio/Plug-Ins/Components`
 4. Rescan plugins in your host, or restart it.
 
-**Requirements.** The binaries are built for Apple Silicon (arm64) and need macOS 26 or later. They will not run on an
-Intel Mac.
+**Requirements.** The binaries are universal (Apple Silicon and Intel, `arm64` and `x86_64`) and run on macOS 12 or
+later.
 
 **Gatekeeper.** The disk image, the apps and the plugins are signed with a Developer ID and notarised by Apple (Apple
 has checked them for malware and recorded the result; the ticket is stapled to each file, so the check also works

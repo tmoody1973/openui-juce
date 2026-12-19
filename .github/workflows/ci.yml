@@ -1,6 +1,6 @@
 # Builds and tests the renderer, the audio binding and the engine on macOS, Linux and Windows.
 # macOS builds every target (Sixteen's Standalone, VST3 and AU, and the gallery) and runs every test group;
-# Linux and Windows build and run the renderer and DSP test programs. No secrets: no test needs a key or the network
+# Linux and Windows build the renderer and DSP test programs and run the portable ones. No secrets: no test needs a key or the network
 # (the live-mode tests talk to a loopback server on 127.0.0.1).
 
 name: CI
@@ -23,9 +23,10 @@ defaults:
     shell: bash   # bash -eo pipefail on every runner (Git Bash on Windows), so a piped test run still fails the step
 
 env:
-  # The test programs Linux and Windows build, and the ctest names they register (fixture_runner registers two).
+  # The test programs Linux and Windows build, and the ctest names they run (fixture_runner registers two).
   PORTABLE_TARGETS: lang_tests fixture_runner render_tests openui_audio_tests dsp_tests transport_tests spec_export_tests
-  PORTABLE_TESTS: ^(lang_tests|fixtures|prefix_stream|render_tests|openui_audio_tests|dsp_tests|transport_tests|spec_export_tests)$
+  # render_tests is built but not run here: its geometry assertions are calibrated on macOS system fonts; macOS runs it.
+  PORTABLE_TESTS: ^(lang_tests|fixtures|prefix_stream|openui_audio_tests|dsp_tests|transport_tests|spec_export_tests)$
 
 jobs:
   macos:
@@ -80,7 +81,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   portable:
-    name: ${{ matrix.name }}, renderer and DSP tests
+    name: ${{ matrix.name }}, build all tests, run portable ones
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -123,7 +124,9 @@ jobs:
             libasound2-dev libjack-jackd2-dev \
             libfreetype-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev \
-            libegl-dev libglu1-mesa-dev mesa-common-dev
+            libegl-dev libglu1-mesa-dev mesa-common-dev locales
+          # lang_tests switches to a comma-decimal locale (HardeningTests review 4). Windows' UCRT has de_DE.UTF-8 built in.
+          sudo locale-gen de_DE.UTF-8
 
       - name: Configure
         run: ${{ matrix.configure }}

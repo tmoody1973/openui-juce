@@ -39,6 +39,8 @@ Add the module to your CMake project (C++20, JUCE 9) and link it:
 ```cmake
 juce_add_module(path/to/openui-juce/modules/openui_juce)
 target_link_libraries(YourApp PRIVATE openui_juce juce::juce_gui_basics)
+# No web view or curl: without these, JUCE on Linux also needs the webkit2gtk and libcurl development packages.
+target_compile_definitions(YourApp PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 ```
 
 `tests/hello_openui_tests` streams this recording through the same calls, headless, and checks the finished panel.

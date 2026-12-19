@@ -116,7 +116,8 @@ many, is reported in `Panel::diagnostics()` and never stops the rest of the pane
 `openui-spec.json`:
 
 ```cpp
-juce::File ("openui-spec.json").replaceWithText (juce::JSON::toString (registry.librarySpec()));
+juce::File::getCurrentWorkingDirectory().getChildFile ("openui-spec.json")
+    .replaceWithText (juce::JSON::toString (registry.librarySpec()));
 ```
 
 `Gauge` adds three entries to it:

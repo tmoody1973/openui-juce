@@ -72,8 +72,10 @@ writes to `build/release/`.
 
 ## 3. Build from source on Linux
 
-CI builds the renderer and DSP test programs on Ubuntu and runs them (the `ubuntu-latest` runner). Sixteen, the gallery and
-the example apps are not built on Linux in CI, so they are untested there; AU is macOS only.
+CI builds seven test programs on Ubuntu (the `ubuntu-latest` runner): language, fixtures, renderer, audio binding, DSP,
+transport and spec export, the list in the commands below. It runs all of them but `render_tests`. Sixteen, the gallery,
+the example apps and their test programs, `dsp_alloc` and `dsp_render` are not built on Linux in CI, so they are untested
+there; AU is macOS only.
 
 Install the packages the CI job installs:
 

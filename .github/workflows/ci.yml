@@ -1,13 +1,15 @@
 # Builds and tests the renderer, the audio binding and the engine on macOS, Linux and Windows.
 # macOS builds every target (Sixteen's Standalone, VST3 and AU, and the gallery) and runs every test group;
-# Linux and Windows build the renderer and DSP test programs and run the portable ones. No secrets: no test needs a key or the network
+# Linux and Windows build seven test programs (PORTABLE_TARGETS below: language, fixtures, renderer, audio binding, DSP,
+# transport, spec export) and run all but render_tests; Sixteen's and the example's tests, dsp_alloc and dsp_render are
+# macOS only. No secrets: no test needs a key or the network
 # (the live-mode tests talk to a loopback server on 127.0.0.1).
 
 name: CI
 
 on:
   push:
-    branches: [main, install-quality]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

@@ -35,5 +35,11 @@ juce_add_module("${CMAKE_SOURCE_DIR}/dsp_core")
 add_subdirectory(apps/sixteen)
 add_subdirectory(apps/gallery)
 
+# examples/: small apps that use only the renderer's public API. On by default; CI's macOS job builds them with everything else.
+option(OPENUI_BUILD_EXAMPLES "Build the examples under examples/" ON)
+if(OPENUI_BUILD_EXAMPLES)
+    add_subdirectory(examples/hello-openui)
+endif()
+
 enable_testing()
 add_subdirectory(tests)

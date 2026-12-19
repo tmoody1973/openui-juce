@@ -1,0 +1,12 @@
+]]>openui:content?library=hello%400.1.0
+root = Stack([card])
+card = Card([header, body])
+header = CardHeader("Hello, OpenUI", "A recorded reply, streamed into native JUCE controls")
+body = Stack([volume, readout, gauge, buttons], "column", "m")
+$volume = [40]
+volume = Slider("volume", "continuous", 0, 100, 1, [40], "Volume", {}, $volume)
+readout = TextContent("Volume is " + $volume[0])
+gauge = Gauge($volume[0], 100, "Volume")
+buttons = Buttons([reset])
+reset = Button("Reset", @Reset($volume), "secondary")
+]]>openui:end

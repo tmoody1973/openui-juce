@@ -452,6 +452,19 @@ target_compile_definitions(transport_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 
 add_test(NAME transport_tests COMMAND transport_tests)
 set_tests_properties(transport_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
 
+# examples/hello-openui (OPENUI_BUILD_EXAMPLES): its recording through the calls the app makes, headless; and the
+# custom-components page quoting the example's Gauge. No window.
+if(TARGET HelloOpenUIData)
+    openui_add_test_app(hello_openui_tests)
+    target_sources(hello_openui_tests PRIVATE
+        openui_audio_tests/Main.cpp
+        hello_openui_tests/HelloOpenUITests.cpp)
+    target_compile_definitions(hello_openui_tests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 OPENUI_REPO_ROOT="${CMAKE_SOURCE_DIR}")
+    target_link_libraries(hello_openui_tests PRIVATE HelloOpenUIData)
+    add_test(NAME hello_openui_tests COMMAND hello_openui_tests)
+    set_tests_properties(hello_openui_tests PROPERTIES FAIL_REGULAR_EXPRESSION "JUCE Assertion failure")
+endif()
+
 # R12: the exported LibrarySpecs (openui-spec.json, apps/sixteen/openui-spec.json) are current and the C++ system prompt
 # matches the reference generator's goldens byte for byte. Links the kit for the manifest Sixteen's preamble names. No window.
 openui_add_test_app(spec_export_tests)

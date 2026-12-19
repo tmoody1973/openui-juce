@@ -126,6 +126,15 @@ namespace sixteen
         report (Status::Kind::restored, "Restored");
     }
 
+    void RequestController::applyHostPatch (const juce::String& patch)
+    {
+        if (running || panel.isStreaming() || panel.runtime().programText().isEmpty())
+            return;
+
+        panel.applyPatch (patch);
+        processor.setPanelSource (panelSourceNow (openui::transport::parseStoredMessage (processor.panelSource()).context));
+    }
+
     void RequestController::setPadsShown (int n)
     {
         padsShown = n;

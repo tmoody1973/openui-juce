@@ -57,6 +57,10 @@ namespace sixteen
             state with no panel clears the panel instead and reports Cleared (the window shows its empty state again). */
         void restore (const juce::String& storedMessage);
 
+        /** A host-side edit of the program shown (the rack's card order, RackOrder.h): merged by statement name as a patch and
+            saved with the panel, so the saved source matches the screen. Does nothing while a request runs or with no program. */
+        void applyHostPatch (const juce::String& patch);
+
         /** The last request's reply as it arrived so far (all of it once Done): statements and any words around them. */
         const juce::String& reply() const  { return received; }
 

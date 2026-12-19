@@ -1,5 +1,6 @@
 #include "SixteenEditor.h"
 #include "AnalysisFeed.h"
+#include "RackOrder.h"
 #include "SixteenProcessor.h"
 #include "SixteenPrompt.h"
 
@@ -216,7 +217,11 @@ openui::audio::DeviceServices SixteenEditor::makeDeviceServices()
     d.applyStartingSettings = [this] (juce::String kind, int slot, const juce::var& settings) { return owner.applyStartingSettings (kind, slot, settings); };
     d.removed = [this] (juce::String kind, int slot) { return owner.isDeviceRemoved (kind, slot); };
     d.applySettingChanges = [this] (juce::String kind, int slot, const juce::var& settings) { return owner.applySettingChanges (kind, slot, settings); };
-    d.move = [this] (juce::String kind, int slot, int position) { owner.moveDevice (kind, slot, position); };
+    d.move = [this] (juce::String kind, int slot, int position)
+    {
+        owner.moveDevice (kind, slot, position);
+        keepCardsInRackOrder();   // a header key is clicked outside any reconcile pass: the cards move at once
+    };
     d.remove = [this] (juce::String kind, int slot) { owner.removeDevice (kind, slot); };
     d.source = [this] (int slot)
     {
@@ -326,6 +331,21 @@ void SixteenEditor::timerCallback()
     sixteen::publishAnalysis (bridge, readout);
     sixteen::publishSampleSeconds (bridge, owner.sampleSecondsUsed());
     refreshRack();
+    keepCardsInRackOrder();   // a spoken position edit moves a device inside a reconcile pass; its card follows here
+}
+
+/** CLAUDE.md 4.3, audio follows the order shown (Tarik: "cards move too"): when root's Device cards are out of rack order, a
+    host patch re-sorts them, so the saved panel source matches the screen. Message thread, never inside a reconcile pass. */
+void SixteenEditor::keepCardsInRackOrder()
+{
+    const auto patch = sixteen::rackOrderPatch (panelView.runtime().programText(), [this] (const juce::String& name)
+    {
+        const auto* d = dynamic_cast<openui::audio::Device*> (panelView.reconciler().find (name));
+        return d != nullptr && d->isOn() ? owner.devicePosition (d->kindName(), d->slotNumber()) : 0;
+    });
+
+    if (patch.isNotEmpty())
+        controller.applyHostPatch (patch);
 }
 
 /** The right column and the empty slot, from the engine's rack and routing (decision 024), never from the program. Polled here on

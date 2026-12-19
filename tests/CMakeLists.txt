@@ -305,6 +305,7 @@ set(sixteen_editor_sources
     ${CMAKE_SOURCE_DIR}/apps/sixteen/MasterCard.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/PadKeys.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/Recordings.cpp
+    ${CMAKE_SOURCE_DIR}/apps/sixteen/RackOrder.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/RequestController.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenEditor.cpp
     ${CMAKE_SOURCE_DIR}/apps/sixteen/SixteenPrompt.cpp

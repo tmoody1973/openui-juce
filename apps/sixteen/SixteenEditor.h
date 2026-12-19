@@ -101,6 +101,7 @@ private:
     void timerCallback() override;
     void flashPlayedPads();
     void refreshRack();
+    void keepCardsInRackOrder();
     void prefill (const juce::String& text);
     void showWords (const juce::String& text);
 

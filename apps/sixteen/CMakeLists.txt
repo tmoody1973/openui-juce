@@ -52,6 +52,7 @@ function(sixteen_add_plugin target product_name plugin_code is_synth)
         MasterCard.cpp
         PadKeys.cpp
         Recordings.cpp
+        RackOrder.cpp
         RequestController.cpp
         SixteenProcessor.cpp
         SixteenEditor.cpp

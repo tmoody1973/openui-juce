@@ -83,6 +83,8 @@ jobs:
   portable:
     name: ${{ matrix.name }}, build all tests, run portable ones
     runs-on: ${{ matrix.os }}
+    env:
+      OPENUI_SKIP_WALL_CLOCK: "1"   # lang_tests' 2-second streaming bound runs on macOS only (shared runners are slower)
     strategy:
       fail-fast: false
       matrix:

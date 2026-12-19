@@ -156,7 +156,14 @@ public:
         }
 
         const auto elapsed = juce::Time::getMillisecondCounterHiRes() - start;
-        expect (elapsed < 2000.0, "2000 pushes took " + juce::String (elapsed, 0) + " ms");
+        const auto took = "2000 pushes took " + juce::String (elapsed, 0) + " ms";
+
+        // The wall-clock bound runs locally and on macOS CI; the shared Linux and Windows runners set
+        // OPENUI_SKIP_WALL_CLOCK=1 (owner's ruling, December 19, 2026) and only log the time.
+        if (juce::SystemStats::getEnvironmentVariable ("OPENUI_SKIP_WALL_CLOCK", {}) == "1")
+            logMessage (took + " (wall-clock bound skipped on this runner)");
+        else
+            expect (elapsed < 2000.0, took);
 
         beginTest ("review 6: a root that is a reference serializes as root");
         const auto evaluated = evaluateText ("root = page\npage = Card(\"x\", [])");

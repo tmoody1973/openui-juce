@@ -37,7 +37,7 @@ namespace
             setSize (460, 460);
         }
 
-        void resized() override  { panel.setBounds (getLocalBounds()); }
+        void resized() override  { panel.setBounds (getLocalBounds().reduced (16)); }
 
     private:
         render::ComponentRegistry registry = makeRegistry();   // filled before the Panel, which reads it once

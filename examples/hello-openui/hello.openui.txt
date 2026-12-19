@@ -1,6 +1,6 @@
 ]]>openui:content?library=hello%400.1.0
 root = Stack([card])
-card = Card([header, body])
+card = Card([header, body], "sunk")
 header = CardHeader("Hello, OpenUI", "A recorded reply, streamed into native JUCE controls")
 body = Stack([volume, readout, gauge, buttons], "column", "m")
 $volume = [40]

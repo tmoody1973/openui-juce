@@ -205,7 +205,7 @@ namespace openui::audio
 
         applyType();
 
-        // Spoken edits (position, input, bypass): the host applies only a value that changed since it last applied one.
+        // Spoken edits (position, input, bypass): the host applies them at the first mount and once after each new reply that wrote this Device.
         if (services.applySettingChanges != nullptr && settings.getDynamicObject() != nullptr && (services.removed == nullptr || ! services.removed (kind, slot)))
             refusedKeys.addArray (services.applySettingChanges (kind, slot, settings));
 

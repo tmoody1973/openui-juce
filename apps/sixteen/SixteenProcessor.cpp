@@ -217,16 +217,7 @@ void SixteenProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto panelNode = tree.getChildWithName (dspcore::savedstate::panel);
     panelNode.setProperty ("placed", dspcore::savedstate::writeFlags (placed), nullptr);
     panelNode.setProperty ("removed", dspcore::savedstate::writeFlags (removed), nullptr);
-
-    {
-        const juce::ScopedLock lock (panelLock);
-        auto* values = new juce::DynamicObject();
-
-        for (const auto& v : programValues)
-            values->setProperty (v.name, v.value);
-
-        panelNode.setProperty ("programValues", juce::JSON::toString (juce::var (values), true), nullptr);
-    }
+    panelNode.setProperty ("editsApplied", dspcore::savedstate::writeFlags (editsApplied), nullptr);
 
     juce::MemoryOutputStream stream (destData, false);
     tree.writeToStream (stream);
@@ -256,16 +247,10 @@ void SixteenProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto panelNode = restored.getChildWithName (dspcore::savedstate::panel);   // none saved (an older project): all false
     dspcore::savedstate::readFlags (panelNode["placed"].toString(), placed);
     dspcore::savedstate::readFlags (panelNode["removed"].toString(), removed);
+    dspcore::savedstate::readFlags (panelNode["editsApplied"].toString(), editsApplied);   // none saved: the first mount applies
 
-    {
-        const juce::ScopedLock lock (panelLock);   // none saved (an older project): nothing applied yet, so the first mount applies
-        programValues.clear();
-
-        const auto parsed = juce::JSON::parse (panelNode["programValues"].toString());   // held: it owns the object
-
-        if (const auto* values = parsed.getDynamicObject())
-            programValues = values->getProperties();
-    }
+    for (auto& reply : appliedIn)   // a restored Device has applied for every reply so far: only a new one re-applies
+        reply = replyNumber.load();
     ++hostRestores;   // after the source: an editor that sees the count move reads the new source
     loadPadsInBackground();
 }
@@ -432,12 +417,7 @@ void SixteenProcessor::setDeviceActive (const juce::String& kind, int slot, bool
     removed[(size_t) *id] = false;   // off: its Device left the panel, so the mark goes with it; on: it is back on the rack
 
     if (! on)   // its Device left the panel: a Device written again is a first mount, and applies its spoken edits
-    {
-        const juce::ScopedLock lock (panelLock);
-
-        for (const auto* key : { "position", "input", "bypass" })
-            programValues.remove (dspcore::deviceName (*id) + "_" + key);
-    }
+        editsApplied[(size_t) *id] = false;
 
     engine.setActive (*id, on);
 }
@@ -639,6 +619,11 @@ juce::StringArray SixteenProcessor::applySettingChanges (const juce::String& kin
     if (! id.has_value() || object == nullptr)
         return refused;
 
+    const auto d = (size_t) *id;
+    const auto apply = ! editsApplied[d] || writtenIn[d] > appliedIn[d];   // the first mount, or a new reply wrote it
+    editsApplied[d] = true;
+    appliedIn[d] = juce::jmax (appliedIn[d].load(), writtenIn[d].load());
+
     for (const auto* name : { "position", "input", "bypass" })
     {
         const juce::String key (name);
@@ -666,14 +651,8 @@ juce::StringArray SixteenProcessor::applySettingChanges (const juce::String& kin
             continue;
         }
 
-        {
-            const juce::ScopedLock lock (panelLock);
-
-            if (programValues.contains (parameterId) && programValues[parameterId].toString() == canonical)
-                continue;   // the program says what it said before: a person's later change stands
-
-            programValues.set (parameterId, canonical);
-        }
+        if (! apply)
+            continue;   // checked, not applied: no new reply wrote this Device, so a person's later change stands
 
         if (key == "position")
             moveDevice (kind, slot, canonical.getIntValue());
@@ -684,6 +663,23 @@ juce::StringArray SixteenProcessor::applySettingChanges (const juce::String& kin
     }
 
     return refused;
+}
+
+void SixteenProcessor::beginReply()  { ++replyNumber; }
+
+void SixteenProcessor::replyWroteDevices (const juce::String& replyText)
+{
+    // ponytail: a text scan of `Device("kind", slot`; the parser has no per-reply statement list. A Device written with odd spacing
+    // inside its first two arguments still matches; one built by an expression would not (the prompt never writes one).
+    for (auto rest = replyText; rest.contains ("Device("); )
+    {
+        rest = rest.fromFirstOccurrenceOf ("Device(", false, false);
+        const auto kind = rest.fromFirstOccurrenceOf ("\"", false, false).upToFirstOccurrenceOf ("\"", false, false);
+        const auto slot = rest.fromFirstOccurrenceOf (",", false, false).trimStart().getIntValue();
+
+        if (const auto id = rackDevice (kind, slot))
+            writtenIn[(size_t) *id] = replyNumber.load();
+    }
 }
 
 bool SixteenProcessor::setDeviceEffectType (int slot, const juce::String& type)

@@ -32,8 +32,8 @@ namespace openui::audio
 
         /** Controller ruling on S9. Called each time a Device that holds its slot (and is not removed) is updated with the reply
             ended, just after `setActive` on the first time, with its `settings`. The host applies the keys that are spoken edits
-            (`position`, `input`, `bypass`) when the device first mounts and whenever a value differs from the one it last applied
-            from the program, so the same value on a re-parse never undoes a person's click. Returns the keys it could not use;
+            (`position`, `input`, `bypass`) when the device first mounts and once after each new reply that wrote its statement,
+            so a re-parse, a reopen or a reply that leaves the Device alone never undoes a person's click. Returns the keys it could not use;
             the Device reports them as it does the starting settings'. */
         std::function<juce::StringArray (juce::String kind, int slot, const juce::var& settings)> applySettingChanges;
 

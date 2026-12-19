@@ -146,6 +146,7 @@ namespace sixteen
     void RequestController::begin (const juce::String& text)
     {
         running = true;
+        processor.beginReply();   // a new reply: the Devices it writes re-apply their spoken edits when it ends
 
         if (editing)
         {
@@ -183,6 +184,7 @@ namespace sixteen
             return;
 
         running = false;
+        processor.replyWroteDevices (received);   // before the panel ends, so each Device it wrote applies once, when it settles
         finishPanel();
 
         juce::DynamicObject::Ptr context = new juce::DynamicObject();
@@ -203,6 +205,7 @@ namespace sixteen
             return;
 
         running = false;
+        processor.replyWroteDevices (received);
         finishPanel();
         processor.setPanelSource (editing ? panelSourceNow (replaying.context)
                                           : openui::transport::writeStoredMessage (replaying.content, replaying.context, library));

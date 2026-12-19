@@ -2589,6 +2589,21 @@ private:
             return r.processor.effectSource (1).name;
         };
         const auto deviceIn = [] (Rig& r, const char* statement) { return dynamic_cast<audio::Device*> (r.panel.reconciler().find (statement)); };
+        // A new reply that writes `program`, as RequestController marks one (fix round 1): only a new reply re-applies a Device's edits.
+        const auto reply = [] (Rig& r, const juce::String& program)
+        {
+            r.processor.beginReply();
+            r.panel.beginPatch();   // streamed, as RequestController sends a reply: the panel renders it open, then ended
+            r.panel.pushPatch (program);
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            r.processor.replyWroteDevices (program);
+            r.panel.endPatch();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+            r.panel.flushForTesting();
+            formtest::fmPump();
+        };
 
         beginTest ("spoken move changes the device position");
         {
@@ -2598,7 +2613,7 @@ private:
             expect (r.processor.devicePosition ("synth", 1) == 3 && r.processor.devicePosition ("synth", 2) == 4, "the synths shift down one");
             expectEquals (heard (r), juce::String ("Pads"), "Auto: it now hears the pads, the device above it");
 
-            patch (r, delayWith ("{position: 4}"));   // "move the delay after the bass"
+            reply (r, delayWith ("{position: 4}"));   // "move the delay after the bass"
             expectEquals (r.processor.devicePosition ("effect", 1), 4, "the edit moves it");
             expect (r.processor.devicePosition ("synth", 1) == 2 && r.processor.devicePosition ("synth", 2) == 3, "the devices between move up one");
             expectEquals (heard (r), juce::String ("Synth 2"), "and the sound follows: it hears the bass");
@@ -2611,7 +2626,7 @@ private:
             load (r, delayWith ("{}"));
             expectEquals (heard (r), juce::String ("Synth 2"), "after the bass, Auto hears the bass");
 
-            patch (r, delayWith ("{input: \"Synth 2 pre-filter\"}"));   // "move the delay before the synth's filter"
+            reply (r, delayWith ("{input: \"Synth 2 pre-filter\"}"));   // "move the delay before the synth's filter"
             const auto* input = dynamic_cast<juce::AudioParameterChoice*> (r.processor.parameters().getParameter ("fx1_input"));
             expectEquals (input->getCurrentChoiceName(), juce::String ("Synth 2 pre-filter"));
             expectEquals (heard (r), juce::String ("Synth 2 pre-filter"), "the engine routes the synth's pre-filter tap into the delay");
@@ -2626,15 +2641,15 @@ private:
             GestureLog log (r.processor);
             auto* bypass = buttonIn (deviceIn (r, "dly"), "Bypass");
 
-            patch (r, delayWith ("{bypass: true}"));   // "bypass the delay"
+            reply (r, delayWith ("{bypass: true}"));   // "bypass the delay"
             expect (r.hostValue ("fx1_bypass") > 0.5f, "the edit bypasses fx1");
             expect (log.began.contains ("fx1_bypass"), "with a gesture, through the parameter the header switch writes (spec 4 crossfade)");
             expect (bypass != nullptr && formtest::fmWaitFor ([bypass] { return bypass->getToggleState(); }, 2000), "the header switch shows it");
 
-            patch (r, delayWith ("{bypass: false}"));
+            reply (r, delayWith ("{bypass: false}"));
             expect (r.hostValue ("fx1_bypass") < 0.5f, "and back in");
 
-            patch (r, delayWith ("{bypass: \"yes\"}"));
+            reply (r, delayWith ("{bypass: \"yes\"}"));
             expect (r.hostValue ("fx1_bypass") < 0.5f, "a value of the wrong kind changes nothing");
             expect (problems (r.panel.diagnostics()).contains ("bypass"), "and is reported: " + problems (r.panel.diagnostics()));
         }
@@ -2655,8 +2670,10 @@ private:
                 formtest::fmPump();
                 expect (r.hostValue ("fx1_bypass") > 0.5f && r.processor.devicePosition ("effect", 1) == 3, "the clicks took");
 
-                patch (r, program);   // a re-parse with the same values
-                patch (r, program + "note = TextContent(\"later\")\n");   // a merge that edits something else
+                patch (r, program);   // a re-parse of the same reply (no new reply)
+                r.processor.beginReply();   // a new reply that edits something else and does not write the Device
+                r.processor.replyWroteDevices ("note = TextContent(\"later\")\n");
+                patch (r, program + "note = TextContent(\"later\")\n");
                 expect (r.hostValue ("fx1_bypass") > 0.5f, "the person's bypass stands");
                 expectEquals (r.processor.devicePosition ("effect", 1), 3, "the person's move stands");
 
@@ -2670,9 +2687,99 @@ private:
             expect (reopened.hostValue ("fx1_bypass") > 0.5f, "still bypassed after the reopen");
             expectEquals (reopened.processor.devicePosition ("effect", 1), 3, "still at 3 after the reopen");
 
-            patch (reopened, delayWith ("{bypass: true, input: \"Auto\"}"));
-            patch (reopened, program);   // the model writes a different value: that one applies
-            expect (reopened.hostValue ("fx1_bypass") < 0.5f, "a changed value from the model applies");
+            reply (reopened, program);   // a new reply that writes the Device again, same values: they apply
+            expect (reopened.hostValue ("fx1_bypass") < 0.5f, "a new reply re-applies the Device's settings");
+        }
+
+        // Through RequestController and a replay, as a person asking twice would: each request is a new reply that re-sends the Device.
+        const auto spokenRig = [delayWith] (const juce::String& request, const juce::String& settings)
+        {
+            const auto patchText = "dly = Device(\"effect\", 1, [], \"Delay\", null, " + settings + ")\n";
+            return std::make_unique<Rig> ([request, patchText] (const juce::String& asked)
+            {
+                transport::StoredMessage m;
+                m.content = patchText;
+                m.ended = true;
+                return asked == request ? std::optional<transport::StoredMessage> (m) : std::nullopt;
+            });
+        };
+        const auto ask = [this] (Rig& r, const juce::String& request)
+        {
+            r.statuses.clear();
+            r.controller->setMode (RequestController::Mode::replay);
+            r.controller->build (request);
+            expect (r.waitForEnd(), "the reply to \"" + request + "\" ended");
+            formtest::fmPump();
+            r.panel.flushForTesting();
+        };
+
+        beginTest ("repeated spoken bypass applies after a click");
+        {
+            auto r = spokenRig ("bypass the delay", "{bypass: true}");
+            load (*r, delayWith ("{}"));
+            ask (*r, "bypass the delay");
+            expect (r->hostValue ("fx1_bypass") > 0.5f, "the first request bypasses the delay");
+
+            if (auto* b = buttonIn (deviceIn (*r, "dly"), "Bypass"))
+                b->triggerClick();   // the person brings it back with the header switch
+
+            formtest::fmPump();
+            expect (r->hostValue ("fx1_bypass") < 0.5f, "the click un-bypasses it");
+
+            ask (*r, "bypass the delay");   // the same words, the same {bypass: true}
+            expect (r->hostValue ("fx1_bypass") > 0.5f, "asked again, it bypasses again");
+        }
+
+        beginTest ("repeated spoken move applies after a click");
+        {
+            auto r = spokenRig ("move the delay up", "{position: 3}");
+            load (*r, delayWith ("{}"));   // pads 1, synth 1 2, the bass 3, the delay 4
+            ask (*r, "move the delay up");
+            expectEquals (r->processor.devicePosition ("effect", 1), 3, "the first request moves it to 3");
+
+            if (auto* b = buttonIn (deviceIn (*r, "dly"), "Down"))
+                b->triggerClick();
+
+            formtest::fmPump();
+            expectEquals (r->processor.devicePosition ("effect", 1), 4, "the person's Down click puts it back at 4");
+
+            ask (*r, "move the delay up");
+            expectEquals (r->processor.devicePosition ("effect", 1), 3, "asked again, it moves to 3 again");
+        }
+
+        beginTest ("remove closes the gap");
+        {
+            SixteenProcessor p;
+            sixteen::SixteenTools t ([] (int, int) { return true; }, kitManifest(), {}, {}, p.toolRackHost());
+            p.setDeviceActive ("synth", 2, true);
+            p.setDeviceActive ("effect", 1, true);   // pads 1, synth1 2, synth2 3, fx1 4
+            p.getEngine().rebuildConnections();
+            expectEquals (p.effectSource (1).name, juce::String ("Synth 2"), "the effect hears the device above it");
+
+            GestureLog log (p);
+            expect (callTool (t, "remove_device", R"({"device": "synth2"})").ok);
+            expect (p.devicePosition ("pads", 1) == 1 && p.devicePosition ("synth", 1) == 2, "the devices above keep their places");
+            expectEquals (p.devicePosition ("effect", 1), 3, "the device after it moves up one");
+            expect (log.began.contains ("fx1_position") && ! log.began.contains ("synth1_position"), "only the later device's position is written");
+            p.getEngine().rebuildConnections();
+            expectEquals (p.effectSource (1).name, juce::String ("Synth 1"), "and the routing follows: it now hears synth 1");
+        }
+
+        beginTest ("prompt pairs position with root order");
+        {
+            Rig r;
+            const auto prompt = sixteenSystemPrompt (r.registry, kitManifest());
+            const auto sentenceWith = [&prompt] (const juce::String& needle)
+            {
+                const auto at = prompt.indexOf (needle);
+                return at < 0 ? juce::String() : prompt.substring (prompt.substring (0, at).lastIndexOf (". ") + 2).upToFirstOccurrenceOf (". ", false, false);
+            };
+            const auto move = sentenceWith ("To move a device");
+            expect (move.contains ("{position:") && move.contains ("root"), "a spoken move sets position and moves the Device in root: " + move);
+            const auto under = sentenceWith ("directly under the device it serves");
+            expect (under.contains ("position"), "an effect placed under its source sets position to match: " + under);
+            expect (prompt.contains ("write only the statements you change"), "edit mode: only changed statements");
+            expect (prompt.contains ("re-applies its settings"), "a re-sent Device re-applies its settings");
         }
     }
 

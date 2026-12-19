@@ -73,12 +73,19 @@ public:
         parameter, a value of the wrong kind, an unknown choice), checked every time. */
     juce::StringArray applyStartingSettings (const juce::String& kind, int slot, const juce::var& settings);
 
-    /** Message thread. Controller ruling on S9: the settings keys that are spoken edits, `position` (moveDevice), `input` (an
-        effect's fx{n}_input, a choice name) and `bypass` (a bool, `{device}_bypass`), applied at the first mount and again only
-        when the program's value differs from the one last applied from the program (kept per parameter, saved with the project,
-        forgotten when the device's Device leaves). So a re-parse, a merge or a reopened project with the same value never undoes
-        a person's header click. Each write is a gesture. Returns the spoken-edit keys it could not use. */
+    /** Message thread. Controller rulings on S9: the settings keys that are spoken edits, `position` (moveDevice), `input` (an
+        effect's fx{n}_input, a choice name) and `bypass` (a bool, `{device}_bypass`), applied when the device's Device first
+        mounts and again once after each new reply that wrote its statement (replyWroteDevices), whatever the values. A re-parse,
+        a reply that leaves the Device alone, and a reopened project or window never re-apply, so a person's header click stands
+        until the model writes the Device again. Each write is a gesture. Returns the spoken-edit keys it could not use. */
     juce::StringArray applySettingChanges (const juce::String& kind, int slot, const juce::var& settings);
+
+    /** Message thread. A new reply starts: a model response, or a replay started anew (RequestController::begin; never a restore). */
+    void beginReply();
+
+    /** Message thread. The reply that began last wrote `replyText`: every `Device("kind", slot` in it is marked written by it, so
+        its Device re-applies its spoken edits once the reply has ended. RequestController calls it before it ends the panel. */
+    void replyWroteDevices (const juce::String& replyText);
 
     /** The settings keys applySettingChanges handles; applyStartingSettings leaves them alone. */
     static bool isSpokenEditKey (const juce::String& key)  { return key == "position" || key == "input" || key == "bypass"; }
@@ -164,9 +171,11 @@ private:
     std::atomic<int> hostRestores { 0 };
     dspcore::savedstate::DeviceFlags removed {};   // devices a header's remove key took off (S9); saved with the project
     std::array<std::atomic<bool>, dspcore::numDeviceIds> placed {};   // devices a panel has placed: they keep their rack position and never get starting settings again; saved with the project (a host may restore on any thread)
-    juce::CriticalSection panelLock;            // guards panelText and programValues; never taken on the audio thread
+    juce::CriticalSection panelLock;            // guards panelText; never taken on the audio thread
     juce::String panelText;
-    juce::NamedValueSet programValues;          // parameter ID -> the spoken-edit value last applied from the program (canonical text)
+    dspcore::savedstate::DeviceFlags editsApplied {};   // a Device has applied its spoken edits (first mount done); saved with the project
+    std::array<std::atomic<int>, dspcore::numDeviceIds> writtenIn {}, appliedIn {};   // reply numbers: the last reply that wrote the Device, the one it last applied for
+    std::atomic<int> replyNumber { 0 };
     dspcore::AnalysisReadout latest = [] { dspcore::AnalysisReadout r; r.peakDb = { -200.0, -200.0 }; r.rmsDb = r.peakDb;
                                            r.momentary = r.shortTerm = r.integrated = -std::numeric_limits<double>::infinity();
                                            return r; }();

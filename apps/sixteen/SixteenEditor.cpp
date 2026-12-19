@@ -338,6 +338,9 @@ void SixteenEditor::timerCallback()
     host patch re-sorts them, so the saved panel source matches the screen. Message thread, never inside a reconcile pass. */
 void SixteenEditor::keepCardsInRackOrder()
 {
+    if (panelDevices.size() < 2)   // ponytail: lexes the program each tick while a rack shows; cache on programText if it ever shows in a profile
+        return;
+
     const auto patch = sixteen::rackOrderPatch (panelView.runtime().programText(), [this] (const juce::String& name)
     {
         const auto* d = dynamic_cast<openui::audio::Device*> (panelView.reconciler().find (name));

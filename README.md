@@ -121,6 +121,28 @@ results back to it. Themes (light, dark, high contrast) switch at run time with 
 
 ## How streaming works
 
+```mermaid
+flowchart LR
+    subgraph NET["Network thread"]
+        SC["StreamClient<br/>server-sent events"]
+    end
+    RP["ReplayPlayer<br/>recorded reply, no network"]
+    subgraph MSG["Message thread"]
+        SP["StreamParser<br/>accepts any prefix"]
+        EV["Evaluator + Store<br/>$variables, actions, merge"]
+        RC["Reconciler<br/>one live component per name"]
+        UI["Native JUCE controls<br/>Slider, TableListBox, TextEditor"]
+        REG["ComponentRegistry<br/>82 standard + your own"]
+        TP["ToolProvider<br/>Query and Mutation"]
+    end
+    SC -- "text chunks" --> SP
+    RP -- "text chunks" --> SP
+    SP --> EV --> RC --> UI
+    REG --> RC
+    EV <--> TP
+    UI -- "typing, dragging" --> EV
+```
+
 1. **Chunks arrive on the network thread.** `StreamClient` reads server-sent events (a stream of small text messages
    over one HTTP response) and hands each piece of text to the message thread. It never touches a control.
 2. **The parser accepts any prefix.** A statement cut off halfway, even inside a string, is held back, not rejected
@@ -148,6 +170,18 @@ app the keys `z x c v`, `a s d f`, `q w e r` and `1 2 3 4` do too.
 back. Range, unit and skew come from the parameter, not from the model. All 298 parameters are declared when the plugin
 loads; the model turns on devices that already exist and arranges controls for them. It never creates a parameter and
 never writes sound code.
+
+```mermaid
+flowchart LR
+    K["Knob bound to<br/>$synth1_attack"] <--> ST["Store<br/>message thread"]
+    ST <--> PB["ParameterBridge"]
+    PB <--> P["Plugin parameter<br/>synth1_attack"]
+    P -- "atomic read" --> AU["Audio thread<br/>processBlock"]
+    H["Host automation<br/>and presets"] --> P
+```
+
+The bridge wraps each change in a begin and end gesture, so hosts record it as automation. The audio thread only reads
+atomics; it never touches the parser, the store or a component.
 
 **Replay mode** streams real recorded replies at the pace they first arrived: no key, no network. The empty panel lists
 the requests as suggestions. A typed request must match a recording's wording (case does not matter; punctuation

@@ -5,6 +5,8 @@ A JUCE module that renders streamed OpenUI Lang as native JUCE controls, while t
 [![CI](https://github.com/tmoody1973/openui-juce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tmoody1973/openui-juce/actions/workflows/ci.yml)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL%20v3-blue.svg)](LICENSE)
 
+**Project page and demo video: [openui-juce.vercel.app](https://openui-juce.vercel.app)**
+
 An entry in Burn The Chat, the OpenUI Buildathon, Renderer track. The renderer is the entry. Sixteen, an instrument
 built on it, is the working example that proves it.
 
@@ -36,7 +38,9 @@ becomes a card with a heading, a JUCE slider, a line of text and a gauge that fo
 `root` names `card` before `card` exists; the card appears as soon as its line arrives. `Gauge` is not a standard
 component: the example registers it itself, through the same API the standard library uses.
 
-<!-- DEMO: the owner adds a GIF or video of a panel streaming in here. -->
+[![Demo video: text streams in as native JUCE controls, then Sixteen is played live](https://openui-juce.vercel.app/assets/og.jpg)](https://openui-juce.vercel.app)
+
+The 72-second demo plays on the [project page](https://openui-juce.vercel.app). Its soundtrack was played live in Sixteen.
 
 ## Status, measured
 
@@ -122,25 +126,14 @@ results back to it. Themes (light, dark, high contrast) switch at run time with 
 ## How streaming works
 
 ```mermaid
-flowchart LR
-    subgraph NET["Network thread"]
-        SC["StreamClient<br/>server-sent events"]
-    end
-    RP["ReplayPlayer<br/>recorded reply, no network"]
-    subgraph MSG["Message thread"]
-        SP["StreamParser<br/>accepts any prefix"]
-        EV["Evaluator + Store<br/>$variables, actions, merge"]
-        RC["Reconciler<br/>one live component per name"]
-        UI["Native JUCE controls<br/>Slider, TableListBox, TextEditor"]
-        REG["ComponentRegistry<br/>82 standard + your own"]
-        TP["ToolProvider<br/>Query and Mutation"]
-    end
-    SC -- "text chunks" --> SP
-    RP -- "text chunks" --> SP
-    SP --> EV --> RC --> UI
-    REG --> RC
-    EV <--> TP
-    UI -- "typing, dragging" --> EV
+flowchart TD
+    IN["StreamClient, network thread<br/>or ReplayPlayer, a recorded reply"] -- "text chunks" --> SP["StreamParser<br/>accepts any prefix"]
+    SP --> EV["Evaluator + Store<br/>$variables, actions, merge by name"]
+    EV --> RC["Reconciler<br/>one live component per name"]
+    RC --> UI["Native JUCE controls<br/>Slider, TableListBox, TextEditor"]
+    REG["ComponentRegistry<br/>82 standard + your own"] -.-> RC
+    TP["ToolProvider<br/>Query and Mutation"] <-.-> EV
+    UI -. "typing, dragging" .-> EV
 ```
 
 1. **Chunks arrive on the network thread.** `StreamClient` reads server-sent events (a stream of small text messages

@@ -107,7 +107,8 @@ target_link_libraries(YourApp PRIVATE openui_juce juce::juce_gui_basics)
 target_compile_definitions(YourApp PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 ```
 
-[`examples/hello-openui`](examples/hello-openui/) is the whole thing in one file of 74 lines. The calls that matter:
+[`examples/hello-openui`](examples/hello-openui/) is the whole thing in one file of 74 lines. The full walkthrough, from a
+live model to binding your plugin's parameters, is the [developer guide](docs/developer-guide.md). The calls that matter:
 
 1. `render::registerStandardComponents (registry)` fills a `ComponentRegistry` with the 82 standard components.
 2. `render::Panel panel { registry, {}, tools }` is the `juce::Component` you put on screen. It owns the parser, the
@@ -175,6 +176,8 @@ flowchart LR
 
 The bridge wraps each change in a begin and end gesture, so hosts record it as automation. The audio thread only reads
 atomics; it never touches the parser, the store or a component.
+
+**What to ask:** [docs/what-to-ask.md](docs/what-to-ask.md) covers both modes.
 
 **Replay mode** streams real recorded replies at the pace they first arrived: no key, no network. The empty panel lists
 the requests as suggestions. A typed request must match a recording's wording (case does not matter; punctuation

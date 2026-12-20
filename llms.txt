@@ -11,6 +11,8 @@
 
 ## Library spec
 
+- [docs/developer-guide.md](docs/developer-guide.md): using openui_juce in a JUCE app or plugin: panel, live streaming, tools, parameter binding, save and restore, threads
+- [docs/what-to-ask.md](docs/what-to-ask.md): what to type into Sixteen, in replay and live mode
 - [openui-spec.json](openui-spec.json): the standard library (82 components) as exported by the renderer; a backend builds the model's system prompt from it with `@openuidev/lang-core`
 - [apps/sixteen/openui-spec.json](apps/sixteen/openui-spec.json): the standard library plus Sixteen's audio components
 - [OpenUI Lang 1.0 spec, vendored](spec/language.md): the language the renderer implements; fixtures in `spec/fixtures/1.0/`

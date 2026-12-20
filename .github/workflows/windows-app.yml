@@ -7,6 +7,10 @@ name: Windows app
 
 on:
   workflow_dispatch:
+  # ponytail: GitHub only dispatches a workflow that is on the default branch; until this one is merged, pushes to the
+  # windows-build branch run it. Drop this trigger after the merge.
+  push:
+    branches: [windows-build]
 
 permissions:
   contents: read

@@ -1,7 +1,7 @@
 # Install guide
 
-Three ways in: download the macOS build, build from source on macOS, or build the renderer and its tests on Linux or
-Windows. The [README](../README.md) has the short version.
+Four ways in: download the macOS build, download the Windows build, build from source on macOS, or build the renderer
+and its tests on Linux or Windows. The [README](../README.md) has the short version.
 
 ## 1. Download (macOS)
 
@@ -35,6 +35,25 @@ mode, click **Key** in the status strip, paste your Anthropic API key and click 
 the app and the plugins. The key is kept in `~/Library/Sixteen/api-key`, a file only your account can read; Remove
 deletes it. Advanced: Sixteen also reads `SIXTEEN_API_KEY`, `SIXTEEN_ENDPOINT` and `SIXTEEN_MODEL` from its environment
 when it starts (a key there wins over the saved one); see "Live mode" in the README.
+
+## 1b. Download (Windows)
+
+1. Get `Sixteen-<version>-Windows-x64.zip` from the
+   [latest release](https://github.com/tmoody1973/openui-juce/releases/latest) and unzip it anywhere.
+2. Double-click `Sixteen.exe`, `Sixteen FX.exe` or `OpenUI Gallery.exe`. Nothing needs installing.
+3. For a host, copy `Sixteen.vst3` and `Sixteen FX.vst3` from the `Plugins` folder to
+   `C:\Program Files\Common Files\VST3` (Windows asks for administrator permission), then rescan plugins in your host.
+
+**Requirements.** 64-bit Windows (x64) on an x64 PC. There is no Audio Unit on Windows.
+
+**SmartScreen.** The apps and plugins are not signed, so the first time you open each app Windows SmartScreen shows
+"Windows protected your PC". Click **More info**, then **Run anyway**. It asks once per app.
+
+**Replay and Live.** As on macOS: Replay needs no key and no network. For Live mode, click **Key** in the status strip,
+paste your Anthropic API key and click Save. The key is kept in `%APPDATA%\Sixteen\api-key` (usually
+`C:\Users\<you>\AppData\Roaming\Sixteen\api-key`), under your own user profile; Remove deletes it.
+
+The zip is built by `.github/workflows/windows-app.yml` on GitHub's `windows-latest` runner (MSVC, Release).
 
 ## 2. Build from source on macOS
 
@@ -105,7 +124,9 @@ runs it on macOS only. `xvfb-run` gives the tests a virtual display.
 ## 4. Build from source on Windows
 
 CI builds and runs the same test programs on Windows (the `windows-latest` runner) with Visual Studio's MSVC compiler.
-As on Linux, Sixteen, the gallery and the examples are not built on Windows in CI and are untested there.
+CI does not build Sixteen, the gallery or the examples on Windows. The Windows download (section 1b) is built by a
+separate, hand-run workflow, `.github/workflows/windows-app.yml`, which builds `Sixteen_All`, `SixteenFX_All` and
+`OpenUIGallery` in Release; Sixteen's and the gallery's test programs are not run on Windows.
 
 Prerequisites: Visual Studio 2022 or later with the "Desktop development with C++" workload, CMake 3.22 or later, and
 Git. Run the commands below in Git Bash (as CI does) or adapt the line breaks for PowerShell.

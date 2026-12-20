@@ -52,7 +52,7 @@ shows the latest result.
 | Stable identity | a table page, a cell being typed in and a background tab survive 1,000 re-parses | `render_tests`, "Container stillness" |
 | ctest tests | 80 tests, none failed; 2 of them skipped (they need the EBU loudness reference set, which is not in the repository) | `ctest --preset dev -E "render_tests\|snapshots"`, December 19, 2026 |
 | Plugin validity | pluginval 1.0.4 at strictness 10 passed on Sixteen and Sixteen FX, as VST3 and as AU (25 test groups each); `auval` passed on both AUs | run by hand on macOS, December 19, 2026 |
-| Platforms | macOS: signed, notarised download. Linux and Windows: CI builds seven test programs (`lang_tests`, `fixture_runner`, `render_tests`, `openui_audio_tests`, `dsp_tests`, `transport_tests`, `spec_export_tests`) and runs all but `render_tests`, whose layout checks are calibrated on macOS system fonts; Sixteen's and the example's test programs, `dsp_alloc` and `dsp_render` are built and run on macOS only; no download | `.github/workflows/ci.yml` |
+| Platforms | macOS: signed, notarised download. Linux and Windows: CI builds seven test programs (`lang_tests`, `fixture_runner`, `render_tests`, `openui_audio_tests`, `dsp_tests`, `transport_tests`, `spec_export_tests`) and runs all but `render_tests`, whose layout checks are calibrated on macOS system fonts; Sixteen's and the example's test programs, `dsp_alloc` and `dsp_render` are built and run on macOS only. Windows: unsigned x64 download (Sixteen and Sixteen FX as Standalone and VST3, the gallery), Release-built by MSVC on GitHub's runner; it compiles, links and each VST3 loads in JUCE's build-time helper, but no person has run it on Windows yet and none of its test programs run there | `.github/workflows/ci.yml`, `.github/workflows/windows-app.yml` |
 
 `render_tests` and the snapshots open real windows, so the 80 above leave them out; CI runs `render_tests` on macOS.
 
@@ -75,6 +75,22 @@ Inside:
 | `Plugins/Sixteen.component`, `Plugins/Sixteen FX.component` | Audio Unit plugins | `~/Library/Audio/Plug-Ins/Components` |
 
 Sixteen starts in Replay mode, which needs no key and no network. See [docs/install.md](docs/install.md) for details.
+
+### Download (Windows)
+
+Get `Sixteen-0.1.0-Windows-x64.zip` from the [latest release](https://github.com/tmoody1973/openui-juce/releases/latest)
+and unzip it anywhere. The apps and plugins are 64-bit (x64) Release builds. They are **not signed**, so the first
+time you open each app Windows SmartScreen asks: click **More info**, then **Run anyway**.
+
+| Item | What it is | Where it goes |
+| --- | --- | --- |
+| `Sixteen.exe` | the instrument, as a standalone app | anywhere |
+| `Sixteen FX.exe` | the effect version, as a standalone app | anywhere |
+| `OpenUI Gallery.exe` | streams every conformance fixture and every component through the renderer | anywhere |
+| `Plugins\Sixteen.vst3`, `Plugins\Sixteen FX.vst3` | VST3 plugins | `C:\Program Files\Common Files\VST3` |
+
+There is no Audio Unit on Windows. Sixteen starts in Replay mode; for Live mode click **Key** and paste an Anthropic
+API key (kept in `%APPDATA%\Sixteen\api-key`). See [docs/install.md](docs/install.md).
 
 ### Build from source (macOS)
 

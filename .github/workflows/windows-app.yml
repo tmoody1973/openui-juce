@@ -1,0 +1,87 @@
+# Builds the Windows download: Sixteen and Sixteen FX (Standalone and VST3) plus the OpenUI Gallery, Release, x64,
+# packed into Sixteen-<version>-Windows-x64.zip and uploaded as a workflow artifact. Unsigned: SmartScreen asks once.
+# Run by hand (Actions tab, or: gh workflow run windows-app.yml --ref <branch>); the release page gets the zip by hand.
+# Mirrors tools/release-macos.sh for names and the read-me.
+
+name: Windows app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: Windows x64, Sixteen + Gallery, Release
+    runs-on: windows-latest
+    steps:
+      # Fixtures and patches are compared byte for byte: keep LF line endings on Windows (as ci.yml does).
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: JUCE version
+        id: juce
+        run: echo "tag=$(sed -n 's/^[[:space:]]*GIT_TAG[[:space:]]*//p' CMakeLists.txt | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      # Same key scheme as ci.yml, so a cache ci.yml's Windows job saved is reused here.
+      - uses: actions/cache@v6
+        with:
+          path: .cache/deps
+          key: juce-${{ runner.os }}-${{ steps.juce.outputs.tag }}-${{ hashFiles('patches/**') }}
+
+      # The Visual Studio generator (MSVC). JUCE leaves AU out on Windows, so each *_All builds Standalone and VST3.
+      - name: Configure
+        run: cmake -S . -B build/win
+
+      - name: Build
+        run: cmake --build build/win --config Release --parallel --target Sixteen_All SixteenFX_All OpenUIGallery
+
+      - name: Stage and zip
+        id: zip
+        run: |
+          version="$(sed -n 's/^project(openui_juce VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          name="Sixteen-$version-Windows-x64"
+          sixteen=build/win/apps/sixteen
+          stage="dist/$name"
+          mkdir -p "$stage/Plugins"
+          cp "$sixteen/Sixteen_artefacts/Release/Standalone/Sixteen.exe" "$stage/"
+          cp "$sixteen/SixteenFX_artefacts/Release/Standalone/Sixteen FX.exe" "$stage/"
+          cp "build/win/apps/gallery/OpenUIGallery_artefacts/Release/OpenUI Gallery.exe" "$stage/"
+          cp -R "$sixteen/Sixteen_artefacts/Release/VST3/Sixteen.vst3" "$stage/Plugins/"
+          cp -R "$sixteen/SixteenFX_artefacts/Release/VST3/Sixteen FX.vst3" "$stage/Plugins/"
+          cp LICENSE "$stage/LICENSE.txt"
+          # CRLF so every Windows editor shows the line breaks.
+          sed 's/$/\r/' > "$stage/Read me.txt" <<'TXT'
+          Sixteen and the OpenUI Gallery (Windows x64)
+
+          Sixteen.exe        the instrument (pads, synths, effects), as a standalone app
+          Sixteen FX.exe     the effect version, which processes your audio input
+          OpenUI Gallery.exe every OpenUI component and conformance fixture, streamed through the renderer
+          Plugins            Sixteen.vst3 and Sixteen FX.vst3, for your DAW
+
+          Apps: unzip anywhere and double-click. They are not signed, so Windows SmartScreen asks once:
+            click "More info", then "Run anyway".
+          Plugins: copy the two .vst3 folders in Plugins to
+            C:\Program Files\Common Files\VST3
+          Replay mode plays the recorded requests with no network and no API key.
+          Live mode: click Key in Sixteen and paste an Anthropic API key. It is kept in
+            %APPDATA%\Sixteen\api-key
+          Source, install guide and licence (AGPLv3): see the project README.
+          TXT
+          (cd dist && 7z a -tzip -bd "$name.zip" "$name" > /dev/null)
+          7z l "dist/$name.zip"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      # archive: false uploads the zip as it is (the artifact is the zip, not a zip inside a zip).
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ steps.zip.outputs.name }}.zip
+          archive: false
+          if-no-files-found: error

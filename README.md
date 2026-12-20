@@ -5,7 +5,7 @@ A JUCE module that renders streamed OpenUI Lang as native JUCE controls, while t
 [![CI](https://github.com/tmoody1973/openui-juce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tmoody1973/openui-juce/actions/workflows/ci.yml)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL%20v3-blue.svg)](LICENSE)
 
-**Project page and demo video: [openui-juce.vercel.app](https://openui-juce.vercel.app)**
+**Demo video: [YouTube](https://youtu.be/t1Im6go8K2A) · Project page: [openui-juce.vercel.app](https://openui-juce.vercel.app)**
 
 An entry in Burn The Chat, the OpenUI Buildathon, Renderer track. The renderer is the entry. Sixteen, an instrument
 built on it, is the working example that proves it.
@@ -38,9 +38,9 @@ becomes a card with a heading, a JUCE slider, a line of text and a gauge that fo
 `root` names `card` before `card` exists; the card appears as soon as its line arrives. `Gauge` is not a standard
 component: the example registers it itself, through the same API the standard library uses.
 
-[![Demo video: text streams in as native JUCE controls, then Sixteen is played live](https://openui-juce.vercel.app/assets/og.jpg)](https://openui-juce.vercel.app)
+[![Demo video: text streams in as native JUCE controls, then Sixteen is played live](https://openui-juce.vercel.app/assets/og.jpg)](https://youtu.be/t1Im6go8K2A)
 
-The 72-second demo plays on the [project page](https://openui-juce.vercel.app). Its soundtrack was played live in Sixteen.
+Watch the 72-second demo [on YouTube](https://youtu.be/t1Im6go8K2A) or on the [project page](https://openui-juce.vercel.app). Its soundtrack was played live in Sixteen.
 
 ## Status, measured
 

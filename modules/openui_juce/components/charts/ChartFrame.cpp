@@ -485,7 +485,9 @@ namespace openui::render::charts
         {
             const auto cx = categoryCentre (i, l.plot);
             const auto half = (float) plan.labelWidth / 2.0f;
-            const auto left = std::max (l.plot.getX(), cx - half), right = std::min (l.plot.getRight(), cx + half);
+            // The first and last boxes may reach into the chart's side margins (below the y labels, which end at the plot's
+            // bottom), so an edge label is cut only where the chart itself ends, not at the plot's edge.
+            const auto left = std::max (l.chart.getX(), cx - half), right = std::min (l.chart.getRight(), cx + half);
 
             if (right <= left)
                 continue;

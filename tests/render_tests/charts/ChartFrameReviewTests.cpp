@@ -84,6 +84,26 @@ private:
             expect (c.hoverTarget().valid() && c.tooltipText().size() == 2, "back to the data tooltip");
         }
 
+        beginTest ("edgeLabelsUseTheMarginNotTheEllipsis");
+        {
+            // A dense, narrow chart (request 7's loudness over time): labels are thinned, each label's box is wider than
+            // one slot, so the first box reaches past the plot's left edge into the y-axis margin. Clipping that box to the
+            // plot cut "0:00" to "0…"; the chart area has room for it.
+            ChartData d;
+            for (int i = 0; i < 40; ++i)
+                d.categories.push_back ("0:" + juce::String (i).paddedLeft ('0', 2));
+            d.series = { "S" };
+            d.values = { std::vector<std::optional<double>> (40, 1.0) };
+            CoreTestChart c;
+            c.setData (d);
+            c.setBounds (0, 0, 300, c.getPreferredHeight (300));
+            const auto plot = c.plotBounds();
+
+            c.hoverAt ({ c.categoryCentre (0, plot), plot.getBottom() + 10.0f });
+            expect (c.tooltipText().empty(), "the first label is drawn whole: "
+                                                 + (c.tooltipText().empty() ? juce::String() : c.tooltipText().front()));
+        }
+
         beginTest ("xLabelStaysAtCategoryCentre");
         {
             theme::OpenUILookAndFeel light (theme::Theme::light);
